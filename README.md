@@ -1,6 +1,6 @@
 # dev_ML_ai
 
-Machine-learning and computer-vision projects built around real hardware.
+Hardware integrated machine-learning and computer-vision projects 
 
 ## Projects
 
