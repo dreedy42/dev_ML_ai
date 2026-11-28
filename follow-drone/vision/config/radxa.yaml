@@ -1,0 +1,24 @@
+# Settings for the Radxa ZERO 3W. UNTESTED: written before the hardware arrived.
+# Run with:  python3 -m followdrone.app --config config/radxa.yaml --no-display
+
+camera:
+  source: gstreamer
+  # Based on Radxa's own capture example for this board (v4l2src, /dev/video0, io-mode=4, NV12).
+  # If no frames arrive, run their example first, then adjust device, size or format here.
+  pipeline: "v4l2src device=/dev/video0 io-mode=4 ! video/x-raw,format=NV12,width=640,height=480,framerate=30/1 ! videoconvert ! video/x-raw,format=BGR ! appsink drop=true max-buffers=1"
+  width: 640
+  height: 480
+  fps: 30
+  hfov_deg: 62.0
+
+mavlink:
+  # Part 2. Do NOT use header pins 8 and 10 (UART2): that is the boot console.
+  # UART4 (pins 16, 18) is taken by the radar. The flight controller port is chosen in Part 2.
+  url: /dev/ttyS3
+  baud: 921600
+  live: false
+
+log:
+  dir: logs
+  csv: true
+  video: false
