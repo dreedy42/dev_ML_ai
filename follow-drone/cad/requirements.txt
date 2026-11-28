@@ -1,0 +1,7 @@
+# Versions used: Python 3.13, CadQuery 2.8.0 (OCP 7.9.3), NumPy 2.5, Numba 0.68, SciPy 1.18, Pillow 12.3, OpenCV 5.0
+cadquery
+numpy
+numba            # render.py and match.py
+scipy            # match.py
+pillow           # render.py, annot.py, figs.py, match.py
+opencv-python    # trace3.py only

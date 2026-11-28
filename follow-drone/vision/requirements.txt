@@ -1,0 +1,6 @@
+numpy
+opencv-python        # on the Radxa, with no screen, opencv-python-headless is enough
+pyyaml
+pymavlink            # only needed with --mavlink
+pyserial             # only needed for the radar
+pytest

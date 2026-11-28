@@ -1,0 +1,93 @@
+=== DIMENSION CHECK ===
+ok   Wheelbase (motor diagonal)         model (327.0,)               target (327.0,)               iFlight: 327 mm
+ok   Motor box, wide x long             model (269.9, 199.5)         target (270.0, 199.0)         iFlight: L270 x W199
+ok   Body height                        model (34.0,)                target (34.0,)                iFlight: H34
+ok   Plates: bottom, arm, mid, top      model (3.0, 6.0, 3.0, 2.0)   target (3.0, 6.0, 3.0, 2.0)   iFlight
+ok   Stack bay height                   model (20.0,)                target (21.0,)                iFlight: max stack height 21
+ok   Rear bay height                    model (29.0,)                target (30.0,)                iFlight: max VTX height 30
+ok   Motor bolt circle                  model (19.0,)                target (19.0,)                EMAX 2807: 19 x 19
+ok   2807 motor dia x length            model (33.9, 34.0)           target (33.9, 34.0)           EMAX listing: 33.9 x 34
+ok   Propeller diameter                 model (177.8,)               target (177.8,)               7 inch
+ok   MicoAir 55A ESC                    model (43.5, 44.0, 5.2)      target (43.5, 44.0, 5.2)      MicoAir: 44 x 43.5 x 5.2
+ok   MicoAir743 V2 FC                   model (36.0, 36.0, 8.0)      target (36.0, 36.0, 8.0)      MicoAir: 36 x 36 x 8
+ok   Battery (on its wide face)         model (78.0, 71.0, 39.0)     target (78.0, 71.0, 39.0)     RaceDayQuads: 71 x 39 x 78
+ok   Pi 5 board                         model (85.0, 56.0, 1.4)      target (85.0, 56.0, 1.4)      Raspberry Pi: 85 x 56
+ok   Pi 5 hole pattern                  model (58.0, 49.0)           target (58.0, 49.0)           Raspberry Pi: 58 x 49
+ok   AI HAT+ 2 board                    model (65.0, 56.5, 1.6)      target (65.0, 56.5, 1.6)      Raspberry Pi HAT+: 65 x 56.5
+ok   HAT spacer                         model (16.0,)                target (16.0,)                supplied 16 mm spacers
+ok   Camera Module V2 board             model (25.0, 23.9)           target (25.0, 23.9)           Raspberry Pi: 25 x 23.86
+ok   Camera hole pattern, wide x tall   model (21.0, 12.5)           target (21.0, 12.5)           Raspberry Pi: 21 x 12.5
+ok   Camera holes: far pair to board edge model (2.0199999999999996,)  target (2.0,)                 Raspberry Pi: 2 mm
+ok   M10G-5883 GPS                      model (20.0, 20.0, 7.8)      target (20.0, 20.0, 7.8)      MicoAir: 20 x 20 x 7.8
+ok   LD2450 radar board                 model (44.0, 15.0)           target (44.0, 15.0)           Hi-Link: 15 x 44
+ok   XR1 receiver                       model (20.0, 13.0, 3.0)      target (20.0, 13.0, 3.0)      RadioMaster: 20 x 13 x 3
+ok   Remote ID module                   model (30.0, 39.0, 13.0)     target (30.0, 39.0, 13.0)     Holy Stone: 39 x 30 x 13
+ok   Capacitor 1000 uF 35 V             model (20.0, 12.5)           target (20.0, 12.5)           Panasonic FR: 12.5 x 20
+mismatches: 0
+
+=== PROPELLER CLEARANCE (plan view, mm) ===
+Pi 5, cooler and AI HAT+ 2             is not at propeller height
+Pi deck                                  16.1  (nearest: FL)
+Pi wiring (power and serial leads)       15.5  (nearest: FL)
+Camera and nose mount                    30.4  (nearest: FL)
+Battery and straps                       18.1  (nearest: RL)
+GPS and mast                             13.6  (nearest: RL)
+Remote ID module                       is not at propeller height
+Receiver antenna                         12.4  (nearest: RL)
+Frame body (plates, panels)              18.0  (nearest: RL)
+Propeller to propeller                   21.9
+
+=== FACTS ===
+overall_length               340.0
+overall_width                417.0
+overall_height               94.0
+height_above_frame_bottom    92.3
+lowest_point                 -2.0
+lowest_part                  Frame/Arm bumper FL
+stack_height                 17.4
+stack_bay                    20.0
+stack_spare                  2.6
+pi_stack_height_on_deck      38.5
+pi_top_z                     77.5
+prop_plane_z                 33.0
+pi_x_range                   [2.0, 95.5]
+pi_half_width                29.1
+camera_x                     114.4
+camera_cable_used            130.0
+camera_cable_on_list         200
+strap_loop                   234.0
+strap_length_on_list         250
+battery_x                    -38.699999999999996
+thrust_centre_x              -40.1
+cg_x                         -26.4
+cg_ahead_of_thrust_centre    13.7
+dry_mass                     895
+all_up_mass                  1234
+front_motors                 [59.615, 134.96]
+rear_motors                  [-139.84, 124.16499999999999]
+deck                         [2.0, 95.0, 60.0, 3.0]
+stack_bay_inner_width        44.2
+esc_width                    44.0
+battery_to_pi_gap            1.7
+camera_bay                   [23.0, 20.0]
+mast_top_z                   81.5
+gps_top_z                    91.3
+ground_clearance_under_bottom_plate 2.0
+battery_x_range              [-77.69999999999999, 0.30000000000000426]
+battery_top_z                75.0
+top_slots                    [(-107.1, -91.8), (-74.8, -60.8), (-57.3, -49.4), (-21.0, 1.8), (5.7, 25.4), (28.9, 36.7)]
+prop_clearance               {'Pi 5, cooler and AI HAT+ 2': None, 'Pi deck': 16.1, 'Pi wiring (power and serial leads)': 15.5, 'Camera and nose mount': 30.4, 'Battery and straps': 18.1, 'GPS and mast': 13.6, 'Remote ID module': None, 'Receiver antenna': 12.4, 'Frame body (plates, panels)': 18.0, 'Propeller to propeller': 21.9}
+
+=== MASS ===
+Frame kit (published)                       357 g  at x =   -30.4
+Motors x4 (published 54 g each)             216 g  at x =   -40.1
+Propellers x4                                34 g  at x =   -40.1
+Flight stack                                 30 g  at x =     3.8
+Pi 5, cooler, AI HAT+ 2, spacers            127 g  at x =    43.0
+Pi deck (print)                              16 g  at x =    48.5
+Camera, mount and cable                      18 g  at x =    96.0
+GPS                                           9 g  at x =  -128.1
+Remote ID module                             20 g  at x =   -38.7
+Receiver, BEC, capacitor                     13 g  at x =   -70.0
+Wiring, XT60, straps, pad, screws            55 g  at x =   -70.0
+Battery (published)                         339 g  at x =   -38.7

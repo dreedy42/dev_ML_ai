@@ -1,0 +1,39 @@
+# Settings for the follow loop. Anything left out keeps its default from followdrone/config.py.
+
+camera:
+  source: webcam          # webcam | file | synthetic | gstreamer
+  index: 0
+  width: 640
+  height: 480
+  fps: 30
+  hfov_deg: 62.0          # placeholder until the real camera is calibrated
+
+detector:
+  type: aruco             # aruco | color | person
+  aruco:
+    dictionary: DICT_4X4_50
+    marker_id: 0
+    marker_size_m: 0.15   # measure the printed black square and put the real size here
+  color:
+    hsv_low: [5, 120, 120]      # orange
+    hsv_high: [20, 255, 255]
+    min_area_px: 300
+
+tracker:
+  max_coast_s: 0.7
+
+follow:
+  target_range_m: 3.0
+  yaw:     {kp: 1.2, ki: 0.0,  kd: 0.15, limit: 1.0, deadband: 0.03}
+  climb:   {kp: 0.8, ki: 0.0,  kd: 0.05, limit: 0.5, deadband: 0.05}
+  forward: {kp: 0.6, ki: 0.05, kd: 0.1,  limit: 1.0, deadband: 0.1}
+
+mavlink:
+  url: udp:127.0.0.1:14550
+  live: false             # leave false; use the --live flag when you mean it
+  rate_hz: 20
+
+log:
+  dir: logs
+  csv: true
+  video: false
