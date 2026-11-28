@@ -1,0 +1,8 @@
+photo 1 (front-left): azimuth 35.0, elevation 25.0, roll 0.2, distance 2290 mm, overlap 0.916
+photo 2 (front): azimuth -0.2, elevation 20.4, roll 0.3, distance 2588 mm, overlap 0.902
+photo 3 (underside from the front): azimuth 0.5, elevation -24.2, roll 0.3, distance 2414 mm, overlap 0.900
+photo 4 (top): azimuth -0.2, elevation 88.5, roll 0.2, distance 2642 mm, overlap 0.890
+photo 5 (rear-left): azimuth 134.8, elevation 24.8, roll -0.0, distance 2767 mm, overlap 0.920
+photo 6 (underside from the rear): azimuth 180.8, elevation -29.5, roll 0.4, distance 2542 mm, overlap 0.888
+photo 7 (left side): azimuth 90.6, elevation 24.8, roll -0.3, distance 3469 mm, overlap 0.928
+photo 8 (rear): azimuth 179.9, elevation 25.1, roll 0.2, distance 2399 mm, overlap 0.905

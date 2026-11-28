@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Follow Drone 7-inch: 3D model __REV__</title>
+<style>
+:root {
+  /* layout: full-bleed 3D stage; spec card top left; show/hide list top right; control bar bottom centre */
+  --stage-hi: #ecebf1;
+  --stage-lo: #c9c6d3;
+  --ink: #1d1a26;
+  --ink-soft: #5a5568;
+  --panel: rgba(255, 255, 255, 0.82);
+  --line: rgba(29, 26, 38, 0.14);
+  --accent: #c2410c;
+  --font-display: "Bahnschrift", "DIN Alternate", "Avenir Next Condensed", "Trebuchet MS", sans-serif;
+  --font-body: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: radial-gradient(ellipse at 50% 35%, var(--stage-hi), var(--stage-lo));
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 14px;
+  overflow: hidden;
+}
+#stage { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+#stage:active { cursor: grabbing; }
+.panel {
+  position: absolute; background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+  padding: 14px 16px; backdrop-filter: blur(8px);
+}
+.card { top: 16px; left: 16px; max-width: min(376px, calc(100% - 32px)); }
+h1 { font-family: var(--font-display); font-weight: 600; font-size: 23px; margin: 0 0 2px; letter-spacing: 0.01em; }
+h2 { font-family: var(--font-display); font-weight: 600; font-size: 14px; margin: 0 0 8px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-soft); }
+.sub { color: var(--ink-soft); margin: 0 0 10px; }
+dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 14px; margin: 0; font-variant-numeric: tabular-nums; }
+dt { color: var(--ink-soft); }
+dd { margin: 0; font-weight: 500; }
+.rev { margin: 10px 0 0; padding-top: 8px; border-top: 1px solid var(--line); color: var(--ink-soft); font-size: 12.5px; }
+.layers { top: 16px; right: 16px; display: flex; flex-direction: column; gap: 6px; padding: 12px; }
+.layers button { text-align: left; }
+.bar {
+  left: 50%; bottom: 16px; transform: translateX(-50%);
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px;
+  width: max-content; max-width: calc(100% - 32px); padding: 10px 14px;
+}
+.bar .sep { width: 1px; align-self: stretch; background: var(--line); }
+button {
+  font: 500 14px var(--font-body); color: var(--ink); background: #fff;
+  border: 1px solid var(--line); border-radius: 7px; padding: 7px 12px; cursor: pointer;
+}
+button:hover { border-color: rgba(29, 26, 38, 0.35); }
+button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+button[aria-pressed="false"] { color: var(--ink-soft); }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+label { display: flex; align-items: center; gap: 8px; color: var(--ink-soft); }
+input[type="range"] { width: 140px; accent-color: var(--accent); }
+#hint { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); color: var(--ink-soft); text-align: center; white-space: nowrap; font-size: 13px; }
+#tip {
+  position: fixed; z-index: 5; pointer-events: none; background: rgba(29, 26, 38, 0.93); color: #fff;
+  padding: 6px 10px; border-radius: 6px; font-size: 13px; line-height: 1.35; max-width: 280px;
+}
+#tip span { display: block; color: #cfcbdc; font-size: 12px; }
+#status { position: absolute; inset: 0; display: grid; place-items: center; font-family: var(--font-display); font-size: 18px; color: var(--ink-soft); pointer-events: none; }
+@media (max-width: 980px) { #hint { display: none; } }
+@media (max-width: 700px) {
+  .card dl, .card .rev { display: none; }
+  h1 { font-size: 19px; }
+  .layers { top: auto; bottom: 120px; right: 12px; }
+  input[type="range"] { width: 100px; }
+}
+</style>
+</head>
+<body>
+<canvas id="stage" aria-label="3D model of the follow drone. Drag to rotate, scroll or pinch to zoom."></canvas>
+<div id="status">Loading model…</div>
+<section class="panel card">
+  <h1>Follow Drone</h1>
+  <p class="sub">7-inch computer-vision quadcopter</p>
+  <dl>
+__CARD__
+  </dl>
+  <p class="rev">Model __REV__, __DATE__. Same geometry as the CAD file, meshed to 0.08 mm.</p>
+</section>
+<aside class="panel layers" id="layers" aria-label="Show or hide groups of parts"><h2>Show</h2></aside>
+<div id="hint">Drag to rotate · right-drag to pan · scroll to zoom · point at a part for its name</div>
+<div id="tip" hidden></div>
+<div class="panel bar">
+  <button id="spin" type="button" aria-pressed="true">Spin propellers</button>
+  <label for="explode">Explode <input id="explode" type="range" min="0" max="1" step="0.01" value="0"></label>
+  <span class="sep"></span>
+  <button type="button" data-view="iso">3D</button>
+  <button type="button" data-view="front">Front</button>
+  <button type="button" data-view="side">Side</button>
+  <button type="button" data-view="top">Top</button>
+  <span class="sep"></span>
+  <button id="shot" type="button">Save image</button>
+  <button id="reset" type="button">Reset</button>
+</div>
+<script>/*__THREE__*/</script>
+<script id="model-data" type="application/json">__DATA__</script>
+<script>
+(function () {
+  "use strict";
+  var canvas = document.getElementById("stage");
+  var statusEl = document.getElementById("status");
+  if (!window.THREE) { statusEl.textContent = "This browser could not start the 3D view."; return; }
+
+  var renderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, alpha: true });
+  } catch (err) {
+    statusEl.textContent = "This browser could not start the 3D view (WebGL is off).";
+    return;
+  }
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.92;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+  var scene = new THREE.Scene();
+  var camera = new THREE.PerspectiveCamera(32, 1, 5, 5000);
+
+  // soft studio environment so metal parts have something to reflect
+  (function () {
+    var c = document.createElement("canvas"); c.width = 256; c.height = 128;
+    var g = c.getContext("2d");
+    var grad = g.createLinearGradient(0, 0, 0, 128);
+    grad.addColorStop(0, "#ffffff"); grad.addColorStop(0.45, "#d9d7e2"); grad.addColorStop(0.55, "#8d899c"); grad.addColorStop(1, "#4b4857");
+    g.fillStyle = grad; g.fillRect(0, 0, 256, 128);
+    g.fillStyle = "#ffffff"; g.fillRect(30, 8, 60, 26); g.fillRect(160, 14, 50, 20);
+    var tex = new THREE.CanvasTexture(c);
+    tex.mapping = THREE.EquirectangularReflectionMapping; tex.encoding = THREE.sRGBEncoding;
+    var pm = new THREE.PMREMGenerator(renderer);
+    scene.environment = pm.fromEquirectangular(tex).texture;
+    tex.dispose(); pm.dispose();
+  })();
+
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8698, 0.38));
+  var key = new THREE.DirectionalLight(0xffffff, 1.2);
+  key.position.set(180, 420, 260); key.castShadow = true;
+  key.shadow.mapSize.set(2048, 2048);
+  var sc = key.shadow.camera; sc.left = -360; sc.right = 360; sc.top = 360; sc.bottom = -360; sc.near = 50; sc.far = 1100;
+  key.shadow.bias = -0.0006; key.shadow.radius = 5;
+  scene.add(key);
+  var rim = new THREE.DirectionalLight(0xdcd4ff, 0.5); rim.position.set(-260, 160, -220); scene.add(rim);
+
+  var GROUND_Y = -4.5;
+  var ground = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400), new THREE.ShadowMaterial({ opacity: 0.22 }));
+  ground.rotation.x = -Math.PI / 2; ground.position.y = GROUND_Y - 0.2; ground.receiveShadow = true; scene.add(ground);
+
+  // ---- orbit controls. Viewer axes: X = drone's left, Y = up, Z = forward.
+  var HOME_TARGET = [0, 30, -30];
+  var target = new THREE.Vector3().fromArray(HOME_TARGET);
+  var VIEWS = { iso: [0.72, 1.02], front: [0, 1.47], side: [1.5708, 1.47], top: [0, 0.08] };      // front and side sit just above the ground plane
+  var HOME_RADIUS = 840;
+  var view = { theta: VIEWS.iso[0], phi: VIEWS.iso[1], radius: HOME_RADIUS };
+  function placeCamera() {
+    var s = Math.sin(view.phi), r = view.radius;
+    camera.position.set(target.x + r * s * Math.sin(view.theta), target.y + r * Math.cos(view.phi), target.z + r * s * Math.cos(view.theta));
+    camera.lookAt(target);
+  }
+  var pointers = new Map(), pinch = 0;
+  var hover = { x: 0, y: 0, dirty: false };
+  canvas.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+  canvas.addEventListener("pointerdown", function (e) {
+    canvas.setPointerCapture(e.pointerId); pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, b: e.button }); pinch = 0; clearTip();
+  });
+  canvas.addEventListener("pointerup", function (e) { pointers.delete(e.pointerId); pinch = 0; });
+  canvas.addEventListener("pointercancel", function (e) { pointers.delete(e.pointerId); pinch = 0; });
+  canvas.addEventListener("pointerleave", function () { clearTip(); });
+  canvas.addEventListener("pointermove", function (e) {
+    var p = pointers.get(e.pointerId);
+    if (!p) {
+      if (e.pointerType !== "touch") { hover.x = e.clientX; hover.y = e.clientY; hover.dirty = true; }
+      return;
+    }
+    var dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
+    if (pointers.size === 1) {
+      if (p.b === 2 || e.shiftKey) {
+        var k = view.radius * 0.0011;
+        var right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
+        var up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
+        target.addScaledVector(right, -dx * k).addScaledVector(up, dy * k);
+      } else {
+        view.theta -= dx * 0.006;
+        view.phi = Math.min(Math.PI - 0.08, Math.max(0.08, view.phi - dy * 0.006));
+      }
+    } else if (pointers.size === 2) {
+      var a = Array.from(pointers.values());
+      var d = Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y);
+      if (pinch) view.radius = Math.min(2400, Math.max(140, view.radius * pinch / d));
+      pinch = d;
+    }
+  });
+  canvas.addEventListener("wheel", function (e) {
+    e.preventDefault();
+    view.radius = Math.min(2400, Math.max(140, view.radius * Math.exp(e.deltaY * 0.0012)));
+  }, { passive: false });
+
+  // ---- exploded view offsets (mm at full explode), matched on the part's explode name
+  var EXPLODE = [
+    [/^Propeller/, [0, 70, 0]], [/^Motor (FL|FR|RL|RR)$/, [0, 18, 0]], [/^Motor screw/, [0, -26, 0]],
+    [/^HAT screws/, [0, 172, 40]], [/^AI HAT\+ 2/, [0, 150, 40]], [/^Active Cooler/, [0, 112, 40]],
+    [/^Raspberry Pi 5/, [0, 84, 40]], [/^Pi power lead|^MAVLink serial lead/, [0, 84, 40]],
+    [/^Pi standoffs/, [0, 62, 40]], [/^Deck screw/, [0, 70, 40]], [/^Pi deck/, [0, 44, 40]], [/^Deck spacers/, [0, 30, 40]],
+    [/^Camera cable/, [0, 56, 40]],
+    [/^Remote ID velcro/, [0, 176, 0]], [/^Remote ID/, [0, 196, 0]],
+    [/^Battery strap|^Strap buckle/, [0, 150, 0]], [/^Battery pad/, [0, 76, 0]], [/^Battery/, [0, 112, 0]],
+    [/^Antenna mast/, [40, 20, -30]], [/^GPS/, [40, 44, -30]], [/^Receiver antenna/, [60, 20, -30]],
+    [/^Rear mount|^XT60 holder screw/, [0, 0, -44]], [/^XT60 lead/, [0, 10, -44]],
+    [/^Nose camera mount/, [0, 0, 44]], [/^Camera$/, [0, 0, 74]], [/^Radar/, [0, -14, 74]], [/^Camera plate/, [0, -6, 18]],
+    [/^(Side panel|Panel markings) L/, [34, 6, 0]], [/^(Side panel|Panel markings) R/, [-34, 6, 0]],
+    [/screw (L|R) top$/, [0, 58, 0]], [/^Top plate|^Logo/, [0, 46, 0]], [/^Upper plate/, [0, 4, 0]],
+    [/^Stack/, [0, 24, 0]], [/^Capacitor/, [0, 18, 0]], [/^Receiver|^BEC/, [0, 12, 0]],
+    [/screw (L|R) bottom$|^Bottom screw/, [0, -40, 0]], [/ post (L|R)$/, [0, 8, 0]], [/^Arm bolt/, [0, -34, 0]],
+    [/^Arm bumper/, [0, -22, 0]], [/^Arm|^Motor wires/, [0, -10, 0]], [/^Bottom plate/, [0, -24, 0]]
+  ];
+  function explodeVec(name) {
+    for (var i = 0; i < EXPLODE.length; i++) if (EXPLODE[i][0].test(name)) return EXPLODE[i][1];
+    return [0, 0, 0];
+  }
+
+  function bytes(s) {
+    var bin = atob(s), n = bin.length, u8 = new Uint8Array(n);
+    for (var i = 0; i < n; i++) u8[i] = bin.charCodeAt(i);
+    return u8.buffer;
+  }
+
+  var groups = [], spinners = [], meshes = [], GROUP_NAMES = [];
+  function build(data) {
+    GROUP_NAMES = data.groups;
+    var geo = [], mat = [];
+    data.parts.forEach(function (p) {
+      var q = new Uint16Array(bytes(p.v)), n = q.length, pos = new Float32Array(n);
+      var sx = p.z[0] / 65535, sy = p.z[1] / 65535, sz = p.z[2] / 65535;
+      for (var i = 0; i < n; i += 3) {
+        pos[i] = p.o[0] + q[i] * sx; pos[i + 1] = p.o[1] + q[i + 1] * sy; pos[i + 2] = p.o[2] + q[i + 2] * sz;
+      }
+      var g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+      g.setIndex(new THREE.BufferAttribute(p.w === 2 ? new Uint16Array(bytes(p.i)) : new Uint32Array(bytes(p.i)), 1));
+      g.computeVertexNormals();
+      geo.push(g);
+      var metal = p.k === 2, gloss = p.k === 1;
+      mat.push(new THREE.MeshStandardMaterial({
+        color: new THREE.Color(p.c[0], p.c[1], p.c[2]).convertSRGBToLinear(), side: THREE.DoubleSide,
+        metalness: metal ? 0.85 : 0.05,
+        roughness: metal ? 0.34 : (gloss ? 0.42 : 0.66),
+        envMapIntensity: metal ? 1.0 : 0.22
+      }));
+    });
+    var byGroup = {};
+    data.inst.forEach(function (r) {
+      var G = byGroup[r.e];
+      if (!G) {
+        G = byGroup[r.e] = new THREE.Group();
+        G.userData.ex = explodeVec(r.e);
+        scene.add(G); groups.push(G);
+      }
+      var mesh = new THREE.Mesh(geo[r.p], mat[r.p]);
+      mesh.castShadow = true; mesh.receiveShadow = true;
+      mesh.userData = { name: data.parts[r.p].n, g: r.g };
+      var a = r.m, m = new THREE.Matrix4();
+      m.set(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9], a[10], a[11], 0, 0, 0, 1);
+      mesh.matrixAutoUpdate = false;
+      if (r.s) {
+        var pivot = G.userData.pivot;
+        if (!pivot) {
+          pivot = G.userData.pivot = new THREE.Group();
+          pivot.position.set(a[3], 0, a[11]); pivot.userData.dir = r.s;
+          G.add(pivot); spinners.push(pivot);
+        }
+        mesh.matrix.multiplyMatrices(new THREE.Matrix4().makeTranslation(-pivot.position.x, 0, -pivot.position.z), m);
+        pivot.add(mesh);
+      } else {
+        mesh.matrix.copy(m); G.add(mesh);
+      }
+      meshes.push(mesh);
+    });
+    // show / hide buttons, one per group
+    var box = document.getElementById("layers");
+    data.groups.forEach(function (label, gi) {
+      var b = document.createElement("button");
+      b.type = "button"; b.textContent = label; b.setAttribute("aria-pressed", "true");
+      b.addEventListener("click", function () {
+        var on = b.getAttribute("aria-pressed") !== "true";
+        b.setAttribute("aria-pressed", String(on));
+        for (var i = 0; i < meshes.length; i++) if (meshes[i].userData.g === gi) meshes[i].visible = on;
+        clearTip();
+      });
+      box.appendChild(b);
+    });
+  }
+
+  // ---- part name under the pointer
+  var ray = new THREE.Raycaster(), mouse = new THREE.Vector2(), tip = document.getElementById("tip"), lit = null;
+  function clearTip() {
+    hover.dirty = false; tip.hidden = true;
+    if (lit) { lit.emissive.setHex(0x000000); lit = null; }
+  }
+  function pick() {
+    hover.dirty = false;
+    var rect = canvas.getBoundingClientRect();
+    mouse.set(((hover.x - rect.left) / rect.width) * 2 - 1, -((hover.y - rect.top) / rect.height) * 2 + 1);
+    ray.setFromCamera(mouse, camera);
+    var hits = ray.intersectObjects(meshes.filter(function (m) { return m.visible; }), false);
+    if (!hits.length) { clearTip(); return; }
+    var mesh = hits[0].object;
+    if (lit !== mesh.material) {
+      if (lit) lit.emissive.setHex(0x000000);
+      lit = mesh.material; lit.emissive.setHex(0x55240a);
+    }
+    tip.textContent = "";
+    var b = document.createElement("b"); b.textContent = mesh.userData.name; tip.appendChild(b);
+    var s = document.createElement("span"); s.textContent = GROUP_NAMES[mesh.userData.g]; tip.appendChild(s);
+    tip.hidden = false;
+    var x = Math.min(hover.x + 16, window.innerWidth - tip.offsetWidth - 8);
+    var y = Math.min(hover.y + 18, window.innerHeight - tip.offsetHeight - 8);
+    tip.style.left = x + "px"; tip.style.top = y + "px";
+  }
+
+  // ---- controls
+  var spinBtn = document.getElementById("spin");
+  var exSlider = document.getElementById("explode");
+  var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var spinning = !reduce; spinBtn.setAttribute("aria-pressed", String(spinning));
+  spinBtn.addEventListener("click", function () { spinning = !spinning; spinBtn.setAttribute("aria-pressed", String(spinning)); });
+  function setView(name) {
+    view.theta = VIEWS[name][0]; view.phi = VIEWS[name][1]; view.radius = HOME_RADIUS; target.fromArray(HOME_TARGET); clearTip();
+  }
+  Array.prototype.forEach.call(document.querySelectorAll("[data-view]"), function (b) {
+    b.addEventListener("click", function () { setView(b.getAttribute("data-view")); });
+  });
+  document.getElementById("reset").addEventListener("click", function () {
+    setView("iso"); exSlider.value = 0;
+    Array.prototype.forEach.call(document.querySelectorAll("#layers button"), function (b) {
+      if (b.getAttribute("aria-pressed") !== "true") b.click();
+    });
+  });
+  document.getElementById("shot").addEventListener("click", function () {
+    clearTip();
+    var prev = scene.background;
+    scene.background = new THREE.Color(0xe9e8ee);
+    placeCamera(); renderer.render(scene, camera);
+    canvas.toBlob(function (blob) {
+      if (!blob) return;
+      var a = document.createElement("a");
+      a.href = URL.createObjectURL(blob); a.download = "follow-drone-__REV__.png";
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+    }, "image/png");
+    scene.background = prev;
+  });
+
+  function resize() {
+    var w = canvas.clientWidth, h = canvas.clientHeight;
+    if (canvas.width !== Math.floor(w * renderer.getPixelRatio()) || canvas.height !== Math.floor(h * renderer.getPixelRatio())) {
+      renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
+    }
+  }
+  var last = performance.now(), angle = 0, shown = 0, lastPick = 0;
+  function frame(now) {
+    var dt = Math.min(0.05, (now - last) / 1000); last = now;
+    resize();
+    if (spinning) angle += dt * 7.5;
+    for (var i = 0; i < spinners.length; i++) spinners[i].rotation.y = spinners[i].userData.dir * angle;
+    var e = parseFloat(exSlider.value); shown += (e - shown) * Math.min(1, dt * 10);
+    for (var j = 0; j < groups.length; j++) {
+      var v = groups[j].userData.ex; groups[j].position.set(v[0] * shown, v[1] * shown, v[2] * shown);
+    }
+    placeCamera();
+    renderer.render(scene, camera);
+    if (hover.dirty && pointers.size === 0 && now - lastPick > 60) { lastPick = now; pick(); }
+    requestAnimationFrame(frame);
+  }
+
+  try {
+    build(JSON.parse(document.getElementById("model-data").textContent));
+    statusEl.remove();
+    window.__viewer = { meshes: meshes, view: view, setView: setView };
+    requestAnimationFrame(frame);
+  } catch (err) {
+    statusEl.textContent = "The model data in this file could not be read (" + err.message + ").";
+  }
+})();
+</script>
+</body>
+</html>
