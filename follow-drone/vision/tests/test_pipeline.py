@@ -1,0 +1,90 @@
+"""End to end on the synthetic scene: the detector finds the target where it really is,
+and the whole loop runs without a camera, a screen or a flight controller."""
+import math
+
+import pytest
+
+from followdrone.app import run
+from followdrone.camera import Intrinsics, SyntheticSource
+from followdrone.config import Config, load_config
+from followdrone.controller import Command
+from followdrone.detector import make_detector
+from followdrone.mavlink_io import VELOCITY_YAWRATE_MASK, DryRunVehicle
+
+
+@pytest.mark.parametrize("detector,target", [("aruco", "aruco"), ("color", "ball")])
+def test_detector_finds_the_synthetic_target(detector, target):
+    cfg = Config()
+    cfg.camera.synthetic_target = target
+    cfg.detector.type = detector
+    source = SyntheticSource(cfg.camera)
+    intr = Intrinsics.from_fov(cfg.camera.width, cfg.camera.height, cfg.camera.hfov_deg)
+    det = make_detector(cfg.detector, intr)
+    found, worst = 0, 0.0
+    for _ in range(120):
+        frame, _t = source.read()
+        d = det.detect(frame)
+        if d is not None:
+            found += 1
+            cx, cy, _size = source.truth
+            worst = max(worst, math.hypot(d.cx - cx, d.cy - cy))
+    assert found >= 114                    # at least 95 % of frames
+    assert worst < 3.0                     # within 3 pixels of the true centre
+
+
+def test_aruco_range_matches_the_pinhole_model():
+    cfg = Config()
+    source = SyntheticSource(cfg.camera)
+    intr = Intrinsics.from_fov(cfg.camera.width, cfg.camera.height, cfg.camera.hfov_deg)
+    det = make_detector(cfg.detector, intr)
+    frame, _t = source.read()
+    d = det.detect(frame)
+    _cx, _cy, side_px = source.truth
+    expected = intr.fx * cfg.detector.aruco.marker_size_m / side_px
+    assert d.range_m == pytest.approx(expected, rel=0.05)
+
+
+def test_full_loop_runs_headless_and_steers_towards_the_target(tmp_path):
+    cfg = Config()
+    cfg.camera.source = "synthetic"
+    cfg.log.dir = str(tmp_path)
+    agree = []
+
+    def check(source, det, track, cmd):
+        if track is not None and not track.coasting:
+            offset = source.truth[0] - cfg.camera.width / 2
+            if abs(offset) > 40:                       # clearly off centre
+                agree.append((cmd.yaw_rate > 0) == (offset > 0))
+
+    stats = run(cfg, connect=False, display=False, max_frames=150, on_frame=check)
+    assert stats.frames == 150
+    assert stats.tracked >= 140
+    assert stats.sent == 0                             # dry run never sends
+    assert len(agree) > 50 and sum(agree) / len(agree) > 0.95
+    logs = list(tmp_path.glob("run_*.csv"))
+    assert len(logs) == 1 and len(logs[0].read_text().splitlines()) == 151
+
+
+def test_dry_run_vehicle_never_sends():
+    v = DryRunVehicle()
+    assert v.send(Command(1.0, 0.0, 0.0, 0.5)) is False
+
+
+def test_velocity_mask_uses_velocity_and_yaw_rate_only():
+    ignore_position, use_velocity, ignore_accel = 0b111, 0b111000, 0b111000000
+    ignore_yaw, use_yaw_rate = 1 << 10, 1 << 11
+    assert VELOCITY_YAWRATE_MASK & ignore_position == ignore_position
+    assert VELOCITY_YAWRATE_MASK & use_velocity == 0
+    assert VELOCITY_YAWRATE_MASK & ignore_accel == ignore_accel
+    assert VELOCITY_YAWRATE_MASK & ignore_yaw
+    assert VELOCITY_YAWRATE_MASK & use_yaw_rate == 0
+
+
+def test_config_files_load_and_reject_typos(tmp_path):
+    cfg = load_config("config/default.yaml")
+    assert cfg.detector.type == "aruco" and cfg.mavlink.live is False
+    assert load_config("config/radxa.yaml").camera.source == "gstreamer"
+    bad = tmp_path / "bad.yaml"
+    bad.write_text("camera:\n  widht: 640\n")
+    with pytest.raises(KeyError):
+        load_config(bad)

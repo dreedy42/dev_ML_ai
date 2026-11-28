@@ -1,0 +1,113 @@
+"""The live MAVLink path, against a pretend ArduPilot vehicle on a local TCP port.
+
+TCP on 127.0.0.1 is used because it behaves the same on Windows, Linux and the Radxa, and it is
+what the ArduPilot simulator offers (port 5760). UDP replies to an unbound socket were dropped on
+Windows, which made this test fail there for a reason that had nothing to do with the code.
+"""
+import socket
+import threading
+import time
+
+import pytest
+
+mavutil = pytest.importorskip("pymavlink.mavutil")
+
+from followdrone.config import MavlinkConfig                       # noqa: E402
+from followdrone.controller import Command                         # noqa: E402
+from followdrone.mavlink_io import VELOCITY_YAWRATE_MASK, MavlinkVehicle   # noqa: E402
+
+GUIDED, LOITER = 4, 5       # ArduCopter mode numbers
+
+
+class PretendVehicle:
+    def __init__(self, port):
+        self.conn = mavutil.mavlink_connection(f"tcpin:127.0.0.1:{port}", source_system=1)
+        self.custom_mode = LOITER
+        self.received = []
+        self.seen = []          # every message type that arrived, for diagnosis
+        self.error = None       # an exception that stopped the loop, if any
+        self.running = True
+        self.thread = threading.Thread(target=self._loop, daemon=True)
+        self.thread.start()
+
+    def _loop(self):
+        try:
+            m = mavutil.mavlink
+            while self.running:
+                self.conn.mav.heartbeat_send(m.MAV_TYPE_QUADROTOR, m.MAV_AUTOPILOT_ARDUPILOTMEGA,
+                                             m.MAV_MODE_FLAG_CUSTOM_MODE_ENABLED, self.custom_mode, 0)
+                end = time.monotonic() + 0.05
+                while time.monotonic() < end:
+                    msg = self.conn.recv_match(blocking=True, timeout=0.01)
+                    if msg is None:
+                        continue
+                    self.seen.append(msg.get_type())
+                    if msg.get_type() == "SET_POSITION_TARGET_LOCAL_NED":
+                        self.received.append(msg)
+        except Exception as e:      # reported by the test instead of dying silently in a thread
+            self.error = e
+
+    def state(self, vehicle):
+        return (f"pretend vehicle error={self.error!r}, alive={self.thread.is_alive()}, saw={self.seen}; "
+                f"sender sent={vehicle.sent}, mode={vehicle.mode}, link={vehicle.cfg.url}")
+
+    def stop(self):
+        self.running = False
+        self.thread.join(timeout=1)
+        self.conn.close()
+
+
+def free_port():
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def wait_for(condition, timeout=2.0):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if condition():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+def test_commands_only_go_out_live_and_in_guided():
+    port = free_port()
+    fake = PretendVehicle(port)
+    try:
+        cfg = MavlinkConfig(url=f"tcp:127.0.0.1:{port}", live=True, rate_hz=200)
+        vehicle = MavlinkVehicle(cfg, heartbeat_timeout_s=3)
+        cmd = Command(vx=0.5, vy=0.0, vz=-0.2, yaw_rate=0.3)
+
+        # not in GUIDED: nothing is sent
+        assert vehicle.mode == "LOITER"
+        assert vehicle.send(cmd) is False
+        time.sleep(0.2)
+        assert fake.received == []
+
+        # pilot switches to GUIDED: commands flow
+        fake.custom_mode = GUIDED
+        assert wait_for(lambda: (vehicle.poll(), vehicle.mode == "GUIDED")[1])
+        assert vehicle.send(cmd) is True
+        assert wait_for(lambda: len(fake.received) == 1), fake.state(vehicle)
+        msg = fake.received[0]
+        assert msg.coordinate_frame == mavutil.mavlink.MAV_FRAME_BODY_OFFSET_NED
+        assert msg.type_mask == VELOCITY_YAWRATE_MASK
+        assert (msg.vx, msg.vz, msg.yaw_rate) == pytest.approx((0.5, -0.2, 0.3))
+
+        # pilot switches away: sending stops at the next heartbeat
+        fake.custom_mode = LOITER
+        assert wait_for(lambda: (vehicle.poll(), vehicle.mode == "LOITER")[1])
+        assert vehicle.send(cmd) is False
+
+        # live flag off: nothing is sent even in GUIDED
+        fake.custom_mode = GUIDED
+        assert wait_for(lambda: (vehicle.poll(), vehicle.mode == "GUIDED")[1])
+        vehicle.cfg.live = False
+        assert vehicle.send(cmd) is False
+        vehicle.close()
+        time.sleep(0.2)
+        assert len(fake.received) == 1
+    finally:
+        fake.stop()

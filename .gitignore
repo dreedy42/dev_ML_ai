@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Vision code: run outputs
+follow-drone/vision/logs/
+follow-drone/vision/marker_*.png
+
+# CAD: files the scripts regenerate
+follow-drone/cad/*.pkl
+follow-drone/cad/FollowDrone_7in.step
+follow-drone/cad/fig_gaps.json
+
+# CAD: the maker's product photos and anything drawn over them are not kept here
+follow-drone/cad/photos/
+follow-drone/cad/cmp/
+follow-drone/cad/ref/*.png
+
+# CAD: third-party library used only to build the viewer
+follow-drone/cad/vendor/
