@@ -1,0 +1,109 @@
+"""What the drone should be doing right now, on top of the follow controller.
+
+    IDLE      not in GUIDED: compute and log, nothing is sent anyway
+    WAITING   in GUIDED, no target locked yet: hold still
+    FOLLOW    target locked: the follow controller drives
+    SEARCH    target lost a moment ago: stay in place and turn towards where it was last seen
+    HOLD      gave up, battery low or the link is lost: hold still and leave it to the pilot
+
+Limits applied to every command, whatever the state:
+    never descend below behaviour.min_alt_m, never climb above behaviour.max_alt_m.
+
+It still never arms, takes off, lands or changes the flight mode. When it stops following,
+it sends zero velocity, and ArduPilot in GUIDED holds the position.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, replace
+from typing import Optional
+
+from .config import BehaviourConfig
+from .controller import Command
+
+IDLE, WAITING, FOLLOW, SEARCH, HOLD = "IDLE", "WAITING", "FOLLOW", "SEARCH", "HOLD"
+
+
+@dataclass
+class VehicleState:
+    mode: str = "DRY-RUN"
+    alt_m: Optional[float] = None
+    battery_pct: Optional[float] = None
+    link_ok: bool = True
+
+    @staticmethod
+    def of(vehicle) -> "VehicleState":
+        return VehicleState(vehicle.mode, getattr(vehicle, "alt_m", None),
+                            getattr(vehicle, "battery_pct", None), getattr(vehicle, "link_ok", True))
+
+
+class Behaviour:
+    def __init__(self, cfg: BehaviourConfig):
+        self.cfg = cfg
+        self.state = IDLE
+        self.reason = ""
+        self.last_mode = None
+        self.lost_at: Optional[float] = None
+        self.last_azimuth = 0.0          # where the target was last seen, radians right of the nose
+        self.searched = 0.0              # how far the search has turned so far
+
+    def entered_guided(self, vehicle: VehicleState) -> bool:
+        """True on the first frame after the pilot switches into GUIDED (or at start in dry run)."""
+        guided_now = vehicle.mode in ("GUIDED", "DRY-RUN", "SIM")
+        entered = guided_now and self.last_mode != vehicle.mode
+        self.last_mode = vehicle.mode
+        return entered
+
+    def step(self, follow_cmd: Command, has_target: bool, gave_up: bool, azimuth: Optional[float],
+             vehicle: VehicleState, t: float, dt: float) -> Command:
+        if azimuth is not None and has_target:
+            self.last_azimuth = azimuth
+
+        if vehicle.mode not in ("GUIDED", "DRY-RUN", "SIM"):
+            self._set(IDLE, f"mode {vehicle.mode}")
+            self.lost_at = None
+            return Command()
+        if not vehicle.link_ok:
+            self._set(HOLD, "no heartbeat from the flight controller")
+            return Command()
+        if vehicle.battery_pct is not None and vehicle.battery_pct < self.cfg.battery_min_pct:
+            self._set(HOLD, f"battery {vehicle.battery_pct:.0f} %, bring it home")
+            return Command()
+
+        if has_target:
+            self.lost_at = None
+            self.searched = 0.0
+            self._set(FOLLOW, "")
+            return self._limit(follow_cmd, vehicle)
+
+        if self.state in (FOLLOW, SEARCH) and not gave_up:
+            if self.lost_at is None:
+                self.lost_at = t
+            if t - self.lost_at <= self.cfg.search_s and self.searched < 2 * math.pi:
+                self._set(SEARCH, "target lost, looking")
+                rate = math.copysign(self.cfg.search_yaw_rate, self.last_azimuth or 1.0)
+                self.searched += abs(rate) * dt
+                return Command(0.0, 0.0, 0.0, rate)
+            self._set(HOLD, "target not found again")
+            return Command()
+        if gave_up or self.state in (HOLD,):
+            self._set(HOLD, self.reason or "target not found again")
+            return Command()
+        self._set(WAITING, "no target locked")
+        return Command()
+
+    def _limit(self, cmd: Command, vehicle: VehicleState) -> Command:
+        if vehicle.alt_m is None:
+            return cmd
+        vz = cmd.vz
+        if vehicle.alt_m <= self.cfg.min_alt_m:
+            vz = min(vz, 0.0)              # z is down: no more descending
+        if vehicle.alt_m >= self.cfg.max_alt_m:
+            vz = max(vz, 0.0)
+        return replace(cmd, vz=vz)
+
+    def _set(self, state: str, reason: str):
+        self.state, self.reason = state, reason
+
+    def reset(self):
+        self.state, self.reason, self.lost_at, self.searched = WAITING, "", None, 0.0

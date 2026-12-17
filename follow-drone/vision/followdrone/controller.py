@@ -1,19 +1,27 @@
 """Turn the tracked target position into velocity commands for the drone.
 
 Three independent loops, each a PID:
-    yaw      target left or right of centre  ->  turn towards it
-    climb    target above or below centre    ->  climb or descend
-    forward  target too far or too close     ->  move forward or back
+    yaw      target left or right of the heading  ->  turn towards it
+    climb    target above or below the wanted sight line  ->  climb or descend
+    forward  target too far or too close  ->  move forward or back
 
-Commands use the drone body frame that ArduPilot expects: x forward, y right, z DOWN,
-yaw rate positive clockwise seen from above. So "climb" is a negative vz.
+The errors are angles and metres in the level frame (see geometry.py), not positions in the
+picture, so the drone's own lean while it accelerates does not look like the target moving.
+
+Commands use the frame that ArduPilot expects: x forward, y right, z DOWN, yaw rate positive
+clockwise seen from above. So "climb" is a negative vz.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+import math
+from dataclasses import dataclass, replace
 from typing import Optional
 
-from .config import FollowConfig, PidConfig
+import numpy as np
+
+from .camera import Intrinsics
+from .config import CameraConfig, FollowConfig, PidConfig
+from .geometry import LEVEL, Attitude, Bearing, ground_range, pixel_bearing
 from .tracker import Track
 
 
@@ -30,62 +38,184 @@ class Command:
 
 
 class Pid:
+    """A PID with the details that matter on a vehicle:
+
+    * the dead zone is taken off the error instead of snapping it to zero, so the output
+      does not jump as the error crosses the edge of the zone;
+    * the derivative is taken from the raw error and smoothed, so noise and the dead zone
+      do not turn into kicks;
+    * the integral stops growing while the output is at its limit;
+    * the output can be given a largest rate of change, which is an acceleration limit when
+      the output is a speed.
+    """
+
     def __init__(self, cfg: PidConfig):
         self.cfg = cfg
-        self.integral = 0.0
-        self.last_error = None
+        self.reset()
 
     def reset(self):
         self.integral = 0.0
         self.last_error = None
+        self.derivative = 0.0
+        self.last_output = 0.0
 
     def step(self, error: float, dt: float) -> float:
         c = self.cfg
-        if abs(error) < c.deadband:
-            error = 0.0
-        derivative = 0.0 if self.last_error is None or dt <= 0 else (error - self.last_error) / dt
+        if self.last_error is not None and dt > 0:
+            raw_rate = (error - self.last_error) / dt
+            blend = 1.0 if c.d_filter_s <= 0 else dt / (c.d_filter_s + dt)
+            self.derivative += blend * (raw_rate - self.derivative)
         self.last_error = error
-        raw = c.kp * error + c.ki * (self.integral + error * dt) + c.kd * derivative
+
+        acting = math.copysign(max(abs(error) - c.deadband, 0.0), error)
+        # inside the dead zone the loop rests, so measurement noise cannot twitch the drone; the
+        # derivative is let back in gradually over one more dead-zone width, so it cannot kick either
+        d_weight = 1.0 if c.deadband <= 0 else min(abs(acting) / c.deadband, 1.0)
+        raw = c.kp * acting + c.ki * (self.integral + acting * dt) + c.kd * self.derivative * d_weight
         out = max(-c.limit, min(c.limit, raw))
         if out == raw:
             # only accumulate while the output is not saturated, so the integral cannot wind up
-            self.integral += error * dt
+            self.integral += acting * dt
+        if c.slew > 0 and dt > 0:
+            step = c.slew * dt
+            out = max(self.last_output - step, min(self.last_output + step, out))
+        self.last_output = out
         return out
 
 
+class TargetMotion:
+    """The target's own velocity over the ground, north and east in m/s.
+
+    The camera sees where the target is relative to the drone; the flight controller knows how
+    the drone is moving. Adding the two gives the target's position on the ground (up to an
+    unknown offset, which does not matter), and a constant-velocity Kalman filter on that gives
+    its velocity. Matching that velocity directly is what lets the drone keep pace instead of
+    always trailing: a loop that only looks at the distance has to be behind to move at all.
+    """
+
+    def __init__(self, accel_noise: float = 1.5):
+        self.q = accel_noise ** 2
+        self.reset()
+
+    def reset(self):
+        self.x = None            # [n, e, vn, ve] of the target, relative to where the drone started
+        self.drone = np.zeros(2)
+
+    def update(self, rel_ne: np.ndarray, drone_vel_ne: np.ndarray, dt: float, sigma_m: float) -> np.ndarray:
+        self.drone = self.drone + drone_vel_ne * dt              # where the drone has moved to
+        z = self.drone + rel_ne
+        if self.x is None:
+            self.x = np.array([z[0], z[1], 0.0, 0.0])
+            self.P = np.diag([sigma_m ** 2, sigma_m ** 2, 4.0, 4.0])
+            return self.x[2:]
+        F = np.eye(4)
+        F[0, 2] = F[1, 3] = dt
+        G = np.array([[dt * dt / 2, 0], [0, dt * dt / 2], [dt, 0], [0, dt]])
+        self.x = F @ self.x
+        self.P = F @ self.P @ F.T + G @ G.T * self.q
+        H = np.eye(2, 4)
+        S = H @ self.P @ H.T + np.eye(2) * sigma_m ** 2
+        K = self.P @ H.T @ np.linalg.inv(S)
+        self.x = self.x + K @ (z - H @ self.x)
+        self.P = (np.eye(4) - K @ H) @ self.P
+        return self.x[2:]
+
+
 class FollowController:
-    def __init__(self, cfg: FollowConfig):
+    def __init__(self, cfg: FollowConfig, camera: Optional[CameraConfig] = None):
         self.cfg = cfg
+        self.camera = camera or CameraConfig()
         self.yaw = Pid(cfg.yaw)
         self.climb = Pid(cfg.climb)
-        self.forward = Pid(cfg.forward)
+        self.forward = Pid(replace(cfg.forward, slew=0.0))      # the rate limit goes on the total, below
+        self.motion = TargetMotion()
+        self.last_vx = 0.0
+        self.last_heading: Optional[np.ndarray] = None
+        self.bearing: Optional[Bearing] = None       # where the target was on the last step, for the log
+        self.ground_range_m: Optional[float] = None
+        self.target_velocity: Optional[np.ndarray] = None
 
     def reset(self):
         self.yaw.reset()
         self.climb.reset()
         self.forward.reset()
+        self.motion.reset()
+        self.last_vx = 0.0
+        self.last_heading = None
+        self.target_velocity = None
+        self.ground_range_m = None
 
-    def step(self, track: Optional[Track], frame_w: int, frame_h: int, dt: float) -> Command:
+    def step(self, track: Optional[Track], frame_w: int, frame_h: int, dt: float,
+             attitude: Attitude = LEVEL, intr: Optional[Intrinsics] = None,
+             velocity: Optional[tuple] = None) -> Command:
+        """velocity: the drone's own north, east, down speed from the flight controller, if known."""
         if track is None:
             # no target: stop and hold position; the flight controller does the holding
             self.reset()
+            self.bearing = self.ground_range_m = None
             return Command()
 
-        ex = (track.cx - frame_w / 2.0) / (frame_w / 2.0)      # +1 = right edge
-        ey = (track.cy - frame_h / 2.0) / (frame_h / 2.0)      # +1 = bottom edge
-        yaw_rate = self.yaw.step(ex, dt)
-        vz = self.climb.step(ey, dt)                           # target low in frame -> descend
+        intr = intr or Intrinsics.from_config(self.camera, frame_w, frame_h)
+        tilt = self.camera.tilt_down_deg
+        b = pixel_bearing(track.cx, track.cy, intr, tilt, attitude)
+        self.bearing = b
+        yaw_rate = self.yaw.step(b.azimuth, dt)
+
+        wanted = tilt if self.cfg.target_depression_deg is None else self.cfg.target_depression_deg
+        if self.cfg.hold_altitude:
+            vz = 0.0
+        else:
+            vz = self.climb.step(b.depression - math.radians(wanted), dt)     # target low -> descend
 
         if track.coasting:
-            # the position is a guess: keep pointing at it, but do not chase it
-            self.forward.reset()
-            return Command(0.0, 0.0, 0.0, yaw_rate)
+            # the position is a guess: keep pointing at it and do not chase it, but do not brake
+            # hard either. A target that drops out for a few frames is usually still moving the
+            # same way, and stopping dead puts the drone further behind every time it happens.
+            fade = max(0.0, 1.0 - track.since_seen_s / max(self.cfg.coast_fade_s, 1e-3))
+            vx = self.last_vx
+            if self.target_velocity is not None and self.last_heading is not None:
+                # never keep closing on a target that was itself coming towards the drone
+                away = float(self.target_velocity @ self.last_heading)
+                vx = min(vx, max(away, 0.0))
+            if self.ground_range_m is not None and self.ground_range_m < self.cfg.min_range_m + 1.0:
+                vx = min(vx, 0.0)
+            return Command(vx * fade, 0.0, 0.0, yaw_rate)
 
         if track.range_m is not None:
-            range_error = track.range_m - self.cfg.target_range_m          # metres, + = too far
+            distance = ground_range(track.range_m, b)
+            self.ground_range_m = distance
+            range_error = distance - self.cfg.target_range_m               # metres, + = too far
         else:
-            # no range: use apparent size. Smaller than wanted means too far away
-            frac = track.h / float(frame_h)
-            range_error = (self.cfg.target_height_frac - frac) / self.cfg.target_height_frac
+            # no range: use apparent size. Half the wanted size means twice the wanted distance
+            distance = None
+            self.ground_range_m = None
+            frac = max(track.h / float(frame_h), 1e-3)
+            range_error = (self.cfg.target_height_frac / frac - 1.0) * self.cfg.target_range_m
         vx = self.forward.step(range_error, dt)
+
+        ff_forward = 0.0
+        if distance is not None and velocity is not None and self.cfg.feed_forward > 0:
+            los = attitude.yaw + b.azimuth                                  # direction to the target, from north
+            rel = distance * np.array([math.cos(los), math.sin(los)])
+            drone_v = np.array(velocity[:2], dtype=float)
+            v_t = self.motion.update(rel, drone_v, max(dt, 1e-3), max(0.06 * distance, 0.15))
+            self.target_velocity = v_t
+            heading = np.array([math.cos(attitude.yaw), math.sin(attitude.yaw)])
+            self.last_heading = heading
+            ff_forward = self.cfg.feed_forward * float(v_t @ heading)
+            # the line of sight turns as the target moves across it: turn with it
+            across = np.array([-math.sin(los), math.cos(los)])
+            yaw_rate += self.cfg.feed_forward * float((v_t - drone_v) @ across) / max(distance, 1.0)
+            yaw_rate = max(-self.cfg.yaw.limit, min(self.cfg.yaw.limit, yaw_rate))
+
+        lim = self.cfg.forward.limit
+        vx = max(-lim, min(lim, vx + ff_forward))
+        # "forward" is along the nose: with the target well off to one side, turn first
+        vx *= max(math.cos(b.azimuth), 0.0)
+        if distance is not None and distance < self.cfg.min_range_m:
+            vx = min(vx, 0.0)                                               # never close in further
+        if self.cfg.forward.slew > 0 and dt > 0:
+            step = self.cfg.forward.slew * dt                               # an acceleration limit
+            vx = max(self.last_vx - step, min(self.last_vx + step, vx))
+        self.last_vx = vx
         return Command(vx, 0.0, vz, yaw_rate)

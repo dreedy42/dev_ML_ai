@@ -7,21 +7,29 @@ from __future__ import annotations
 import dataclasses
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 import yaml
 
 
 @dataclass
 class CameraConfig:
-    source: str = "webcam"          # webcam | file | synthetic | gstreamer
+    source: str = "webcam"          # webcam | file | synthetic | gstreamer | picamera2
     index: int = 0                  # webcam number
     path: str = ""                  # video file, for source: file
     pipeline: str = ""              # GStreamer pipeline, for source: gstreamer
     width: int = 640
     height: int = 480
     fps: float = 30.0
-    hfov_deg: float = 62.0          # horizontal field of view; replace with a calibration
+    hfov_deg: float = 62.0          # horizontal field of view; used until the camera is calibrated
+    fx: float = 0.0                 # calibrated focal lengths and centre, in pixels at this resolution;
+    fy: float = 0.0                 # leave at 0 to work them out from hfov_deg
+    cx: float = 0.0
+    cy: float = 0.0
+    dist: list = field(default_factory=list)   # lens distortion k1, k2, p1, p2, k3 from the calibration
+    tilt_down_deg: float = 0.0      # how far the camera points below the drone's nose
+    focus_dioptres: Optional[float] = None     # picamera2 only: lock the focus (1 / distance in metres,
+                                               # 0 = infinity). None leaves autofocus alone
     synthetic_target: str = "aruco"  # aruco | ball
 
 
@@ -48,11 +56,21 @@ class PersonConfig:
 
 
 @dataclass
+class YoloConfig:
+    model: str = ""                 # path to a YOLOv8 .onnx file
+    input_size: int = 640           # the size the model was exported at
+    conf: float = 0.4               # lowest score kept
+    iou: float = 0.5                # boxes overlapping more than this are one target
+    class_id: int = 0               # 0 is "person" in the COCO classes YOLOv8 is trained on
+
+
+@dataclass
 class DetectorConfig:
-    type: str = "aruco"             # aruco | color | person
+    type: str = "aruco"             # aruco | color | person | yolo
     aruco: ArucoConfig = field(default_factory=ArucoConfig)
     color: ColorConfig = field(default_factory=ColorConfig)
     person: PersonConfig = field(default_factory=PersonConfig)
+    yolo: YoloConfig = field(default_factory=YoloConfig)
 
 
 @dataclass
@@ -61,6 +79,23 @@ class TrackerConfig:
     measurement_noise: float = 4.0  # px, detector jitter
     max_coast_s: float = 0.7        # keep predicting this long after losing the target
     size_smoothing: float = 0.4     # 0..1, higher follows size changes faster
+    gate: float = 1.5               # a detection can join a track this many box sizes from its prediction
+    confirm_hits: int = 3           # detections needed before a new track counts as real
+    max_tracks: int = 16
+
+
+@dataclass
+class SelectorConfig:
+    policy: str = "centre"          # first lock: centre | largest
+    lock_after_s: float = 0.3       # a track must be this old before it can be locked
+    reacquire_s: float = 8.0        # keep looking for the same target this long after losing it
+    appearance: str = "hsv"         # hsv | none: how a lost target is recognised again
+    min_similarity: float = 0.6     # appearance match needed to take a target back (0..1)
+    margin: float = 0.08            # the best candidate must beat the next one by this much
+    template_rate: float = 0.05     # how fast the stored appearance follows the target
+    reacquire_gate: float = 2.0     # with no appearance model: box sizes from where it was last seen
+    audit_s: float = 0.7            # a locked track that stops looking like the target for this long is dropped
+    audit_slack: float = 0.1        # how far below min_similarity the locked track may fall before that counts
 
 
 @dataclass
@@ -70,18 +105,38 @@ class PidConfig:
     kd: float = 0.0
     limit: float = 1.0              # output is clamped to +/- limit
     deadband: float = 0.0           # errors smaller than this are treated as zero
+    d_filter_s: float = 0.08        # smoothing time of the derivative; 0 turns the smoothing off
+    slew: float = 0.0               # largest change of the output per second; 0 means no limit
 
 
 @dataclass
 class FollowConfig:
-    target_range_m: float = 3.0         # hold this distance when a range is available
-    target_height_frac: float = 0.35    # otherwise hold the target at this fraction of frame height
-    # yaw: error is horizontal offset (-1..1), output is rad/s
-    yaw: PidConfig = field(default_factory=lambda: PidConfig(kp=1.2, ki=0.0, kd=0.15, limit=1.0, deadband=0.03))
-    # climb: error is vertical offset (-1..1), output is m/s, positive down
-    climb: PidConfig = field(default_factory=lambda: PidConfig(kp=0.8, ki=0.0, kd=0.05, limit=0.5, deadband=0.05))
-    # forward: error is metres (or a size ratio), output is m/s
-    forward: PidConfig = field(default_factory=lambda: PidConfig(kp=0.6, ki=0.05, kd=0.1, limit=1.0, deadband=0.1))
+    target_range_m: float = 8.0         # hold this distance along the ground when a range is available
+    min_range_m: float = 4.0            # never move towards the target inside this distance
+    target_height_frac: float = 0.35    # with no range: hold the target at this fraction of frame height
+    target_depression_deg: Optional[float] = None   # keep the target this far below the horizon;
+                                                    # None means the camera's own tilt (image centre in level flight)
+    hold_altitude: bool = False         # True: never climb or descend, the flight controller keeps the height
+    feed_forward: float = 1.0           # 0..1: how much of the target's own estimated motion to match directly
+    coast_fade_s: float = 0.7           # while the target is briefly unseen, the forward speed fades to zero over this
+    motion_smoothing_s: float = 0.6     # smoothing time of that estimate
+    # yaw: error is the target's bearing in radians (+ right), output is rad/s
+    yaw: PidConfig = field(default_factory=lambda: PidConfig(kp=2.0, ki=0.0, kd=0.25, limit=1.0, deadband=0.015))
+    # climb: error is radians below the wanted sight line, output is m/s, positive down
+    climb: PidConfig = field(default_factory=lambda: PidConfig(kp=1.5, ki=0.0, kd=0.1, limit=0.5, deadband=0.02))
+    # forward: error is metres, output is m/s
+    forward: PidConfig = field(default_factory=lambda: PidConfig(
+        kp=0.5, ki=0.0, kd=0.15, limit=3.0, deadband=0.3, d_filter_s=0.2, slew=2.0))
+
+
+@dataclass
+class BehaviourConfig:
+    search_s: float = 8.0               # after losing the target, turn and look for this long
+    search_yaw_rate: float = 0.5        # rad/s while looking
+    min_alt_m: float = 2.5              # never descend below this height above the take-off point
+    max_alt_m: float = 30.0             # never climb above this
+    battery_min_pct: float = 20.0       # stop following below this; the pilot brings it home
+    relock_on_guided: bool = True       # entering GUIDED picks the target afresh
 
 
 @dataclass
@@ -89,7 +144,9 @@ class MavlinkConfig:
     url: str = "udp:127.0.0.1:14550"    # SITL default; on the drone use the serial port
     baud: int = 921600
     live: bool = False                  # False: commands are computed and logged, never sent
-    rate_hz: float = 20.0
+    rate_hz: float = 30.0               # most commands per second; one per camera frame at 30 fps
+    telemetry_hz: float = 20.0          # how often to ask the flight controller for attitude and height
+    heartbeat_timeout_s: float = 2.5    # no heartbeat for this long: stop sending
 
 
 @dataclass
@@ -104,7 +161,9 @@ class Config:
     camera: CameraConfig = field(default_factory=CameraConfig)
     detector: DetectorConfig = field(default_factory=DetectorConfig)
     tracker: TrackerConfig = field(default_factory=TrackerConfig)
+    selector: SelectorConfig = field(default_factory=SelectorConfig)
     follow: FollowConfig = field(default_factory=FollowConfig)
+    behaviour: BehaviourConfig = field(default_factory=BehaviourConfig)
     mavlink: MavlinkConfig = field(default_factory=MavlinkConfig)
     log: LogConfig = field(default_factory=LogConfig)
 

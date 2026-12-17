@@ -58,11 +58,15 @@ def test_full_loop_runs_headless_and_steers_towards_the_target(tmp_path):
 
     stats = run(cfg, connect=False, display=False, max_frames=150, on_frame=check)
     assert stats.frames == 150
-    assert stats.tracked >= 140
+    assert stats.tracked >= 135                        # target locked after lock_after_s
     assert stats.sent == 0                             # dry run never sends
     assert len(agree) > 50 and sum(agree) / len(agree) > 0.95
     logs = list(tmp_path.glob("run_*.csv"))
-    assert len(logs) == 1 and len(logs[0].read_text().splitlines()) == 151
+    rows = logs[0].read_text().splitlines()
+    assert len(logs) == 1 and len(rows) == 151
+    header = rows[0].split(",")
+    for column in ("target_id", "azimuth_deg", "roll_deg", "state", "lock"):
+        assert column in header
 
 
 def test_dry_run_vehicle_never_sends():
@@ -83,7 +87,8 @@ def test_velocity_mask_uses_velocity_and_yaw_rate_only():
 def test_config_files_load_and_reject_typos(tmp_path):
     cfg = load_config("config/default.yaml")
     assert cfg.detector.type == "aruco" and cfg.mavlink.live is False
-    assert load_config("config/radxa.yaml").camera.source == "gstreamer"
+    pi5 = load_config("config/pi5.yaml")
+    assert pi5.camera.source == "picamera2" and pi5.mavlink.live is False
     bad = tmp_path / "bad.yaml"
     bad.write_text("camera:\n  widht: 640\n")
     with pytest.raises(KeyError):
