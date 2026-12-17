@@ -1,5 +1,5 @@
 numpy
-opencv-python        # on the Radxa, with no screen, opencv-python-headless is enough
+opencv-python        # on the Pi 5 use apt's python3-opencv and python3-picamera2 instead
 pyyaml
 pymavlink            # only needed with --mavlink
 pyserial             # only needed for the radar

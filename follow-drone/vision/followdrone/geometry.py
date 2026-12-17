@@ -1,0 +1,100 @@
+"""Where the target is relative to the ground, not relative to the picture.
+
+A quadcopter leans to move: nose down to go forward, sideways to slide. A camera bolted to
+the frame leans with it, so the target slides around the picture even when nothing in the
+world has changed. Steering from picture coordinates would then chase the drone's own lean.
+
+This module turns a pixel into a direction in the level frame: x forward along the drone's
+heading, y to the right, z down, with gravity taken out using the roll and pitch reported
+by the flight controller. The controller works in those angles.
+
+Conventions (the same as ArduPilot):
+    roll   positive with the right side down
+    pitch  positive with the nose up
+    body frame     x forward, y right, z down
+    camera frame   x right in the picture, y down in the picture, z out of the lens
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from typing import Optional
+
+import numpy as np
+
+from .camera import Intrinsics
+
+
+@dataclass(frozen=True)
+class Attitude:
+    roll: float = 0.0       # radians
+    pitch: float = 0.0
+    yaw: float = 0.0        # heading, clockwise from north; only differences matter here
+
+
+LEVEL = Attitude()
+
+
+@dataclass(frozen=True)
+class Bearing:
+    azimuth: float          # radians right of the drone's heading
+    elevation: float        # radians above the horizon; a target on the ground is negative
+
+    @property
+    def depression(self) -> float:
+        return -self.elevation
+
+
+def rot_x(a: float) -> np.ndarray:
+    c, s = math.cos(a), math.sin(a)
+    return np.array([[1.0, 0.0, 0.0], [0.0, c, -s], [0.0, s, c]])
+
+
+def rot_y(a: float) -> np.ndarray:
+    c, s = math.cos(a), math.sin(a)
+    return np.array([[c, 0.0, s], [0.0, 1.0, 0.0], [-s, 0.0, c]])
+
+
+def rot_z(a: float) -> np.ndarray:
+    c, s = math.cos(a), math.sin(a)
+    return np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]])
+
+
+# a camera looking straight ahead: lens axis along the nose, picture x to the right, picture y down
+_CAMERA_AHEAD = np.array([[0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
+
+
+def body_from_camera(tilt_down_deg: float) -> np.ndarray:
+    """Turns a direction in the camera frame into the body frame."""
+    return rot_y(-math.radians(tilt_down_deg)) @ _CAMERA_AHEAD
+
+
+def level_from_body(att: Attitude) -> np.ndarray:
+    """Turns a direction in the body frame into the level frame (heading kept, lean removed)."""
+    return rot_y(att.pitch) @ rot_x(att.roll)
+
+
+def pixel_bearing(u: float, v: float, intr: Intrinsics, tilt_down_deg: float = 0.0,
+                  att: Attitude = LEVEL) -> Bearing:
+    """Direction of pixel (u, v) in the level frame."""
+    nx, ny = intr.normalize(u, v)
+    ray = np.array([nx, ny, 1.0])
+    x, y, z = level_from_body(att) @ body_from_camera(tilt_down_deg) @ ray
+    return Bearing(azimuth=math.atan2(y, x), elevation=math.atan2(-z, math.hypot(x, y)))
+
+
+def project(point_level: np.ndarray, intr: Intrinsics, tilt_down_deg: float = 0.0,
+            att: Attitude = LEVEL) -> Optional[tuple]:
+    """The pixel where a point in the level frame appears, or None when it is behind the lens.
+
+    The exact opposite of pixel_bearing; the simulator uses it to draw what the camera would see.
+    """
+    cam = (level_from_body(att) @ body_from_camera(tilt_down_deg)).T @ np.asarray(point_level, dtype=float)
+    if cam[2] <= 0.05:
+        return None
+    return intr.pixel(cam[0] / cam[2], cam[1] / cam[2])
+
+
+def ground_range(slant_m: float, bearing: Bearing) -> float:
+    """Distance along the ground for a target `slant_m` away along the line of sight."""
+    return slant_m * math.cos(bearing.elevation)
