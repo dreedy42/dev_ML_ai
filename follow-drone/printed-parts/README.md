@@ -13,7 +13,7 @@ New to the printer? See [HOW_TO_PRINT.md](HOW_TO_PRINT.md).
 | GPS bracket, C flush | Printed. Not fitted yet. Replaces the first 76 mm version, which fitted but pressed on the battery pad. | [`gps-bracket/stl/GPS bracket C flush (printed).stl`](gps-bracket/stl/) | The frame's rear-left top-plate screw. Zip ties for the GPS lead and the receiver antenna. |
 | Pi deck with camera and radar nose (solid) | Printed, for a first test fit | [`pi-deck-and-nose/stl/Pi deck with camera and radar nose (solid).stl`](pi-deck-and-nose/stl/) | 4 × M3×12 in place of the four front top-plate screws. 4 × M2×8 self-tapping for the camera. One 2.5 mm zip tie for the radar. |
 | X deck, option 4 (camera and radar) | Printed. Not fitted yet. | [`pi-deck-and-nose/stl/Option 4.stl`](pi-deck-and-nose/stl/) | As above |
-| X deck, option 4B (radar in a closed sleeve, held by a bolt and nut) | Designed and checked, not printed yet. This is the nose now shown on the CAD model. | [`pi-deck-and-nose/stl/Option 4B.stl`](pi-deck-and-nose/stl/) | As above, with one M3 bolt and nut across the open end of the sleeve in place of the zip tie |
+| X deck, option 4C (radar slides in, open front and back, held by an M3 bolt and nut) | Designed and checked. This is the nose now shown on the CAD model. | [`pi-deck-and-nose/stl/Option 4C.stl`](pi-deck-and-nose/stl/) | As above, with one M3×25 bolt and nut down through both rails past the radar's end in place of the zip tie |
 | X deck, option 9 (camera on the centre line, no radar) | Printed. Not fitted yet. | [`pi-deck-and-nose/stl/Option 9.stl`](pi-deck-and-nose/stl/) | As above, without the zip tie |
 
 ## GPS bracket
@@ -43,7 +43,8 @@ Every option passed: no overlap with any other part of the drone, room for the s
 One part carries the Raspberry Pi 5, the camera and the radar. It is held only by the four screws on the front of the top plate, which get 4 mm longer (M3×12) to go through it. It replaces the kit's camera mount and a separate Pi deck.
 
 - **Camera.** The Arducam IMX219 board screws onto the face with four M2×8 self-tapping screws, aimed **15° down**, which is what the follow code expects (`config/pi5.yaml`). Nothing on the drone is inside its 62 × 46° view.
-- **Radar.** The HLK-LD2450 slides into a slot from the left end, under a lip along its top edge and the end stop. A zip tie through two notches holds the open end. Its mounting holes are not in the maker's drawing, so it slides in instead of being screwed on.
+- **Radar.** The HLK-LD2450 (44 × 15 mm) slides in from the left end with its top edge in a groove and its bottom edge in a groove with a sloped front wall, until it meets the end stop by the camera. Front and back are open: nothing covers the antennas, and the parts and connector on its back have room. In option 4C an M3×25 bolt runs down through both rails just past the board's end, with a nut underneath, so it can't slide out. Its mounting holes are not in the maker's drawing, so it slides in instead of being screwed on.
+- **Fixed 18 Dec:** until then the script that builds the options also cut away everything on the face's front, so the rails and lips that should hold the radar were missing from the printed options 1 to 5.
 - **Deck.** The Pi's four M2.5 holes, with the deck top at the same height as before. The rear of the deck rests on the battery pad.
 
 ### Lighter versions

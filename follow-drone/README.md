@@ -17,7 +17,7 @@ A Raspberry Pi 5 on the drone reads the camera, finds the target in each frame, 
 | Neural-network person detector on the AI HAT+ 2 | Not started. |
 | Running on the Raspberry Pi 5 | Code and settings written (picamera2 camera source, `config/pi5.yaml`), tested against a stand-in for the camera library. Not run on the Pi yet. |
 | Simulator (ArduPilot SITL) | Flown against ArduCopter SITL: follows a walking person, sends nothing outside GUIDED, picks the person up again on switching back, holds still on low battery. See [`vision/`](vision/README.md#results-against-ardupilot-sitl). |
-| Airframe CAD | Revision 6: the printed nose (option 4B, with the radar held in a closed sleeve by a bolt and nut) and GPS bracket are in the model, and the front screws are where David's photos put them. Passes its dimension, photo and collision checks (see [`cad/`](cad/)). |
+| Airframe CAD | Revision 6: the printed nose (option 4C, with the radar sliding in, open front and back, held by an M3 bolt and nut) and GPS bracket are in the model, and the front screws are where David's photos put them. Passes its dimension, photo and collision checks (see [`cad/`](cad/)). |
 | 3D-printed parts | GPS bracket and three versions of the Pi deck with camera and radar nose printed. Not fitted yet. See [`printed-parts/`](printed-parts/). |
 | Flight testing | Not started. |
 
