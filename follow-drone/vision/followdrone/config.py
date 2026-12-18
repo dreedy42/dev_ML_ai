@@ -68,7 +68,8 @@ class YoloConfig:
 
 @dataclass
 class DetectorConfig:
-    type: str = "aruco"             # aruco | color | person | yolo
+    type: str = "aruco"             # aruco | color | person | yolo | hailo_yolo
+                                    # hailo_yolo: YOLO on the AI HAT+ 2; yolo.model is then a .hef file
     aruco: ArucoConfig = field(default_factory=ArucoConfig)
     color: ColorConfig = field(default_factory=ColorConfig)
     person: PersonConfig = field(default_factory=PersonConfig)
@@ -91,7 +92,10 @@ class SelectorConfig:
     policy: str = "centre"          # first lock: centre | largest
     lock_after_s: float = 0.3       # a track must be this old before it can be locked
     reacquire_s: float = 8.0        # keep looking for the same target this long after losing it
-    appearance: str = "hsv"         # hsv | none: how a lost target is recognised again
+    appearance: str = "hsv"         # hsv | clip | none: how a lost target is recognised again
+                                    # (clip runs CLIP's image encoder on the AI HAT+ 2; see the hailo block)
+    judge: str = "none"             # none | vlm: who settles a tie between two look-alikes
+                                    # (vlm asks a vision-language model on the AI HAT+ 2, in the background)
     min_similarity: float = 0.6     # appearance match needed to take a target back (0..1)
     margin: float = 0.08            # the best candidate must beat the next one by this much
     template_rate: float = 0.05     # how fast the stored appearance follows the target
@@ -152,6 +156,19 @@ class MavlinkConfig:
 
 
 @dataclass
+class HailoConfig:
+    """The models that run on the AI HAT+ 2 (Hailo-10H). Only read when a setting above asks for them."""
+    clip_model: str = ""            # CLIP image encoder .hef, for selector.appearance: clip
+    clip_projection: str = ""       # optional .npy matrix applied to the encoder's output; usually not needed
+    clip_every_n: int = 3           # run CLIP on every Nth frame only; the frames between reuse the decision
+    vlm_model: str = ""             # vision-language model .hef, for selector.judge: vlm
+    vlm_max_age_s: float = 3.0      # an answer older than this is thrown away: the scene has moved on
+    vlm_min_interval_s: float = 1.0 # never ask the VLM more often than this
+    vlm_max_tokens: int = 8         # the answer is one number; a short limit keeps it quick
+    timeout_ms: int = 1000          # longest wait for one YOLO or CLIP inference
+
+
+@dataclass
 class LogConfig:
     dir: str = "logs"
     csv: bool = True
@@ -167,6 +184,7 @@ class Config:
     follow: FollowConfig = field(default_factory=FollowConfig)
     behaviour: BehaviourConfig = field(default_factory=BehaviourConfig)
     mavlink: MavlinkConfig = field(default_factory=MavlinkConfig)
+    hailo: HailoConfig = field(default_factory=HailoConfig)
     log: LogConfig = field(default_factory=LogConfig)
 
 
@@ -185,12 +203,24 @@ def _apply(obj: Any, values: dict, where: str = "") -> None:
             setattr(obj, key, value)
 
 
+def _read(path: Path, cfg: Config, seen: tuple = ()) -> None:
+    """Apply one YAML file. A file may start from another with `extends: other.yaml`
+    (relative to itself); the other file is applied first, then this one on top."""
+    path = Path(path).resolve()
+    if path in seen:
+        raise ValueError(f"config files extend each other in a loop: {path}")
+    values = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    base = values.pop("extends", None)
+    if base:
+        _read(path.parent / base, cfg, seen + (path,))
+    _apply(cfg, values)
+
+
 def load_config(path: str | Path | None = None, overrides: dict | None = None) -> Config:
     """Defaults, then the YAML file if given, then any overrides (for command-line flags)."""
     cfg = Config()
     if path:
-        text = Path(path).read_text(encoding="utf-8")
-        _apply(cfg, yaml.safe_load(text) or {})
+        _read(Path(path), cfg)
     if overrides:
         _apply(cfg, overrides)
     return cfg

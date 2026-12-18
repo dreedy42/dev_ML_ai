@@ -34,3 +34,6 @@ follow-drone/cad/vendor/
 
 # SITL recordings
 follow-drone/vision/runs/
+
+# AI HAT+ 2 models (.hef files): large, and downloaded on the Pi (see follow-drone/vision/HAILO.md)
+follow-drone/vision/models/
