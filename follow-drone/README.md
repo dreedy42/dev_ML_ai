@@ -2,7 +2,7 @@
 
 A 7-inch quadcopter that finds a target with an onboard camera and follows it.
 
-![CAD model of the follow drone, revision 5](docs/images/render.png)
+![CAD model of the follow drone, revision 6](docs/images/render.png)
 
 A Raspberry Pi 5 on the drone reads the camera, finds the target in each frame, and sends velocity commands to an ArduPilot flight controller over MAVLink. The pilot arms, takes off and switches into GUIDED mode from the radio; switching out of GUIDED takes control back.
 
@@ -17,7 +17,7 @@ A Raspberry Pi 5 on the drone reads the camera, finds the target in each frame, 
 | Neural-network person detector on the AI HAT+ 2 | Not started. |
 | Running on the Raspberry Pi 5 | Code and settings written (picamera2 camera source, `config/pi5.yaml`), tested against a stand-in for the camera library. Not run on the Pi yet. |
 | Simulator (ArduPilot SITL) | Flown against ArduCopter SITL: follows a walking person, sends nothing outside GUIDED, picks the person up again on switching back, holds still on low battery. See [`vision/`](vision/README.md#results-against-ardupilot-sitl). |
-| Airframe CAD | Revision 5, matched to photos of the real frame. Passes its dimension, photo and collision checks (see [`cad/`](cad/)). |
+| Airframe CAD | Revision 6: the printed nose (option 4) and GPS bracket are in the model, and the front screws are where David's photos put them. Passes its dimension, photo and collision checks (see [`cad/`](cad/)). |
 | 3D-printed parts | GPS bracket and three versions of the Pi deck with camera and radar nose printed. Not fitted yet. See [`printed-parts/`](printed-parts/). |
 | Flight testing | Not started. |
 
@@ -118,8 +118,8 @@ What the model says about the layout:
 
 To look at the model:
 
-- **In a browser:** download [`cad/viewer/FollowDrone_v5_3D_viewer.html`](cad/viewer/FollowDrone_v5_3D_viewer.html) and open it. It is one 5 MB file that works offline: rotate, explode, hide groups, point at a part for its name.
-- **In CAD:** open [`cad/step/FollowDrone_7in_v5_grouped.step`](cad/step/FollowDrone_7in_v5_grouped.step) in SolidWorks, Fusion, FreeCAD or Onshape. Parts keep their names and colours and sit in five groups that can each be hidden.
+- **In a browser:** download [`cad/viewer/FollowDrone_v6_3D_viewer.html`](cad/viewer/FollowDrone_v6_3D_viewer.html) and open it. It is one 5 MB file that works offline: rotate, explode, hide groups, point at a part for its name.
+- **In CAD:** open [`cad/step/FollowDrone_7in_v6_grouped.step`](cad/step/FollowDrone_7in_v6_grouped.step) in SolidWorks, Fusion, FreeCAD or Onshape. Parts keep their names and colours and sit in five groups that can each be hidden.
 
 ![3D viewer, exploded](docs/images/viewer_exploded.png)
 

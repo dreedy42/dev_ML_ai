@@ -68,17 +68,21 @@ The estimates assume the same density as the solid version. The slicer weighs th
 
 ### Matching the real screws
 
-The screw positions in the drone model come from the maker's drawing. Measured in David's photos of his own frame (with the cameras fitted by [`../cad/match_own_photos.py`](../cad/match_own_photos.py)), they differ a little:
+The drone model used to take the screw positions from the maker's drawing. Measured in David's photos of his own frame (with the cameras fitted by [`../cad/match_own_photos.py`](../cad/match_own_photos.py)), they differ a little:
 
-| | Top photo | Front photo | Model |
-|---|---|---|---|
-| Front pair, apart | 19.9 mm | 19.5 mm | 20.4 mm |
-| Nose pair, apart | 36.4 mm | 35.5 mm | 36.6 mm |
-| Front pair to nose pair, along the drone | 33.8 mm | 35.1 mm | 36.9 mm |
+| | Top photo | Front photo | Maker's drawing | Model, revision 6 |
+|---|---|---|---|---|
+| Front pair, apart | 19.9 mm | 19.5 mm | 20.4 mm | 19.8 mm |
+| Nose pair, apart | 36.4 mm | 35.5 mm | 36.6 mm | 36.0 mm |
+| Front pair to nose pair, along the drone | 33.8 mm | 35.1 mm | 36.9 mm | 34.5 mm |
 
 So the ten options have looser holes than the solid version. The front holes are slots that allow ±0.55 mm across the drone. The nose slots run 7 mm along the drone (80 to 87 mm), so they take a nose pair anywhere from 31 to 38 mm in front of the front pair. The picture lays option 4 over the photos at the measured screws:
 
 ![Option 4 over David's photos, holes on his screws](images/option_4_on_the_real_screws.jpg)
+
+Revision 6 of the drone model uses the photo averages, so the printed parts sit 2.7 mm further back on it than they were drawn. All ten options were checked again there and all ten pass: no overlap with the drone, screw shanks clear of the part, nothing in the camera's view, nothing printed in mid-air. The nearest propeller is 13.5 mm away for the options with radar and 17.1 mm for the camera-centred ones.
+
+Each printed version is also saved as its own STEP file, placed where it sits on the drone, in [`../cad/step/printed_parts_v6/`](../cad/step/printed_parts_v6/).
 
 The solid version was printed before this check, with round front holes 20.4 mm apart. If both of its front screws will not go in, drill those two holes out to 4 mm.
 

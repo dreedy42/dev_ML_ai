@@ -98,6 +98,19 @@ What the first SITL run showed: the pilot's link switched to LOITER with the sim
 
 The camera picture and the person are still simulated, and SITL's quad is not this airframe. The gains need checking again in flight.
 
+### Watch a run
+
+![A frame from the SITL video: the drone's camera, the view from above, and the status bar](../docs/images/sitl_video_still.png)
+
+A second run, recorded for a video, came out the same to within 0.01 m (distance error median 0.45 m, then 0.38 m). To record one and turn it into a video:
+
+```
+python scripts/sitl_follow.py --record runs/sitl1           # with SITL running; saves the overlay video, a CSV and run.json
+python scripts/make_video.py runs/sitl1 --out follow_sitl.mp4
+```
+
+The video is 1920 × 1080 and shows the drone's camera as the follow code sees it, the drone and the person from above with the camera's view, and ArduPilot's mode, the follow state, distance, height, speed and battery. Captions mark the pilot's switches and the battery drop, and the last card gives the run's numbers. It needs ffmpeg.
+
 ## Safety rules in the code
 
 - Nothing is sent without `--live`.
