@@ -16,7 +16,7 @@ A Raspberry Pi 5 on the drone reads the camera, finds the target in each frame, 
 | Target detectors | Printed ArUco marker and colour blob work. A YOLOv8 person detector runs on the CPU through OpenCV. It tracks several people at once and stays locked on one. |
 | Neural-network person detector on the AI HAT+ 2 | Not started. |
 | Running on the Raspberry Pi 5 | Code and settings written (picamera2 camera source, `config/pi5.yaml`), tested against a stand-in for the camera library. Not run on the Pi yet. |
-| Simulator (ArduPilot SITL) | The link is written and unit-tested against a fake vehicle. Gains are untuned starting values. |
+| Simulator (ArduPilot SITL) | Flown against ArduCopter SITL: follows a walking person, sends nothing outside GUIDED, picks the person up again on switching back, holds still on low battery. See [`vision/`](vision/README.md#results-against-ardupilot-sitl). |
 | Airframe CAD | Revision 5, matched to photos of the real frame. Passes its dimension, photo and collision checks (see [`cad/`](cad/)). |
 | 3D-printed parts | GPS bracket and three versions of the Pi deck with camera and radar nose printed. Not fitted yet. See [`printed-parts/`](printed-parts/). |
 | Flight testing | Not started. |
