@@ -12,7 +12,7 @@ A Raspberry Pi 5 on the drone reads the camera, finds the target in each frame, 
 
 | Part | State |
 |---|---|
-| Vision pipeline (camera, detector, tracker, controller, MAVLink output) | Runs on a PC with a webcam, a video file, a built-in test scene or a closed-loop simulation that follows a walking person. 69 tests pass. |
+| Vision pipeline (camera, detector, tracker, controller, MAVLink output) | Runs on a PC with a webcam, a video file, a built-in test scene or a closed-loop simulation that follows a walking person. 73 tests pass. |
 | Target detectors | Printed ArUco marker and colour blob work. A YOLOv8 person detector runs on the CPU through OpenCV. It tracks several people at once and stays locked on one. |
 | Neural-network person detector on the AI HAT+ 2 | Not started. |
 | Running on the Raspberry Pi 5 | Code and settings written (picamera2 camera source, `config/pi5.yaml`), tested against a stand-in for the camera library. Not run on the Pi yet. |
@@ -65,7 +65,7 @@ Estimated weight from published part weights: 878 g without the battery, 1,217 g
 
 | Folder | Contents |
 |---|---|
-| [`vision/`](vision/) | The onboard code and its tests. About 2,750 lines of Python, plus 960 lines of tests. |
+| [`vision/`](vision/) | The onboard code and its tests. About 3,400 lines of Python, plus 1,000 lines of tests. A [code guide](CODE_GUIDE.md) walks through it. |
 | [`cad/`](cad/) | The aircraft as a CadQuery model, the scripts that check and export it, the STEP files and a 3D viewer. |
 | [`printed-parts/`](printed-parts/) | The parts to 3D-print, their design and check scripts, STL files, and [how to use the printer](printed-parts/HOW_TO_PRINT.md). |
 | [`docs/`](docs/) | The [CAD modelling guide](docs/CAD_modeling_guide.md) and the pictures used on this page. |
@@ -128,11 +128,13 @@ How the model was built, step by step, is in the [CAD modelling guide](docs/CAD_
 ## Safety rules in the code
 
 - Nothing is sent to the flight controller without `--live`.
-- With `--live`, commands go out only while the vehicle is in GUIDED mode.
-- The code never arms, takes off or changes mode. The pilot does that from the radio.
-- Target lost: the command goes to zero and the flight controller holds position.
-- Target predicted but not seen: turn towards it only, no forward movement.
+- With `--live`, commands go out only while the vehicle is in GUIDED mode and its own heartbeat is arriving.
+- The code never arms, takes off, lands or changes mode. The pilot does that from the radio.
+- It never moves towards the person inside 4 m, never goes below the height floor, and holds still on a low battery until the pilot takes over.
+- Target lost: it turns towards where the target was last seen for a few seconds without moving, then holds still.
 - First tests on the real drone are with the propellers off.
+
+The full list, with where each rule lives in the code, is in the [code guide](CODE_GUIDE.md#safety-rules-and-where-they-live).
 
 ## Known problems
 

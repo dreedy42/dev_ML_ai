@@ -21,7 +21,7 @@ pip install -r requirements.txt
 pytest
 ```
 
-All 69 tests should pass, in about 25 seconds. They need no camera and no drone. `pytest -m "not slow"` skips the 15-second simulation test.
+All 73 tests should pass, in about 25 seconds. They need no camera and no drone. `pytest -m "not slow"` skips the 15-second simulation test.
 
 ## Try it
 
@@ -48,6 +48,9 @@ Each run writes a CSV to `logs/` with one row per frame: detections, the locked 
 To get the YOLO model: `pip install ultralytics`, then `yolo export model=yolov8n.pt format=onnx imgsz=640`.
 
 ## How it works
+
+For a slower, plain-English tour of the code, start with the [code guide](../CODE_GUIDE.md).
+
 
 | Stage | File | What it does |
 |---|---|---|
@@ -116,7 +119,10 @@ The video is 1920 × 1080 and shows the drone's camera as the follow code sees i
 - Nothing is sent without `--live`.
 - With `--live`, commands go out only while the vehicle is in GUIDED mode and its heartbeat is arriving. Switching out of GUIDED on the radio takes control back. ArduPilot also ignores these commands outside GUIDED.
 - The code never arms, takes off, lands or changes mode.
-- It never moves towards the target inside `follow.min_range_m`, never descends below `behaviour.min_alt_m` and stops following below `behaviour.battery_min_pct`.
+- It never moves towards the target inside `follow.min_range_m` and never descends below `behaviour.min_alt_m`.
+- Below `behaviour.battery_min_pct` it holds still, and stays holding even if the battery reading recovers, until the pilot switches out of GUIDED.
+- It stops sending when the flight controller's own heartbeat stops. Heartbeats from other devices on the same link (a camera, a gimbal) do not count.
+- If a live camera stops sending pictures, the drone is told to hold still; after `camera.dropout_s` (1 s) the run ends.
 - Target lost: it turns towards where the target was last seen for a few seconds, without moving, then holds still.
 - Each time the pilot switches into GUIDED, the target is picked afresh.
 - **Before switching out of GUIDED, put the throttle stick in the middle.** GUIDED ignores the sticks, so it is easy to leave the throttle low, and LOITER or ALT_HOLD then reads a low stick as "descend". In SITL this landed the drone hard.
