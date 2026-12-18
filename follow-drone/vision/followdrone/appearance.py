@@ -9,6 +9,8 @@ signature), and two signatures can be compared: 1.0 means the same look, 0.0 not
     CallableEmbedding   wraps any function that turns a cropped picture into a vector, such
                         as an image encoder running on the AI HAT (CLIP or a re-identification
                         network). The follow loop does not change when one is plugged in.
+    EveryNthFrame       runs a slower model only on every Nth frame (CLIP uses the AI HAT for
+                        every crop; the colour fingerprint costs almost nothing).
 """
 from __future__ import annotations
 
@@ -86,9 +88,52 @@ class CallableEmbedding:
         return float(np.clip((float(a @ b) + 1.0) / 2.0, 0.0, 1.0))
 
 
-def make_appearance(name: str):
+class EveryNthFrame:
+    """Use the model on every Nth frame only, and say "no opinion" (None) on the others.
+
+    The selector already treats None as "this view proves nothing": while locked it keeps the
+    target, and while looking for a lost target it simply waits for the next frame that is
+    checked. So skipping frames makes the checks rarer without changing what they decide.
+    Every crop asked for on a checked frame is embedded, so look-alikes are always compared
+    on the same picture.
+    """
+
+    def __init__(self, model, every_n: int):
+        self.model = model
+        self.every_n = max(int(every_n), 1)
+        self._frame = None
+        self._count = -1
+        self.embedded = 0               # crops actually sent to the model (for tests and logs)
+
+    def embed(self, frame, box) -> Optional[np.ndarray]:
+        if frame is not self._frame:     # a new picture
+            self._frame = frame
+            self._count += 1
+        if self._count % self.every_n:
+            return None
+        self.embedded += 1
+        return self.model.embed(frame, box)
+
+    def similarity(self, a: np.ndarray, b: np.ndarray) -> float:
+        return self.model.similarity(a, b)
+
+
+def make_appearance(name: str, hailo=None, encode: Optional[Callable[[np.ndarray], np.ndarray]] = None):
+    """The appearance model named in the settings.
+
+    hailo is the config's hailo block (needed for clip). encode can replace the CLIP encoder,
+    which the tests use to run without the AI HAT.
+    """
     if name in ("", "none"):
         return None
     if name == "hsv":
         return HsvHistogram()
-    raise ValueError(f"unknown appearance model '{name}', choose hsv or none")
+    if name == "clip":
+        every_n = hailo.clip_every_n if hailo is not None else 1
+        if encode is None:
+            if hailo is None or not hailo.clip_model:
+                raise ValueError("selector.appearance: clip needs hailo.clip_model, a CLIP image encoder .hef")
+            from .hailo import ClipEncoder          # only on the Pi
+            encode = ClipEncoder(hailo.clip_model, hailo.timeout_ms, hailo.clip_projection or None).encode
+        return EveryNthFrame(CallableEmbedding(encode), every_n)
+    raise ValueError(f"unknown appearance model '{name}', choose hsv, clip or none")

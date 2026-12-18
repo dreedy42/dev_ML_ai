@@ -54,7 +54,7 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
     intr = Intrinsics.from_config(cfg.camera)
     detector = make_detector(cfg.detector, intr)
     tracker = MultiTracker(cfg.tracker)
-    selector = TargetSelector(cfg.selector, make_appearance(cfg.selector.appearance))
+    selector = TargetSelector(cfg.selector, make_appearance(cfg.selector.appearance, cfg.hailo))
     controller = FollowController(cfg.follow, cfg.camera)
     behaviour = Behaviour(cfg.behaviour)
     vehicle = vehicle or open_vehicle(cfg.mavlink, connect)
