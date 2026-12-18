@@ -13,6 +13,7 @@ New to the printer? See [HOW_TO_PRINT.md](HOW_TO_PRINT.md).
 | GPS bracket, C flush | Printed. Not fitted yet. Replaces the first 76 mm version, which fitted but pressed on the battery pad. | [`gps-bracket/stl/GPS bracket C flush (printed).stl`](gps-bracket/stl/) | The frame's rear-left top-plate screw. Zip ties for the GPS lead and the receiver antenna. |
 | Pi deck with camera and radar nose (solid) | Printed, for a first test fit | [`pi-deck-and-nose/stl/Pi deck with camera and radar nose (solid).stl`](pi-deck-and-nose/stl/) | 4 × M3×12 in place of the four front top-plate screws. 4 × M2×8 self-tapping for the camera. One 2.5 mm zip tie for the radar. |
 | X deck, option 4 (camera and radar) | Printed. Not fitted yet. | [`pi-deck-and-nose/stl/Option 4.stl`](pi-deck-and-nose/stl/) | As above |
+| X deck, option 4B (radar in a closed sleeve, held by a bolt and nut) | Designed and checked, not printed yet. This is the nose now shown on the CAD model. | [`pi-deck-and-nose/stl/Option 4B.stl`](pi-deck-and-nose/stl/) | As above, with one M3 bolt and nut across the open end of the sleeve in place of the zip tie |
 | X deck, option 9 (camera on the centre line, no radar) | Printed. Not fitted yet. | [`pi-deck-and-nose/stl/Option 9.stl`](pi-deck-and-nose/stl/) | As above, without the zip tie |
 
 ## GPS bracket

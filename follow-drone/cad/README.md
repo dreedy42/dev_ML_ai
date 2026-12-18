@@ -10,14 +10,14 @@ The method behind it is written up in the [CAD modelling guide](../docs/CAD_mode
 |---|---|
 | [`step/FollowDrone_7in_v6_grouped.step`](step/FollowDrone_7in_v6_grouped.step) | The full drone. Opens in SolidWorks, Fusion, FreeCAD or Onshape with part names and colours, in five groups that can each be hidden. 18 MB. |
 | [`step/Chimera7_ECO_frame_only_v6.step`](step/Chimera7_ECO_frame_only_v6.step) | The frame alone, for designing parts that mount on it. 9 MB. |
-| [`step/printed_parts_v6/`](step/printed_parts_v6/) | Each printed part on its own: nose options 4 and 9, the solid nose, and the GPS bracket. Each sits where it goes on the drone, on the same origin as the full model, so any of them can replace option 4 in an assembly. |
+| [`step/printed_parts_v6/`](step/printed_parts_v6/) | Each printed part on its own: nose options 4, 4B and 9, the solid nose, and the GPS bracket. Each sits where it goes on the drone, on the same origin as the full model, so any of them can replace option 4B in an assembly. |
 | [`viewer/FollowDrone_v6_3D_viewer.html`](viewer/FollowDrone_v6_3D_viewer.html) | The same model in one web page. Download it and open it in a browser; it works offline. 5 MB. |
 
 The five groups in the STEP file: frame, motors and propellers, electronics and sensors, battery and straps, printed parts.
 
 ## What changed in revision 6
 
-- **The printed parts are in the model.** The nose shown is option 4 (X deck, camera and radar), which replaces the revision 5 Pi deck, nose camera mount and deck spacers. The GPS bracket is C flush, the one printed. Both are built by the scripts in `../printed-parts`, so the model and the printed files cannot drift apart.
+- **The printed parts are in the model.** The nose shown is option 4B (X deck, camera, and the radar in a closed sleeve held by an M3 bolt and nut; before that it was option 4, with a zip tie), which replaces the revision 5 Pi deck, nose camera mount and deck spacers. The GPS bracket is C flush, the one printed. Both are built by the scripts in `../printed-parts`, so the model and the printed files cannot drift apart.
 - **The front screws are where the photos put them.** The two front posts and the two nose posts now sit at the positions measured on David's top and front photos: front pair at x 46.1 mm, 19.8 mm apart; nose pair at x 80.6 mm, 36.0 mm apart (the averages of the two photos). The camera plates, nose tip and slots moved back 5.1 mm with the nose posts.
 - **The Pi stack moved back 2.7 mm**, because the printed deck sits on the real screws. The battery moved back the same amount, so the gap between them stays 1.7 mm.
 - **Four M3×12 deck screws** are drawn in the posts, and the camera cable is routed to the Pi's camera socket from the board edge, clear of the fan.
