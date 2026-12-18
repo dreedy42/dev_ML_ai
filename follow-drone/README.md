@@ -12,10 +12,10 @@ A Raspberry Pi 5 on the drone reads the camera, finds the target in each frame, 
 
 | Part | State |
 |---|---|
-| Vision pipeline (camera, detector, tracker, controller, MAVLink output) | Runs on a PC with a webcam, a video file or a built-in synthetic scene. 26 tests pass. |
-| Target detectors | Printed ArUco marker and colour blob work. The person detector is a slow OpenCV placeholder. |
+| Vision pipeline (camera, detector, tracker, controller, MAVLink output) | Runs on a PC with a webcam, a video file, a built-in test scene or a closed-loop simulation that follows a walking person. 69 tests pass. |
+| Target detectors | Printed ArUco marker and colour blob work. A YOLOv8 person detector runs on the CPU through OpenCV. It tracks several people at once and stays locked on one. |
 | Neural-network person detector on the AI HAT+ 2 | Not started. |
-| Running on the Raspberry Pi 5 | Not started. The camera pipeline for the Pi is not written. |
+| Running on the Raspberry Pi 5 | Code and settings written (picamera2 camera source, `config/pi5.yaml`), tested against a stand-in for the camera library. Not run on the Pi yet. |
 | Simulator (ArduPilot SITL) | The link is written and unit-tested against a fake vehicle. Gains are untuned starting values. |
 | Airframe CAD | Revision 4. Passes its dimension, photo and collision checks (below). Not yet compared with the real frame. |
 | 3D-printed parts (Pi deck, nose camera mount) | Modelled. Not printed: the real frame has to be measured first. |
@@ -35,7 +35,7 @@ flowchart LR
 | Stage | What it does |
 |---|---|
 | Detector | Finds the target in one frame and returns its centre, size and, when it can, its range. |
-| Tracker | A Kalman filter on the target's centre. Smooths the detections and coasts through short gaps. |
+| Tracker | One Kalman filter per person or marker, so each keeps the same id. Locks on to one target, takes it back after a gap only if its colours match, and coasts through short gaps. |
 | Controller | Three PID loops. Target left or right of centre: turn. Above or below: climb or descend. Too far or too close: move forward or back. |
 | MAVLink output | Sends body-frame velocity and yaw rate. Sends nothing unless started with `--live`, and then only while the vehicle is in GUIDED. |
 
@@ -50,7 +50,7 @@ The code never arms, takes off or changes flight mode.
 | Propellers | HQProp 7 x 4, three-blade |
 | Flight controller and ESC | MicoAir743 V2 with a MicoAir 55 A ESC, running ArduPilot |
 | Onboard computer | Raspberry Pi 5 with Active Cooler and AI HAT+ 2 |
-| Camera | Raspberry Pi Camera Module V2 |
+| Camera | Arducam 8 MP IMX219 autofocus (B0393), tilted 15° down on the nose |
 | GPS and compass | MicoAir M10G-5883 |
 | Receiver | RadioMaster XR1 |
 | Radar (optional) | Hi-Link HLK-LD2450 |
@@ -65,7 +65,7 @@ Estimated weight from published part weights: 895 g without the battery, 1,234 g
 
 | Folder | Contents |
 |---|---|
-| [`vision/`](vision/) | The onboard code and its tests. About 1,550 lines of Python. |
+| [`vision/`](vision/) | The onboard code and its tests. About 2,750 lines of Python, plus 960 lines of tests. |
 | [`cad/`](cad/) | The aircraft as a CadQuery model, the scripts that check and export it, the STEP files and a 3D viewer. |
 | [`docs/`](docs/) | The [CAD modelling guide](docs/CAD_modeling_guide.md) and the pictures used on this page. |
 
