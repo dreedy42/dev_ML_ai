@@ -1,7 +1,7 @@
 ISO-10303-21;
 HEADER;
 FILE_DESCRIPTION(('Open CASCADE Model'),'2;1');
-FILE_NAME('Open CASCADE Shape Model','2026-12-17T23:55:01',('Author'),(
+FILE_NAME('Open CASCADE Shape Model','2026-12-18T17:22:54',('Author'),(
     'Open CASCADE'),'Open CASCADE STEP processor 7.9','Open CASCADE 7.9'
   ,'Unknown');
 FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));
@@ -16,9 +16,9 @@ DATA;
 #5 = PRODUCT_DEFINITION('design','',#6,#9);
 #6 = PRODUCT_DEFINITION_FORMATION('','',#7);
 #7 = PRODUCT(
-  'Pi deck nose option 4 - X deck with radar - on the model (assembly)',
-  'Pi deck nose option 4 - X deck with radar - on the model (assembly)',
-  '',(#8));
+  'Pi deck nose option 4 - X deck with radar, zip tie (assembly)',
+  'Pi deck nose option 4 - X deck with radar, zip tie (assembly)','',(#8
+    ));
 #8 = PRODUCT_CONTEXT('',#2,'mechanical');
 #9 = PRODUCT_DEFINITION_CONTEXT('part definition',#2,'design');
 #10 = SHAPE_REPRESENTATION('',(#11,#15),#19);
@@ -44,8 +44,8 @@ GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#23)) GLOBAL_UNIT_ASSIGNED_CONTEXT(
 #26 = PRODUCT_DEFINITION_SHAPE('','',#27);
 #27 = PRODUCT_DEFINITION('design','',#28,#31);
 #28 = PRODUCT_DEFINITION_FORMATION('','',#29);
-#29 = PRODUCT('Pi deck nose option 4 - X deck with radar - on the model'
-  ,'Pi deck nose option 4 - X deck with radar - on the model','',(#30));
+#29 = PRODUCT('Pi deck nose option 4 - X deck with radar, zip tie',
+  'Pi deck nose option 4 - X deck with radar, zip tie','',(#30));
 #30 = PRODUCT_CONTEXT('',#2,'mechanical');
 #31 = PRODUCT_DEFINITION_CONTEXT('part definition',#2,'design');
 #32 = ADVANCED_BREP_SHAPE_REPRESENTATION('',(#11,#33),#14172);
@@ -17312,9 +17312,8 @@ SHAPE_REPRESENTATION_RELATIONSHIP() );
 #14179 = ITEM_DEFINED_TRANSFORMATION('','',#11,#15);
 #14180 = PRODUCT_DEFINITION_SHAPE('Placement','Placement of an item',
   #14181);
-#14181 = NEXT_ASSEMBLY_USAGE_OCCURRENCE('1',
-  'Pi deck nose option 4 - X deck with radar - on the model','',#5,#27,$
-  );
+#14181 = NEXT_ASSEMBLY_USAGE_OCCURRENCE('2',
+  'Pi deck nose option 4 - X deck with radar, zip tie','',#5,#27,$);
 #14182 = PRODUCT_RELATED_PRODUCT_CATEGORY('part',$,(#29));
 #14183 = MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION('',(
     #14184),#14172);

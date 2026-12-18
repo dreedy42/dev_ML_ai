@@ -267,3 +267,62 @@ OPTIONS = [
     Design("9", "Camera centred, X deck", radar=False, cam_y=0.0, deck="x", xf=115.3),
     Design("10", "Camera centred, thin ladder (2.4 mm)", radar=False, cam_y=0.0, deck="ladder", t_deck=2.4, t_face=2.4, bar=8.0, xf=115.3),
 ]
+
+
+class ScrewLockDesign(Design):
+    """Option 4 with the radar held by a screw (18 Dec, David: "how do we expect to hold it, there are no screw holes").
+
+    The LD2450 has no mounting holes, so the part holds it by its edges. It slides in from the left end of the face,
+    under the lip along its top edge, until it stops against the end stop and its lip. Then one M2 self-tapping screw
+    (the same kind as the camera's) goes into the face just below the board's bottom-left corner: its head clamps
+    that corner against the face, which stops it sliding back out and keeps the bottom edge from lifting.
+    The zip-tie notches of option 4 are gone; the face is no wider, so the propeller clearance is unchanged.
+    A lip along the bottom edge is left out on purpose: printed deck-down it would start in mid-air.
+    """
+    LOCK_IN = 2.5            # screw centre this far in from the board's open end
+    LOCK_DROP = 1.15         # and this far below the channel's bottom edge: the M2 shank (r 1.0) clears it by 0.15 mm
+    HEAD_R = 2.5             # an M2 washer, 5 mm across, under the screw head: it covers the board's bottom edge by about 1.1 mm
+    BOSS_L = 1.5             # boss behind the face: 3 mm face + 1.5 mm boss of thread for an M2x6
+    TAB = 2.6                # the face reaches this far below the screw centre round the screw
+
+    def lock(self):
+        h = B.RADAR[1] / 2
+        bot = B.U_RADAR - h
+        return self.Y_FACE[1] - self.LOCK_IN, bot - self.LOCK_DROP
+
+    def radar_centre_y(self):
+        return (self.Y_END + B.END + self.Y_FACE[1]) / 2
+
+    def face_part(self):
+        f = super().face_part()
+        T = self.t_face
+        ys, us = self.lock()
+        # a tab on the face under the screw, and a boss behind it with a ramp above it so it prints like the camera bosses
+        f = f.union(lbox(-T, 0, ys - 3.2, ys + 2.5, us - self.TAB, us + 1.0))
+        # the boss stops short of the window behind the radar (it starts 1.2 mm above the board's bottom edge),
+        # and its bed-facing side slopes up into the face so it doesn't start in mid-air
+        L, u_top = self.BOSS_L, B.U_RADAR - B.RADAR[1] / 2 + 1.0
+        keep = (cq.Workplane("XZ").polyline([(-T + 0.1, us - 5), (-T - L - 0.1, us - 5), (-T - L - 0.1, u_top - 1.9 * L), (-T + 0.1, u_top)])
+                .close().extrude(-8.0).translate(Vector(0, ys - 4.0, 0)))
+        f = f.union(lcyl_n(ys, us, 2.6, -T - L, -T + 0.1).intersect(keep))
+        # clear the lower rail round the head, so the head seats on the board instead of on the rail
+        f = f.cut(lcyl_n(ys, us, self.HEAD_R + 0.4, 0.0, B.RADAR[2] + 2.0))
+        f = f.cut(lcyl_n(ys, us, 0.9, -T - self.BOSS_L - 2.0, 3.0))       # 1.8 mm pilot for M2 self-tapping
+        return f
+
+    def build(self):
+        # option 4 cuts zip-tie notches at the open end; build without them
+        zw = B.ZIP_W
+        try:
+            B.ZIP_W = 0.0
+            body = super().build()
+        finally:
+            B.ZIP_W = zw
+        return body
+
+    def braces(self):
+        y0, y1 = self.Y_FACE
+        return [(y0 + 0.5, y0 + 3.5, 21.0), (self.Y_END - 0.5, self.Y_END + 2.5, 21.0), (y1 - 9.0, y1 - 6.0, 17.0)]
+
+
+OPTIONS.append(ScrewLockDesign("4S", "X deck, trimmed face, radar slides in and is held by one M2 screw", deck="x", trim=True))
