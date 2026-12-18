@@ -274,61 +274,96 @@ OPTIONS = [
 ]
 
 
-class SleeveDesign(Design):
-    """Option 4 with the radar in a closed sleeve (18 Dec, David: "slide in, then maybe use a screw and bolt to stop
-    the sliding").
+class OpenSlideDesign(Design):
+    """Option 4 with the radar held by its edges, front and back open (18 Dec, David: "i want it to be open ... i just
+    want it to slide in place and hold somehow ... so my current hardware works").
 
-    The LD2450 has no mounting holes. Here it slides into a pocket open only at the outer (left) end: the face behind,
-    walls above and below, and a thin front wall over the antennas (PLA passes 24 GHz; Hi-Link asks for a cover with
-    no metal, thinner than half a wavelength). Past the board's end, one bolt runs down through the top wall, across
-    the pocket and out through the bottom wall, with a nut under it, so the board can't slide back out.
-    The face is EXT longer at the outer end to make room for the bolt.
+    The LD2450 (44 x 15 mm, Hi-Link) slides in from the outer (left) end with its top edge in a groove and its bottom
+    edge in a sloped groove, until it stops against the end stop by the camera. Its antennas are uncovered, and the
+    face behind it is cut away so the parts and connector on its back have room. One M3 bolt from the kit runs down
+    through both rails just past the board's end, with a nut underneath, so it can't slide back out.
+    Printing deck-down, the bottom groove's front wall is sloped 2:1 so it grows out of the rail instead of starting
+    in mid-air; the top groove prints like the old top lip.
     """
-    sleeve = True
-    EXT = 4.5                # face this much longer at the outer end
-    D_IN = 4.0               # pocket depth out from the face: 1.6 mm board + room for the parts on its front
-    FW = 0.8                 # front wall over the antennas: two 0.4 mm lines
-    WALL = 2.2               # top and bottom walls
-    CLR = 0.3                # pocket clearance round the 44 x 15 board, each side
-    BOLT_D = 3.4             # through hole: an M3 bolt (an M2 also fits)
+    sleeve = True            # skip option 4's rails in Design.face_part
+    EXT = 5.0                # face this much longer at the outer end, for the bolt
+    BOARD = (44.0, 15.0, 1.6)
+    N_BACK = 0.1             # board's back this far in front of the face
+    SLOT = 2.0               # groove width across the board (1.6 mm board + 0.4)
+    LIP = 1.2                # how far each groove covers the board's edge (antennas start about 1.7 mm in)
+    RAIL_N = 3.4             # rails stand this far out of the face
+    RAIL_U = 2.2             # rail height beyond the groove
+    RAIL_UB = 3.3            # the bottom rail reaches just past the face's lower edge, so the nut sits clear of it
+    BOLT_D = 3.4             # M3 clearance
+    BOLT_N = 0.9             # bolt axis: the board's mid-plane, so the shank blocks its whole end
 
     def __init__(self, *a, **k):
         super().__init__(*a, **k)
-        self.y_board1 = self.Y_FACE[1]                     # board's outer end stays where option 4 had it
+        self.y_board1 = self.Y_FACE[1]
         self.Y_FACE = (self.Y_FACE[0], self.Y_FACE[1] + self.EXT)
 
     def radar_yc(self):
         return (self.Y_END + B.END + self.y_board1) / 2
 
-    def pocket(self):
-        """(y0, y1, u0, u1) of the pocket; the bolt's y."""
-        yc = self.radar_yc()
-        y0 = yc - 22.0 - self.CLR
-        u0, u1 = B.U_RADAR - 7.5 - self.CLR, B.U_RADAR + 7.5 + self.CLR
-        return y0, u0, u1, self.y_board1 + self.CLR + self.BOLT_D / 2 + 0.2
+    def edges_u(self):
+        h = self.BOARD[1] / 2
+        return B.U_RADAR - h, B.U_RADAR + h            # board's bottom and top edges
+
+    def bolt_y(self):
+        return self.y_board1 + 0.3 + self.BOLT_D / 2 + 0.1
 
     def face_part(self):
         f = super().face_part()
-        y0, u0, u1, yb = self.pocket()
-        y1 = self.Y_FACE[1]
-        W, D = self.WALL, self.D_IN + self.FW
-        shell = lbox(0, D, y0 - 1.5, y1, u0 - W, u1 + W)
-        f = f.union(shell)
-        f = f.cut(lbox(0, self.D_IN, y0, y1 + 1, u0, u1))          # the pocket, open at the outer end
-        bolt = cq.Workplane("XY").workplane(offset=u0 - W - 1).center(self.D_IN / 2, yb).circle(self.BOLT_D / 2).extrude(u1 - u0 + 2 * W + 2)
-        return f.cut(bolt)
+        T = self.t_face
+        y0, y1 = self.Y_END, self.Y_FACE[1]
+        ub, ut = self.edges_u()
+        n0, n1, RN, RU, L = -0.1, -0.1 + self.SLOT, self.RAIL_N, self.RAIL_U, self.LIP
+        # top rail with a plain groove (its lip grows away from the bed when printed)
+        f = f.union(lbox(0, RN, y0, y1, ut - L, ut + RU))
+        f = f.cut(lbox(n0, n1, y0 + B.END, y1 + 1, ut - L - 1.0, ut + 0.3))
+        # bottom rail with a groove whose front wall slopes 2:1, so it prints without support
+        f = f.union(lbox(-T, RN, y0, y1, ub - self.RAIL_UB, ub + L + 1.0))
+        g = (cq.Workplane("YZ").polyline([(n0, ub - 0.3), (n1, ub - 0.3), (n1 + 0.5 * (L + 1.3), ub + L + 1.0),
+                                          (n1 + 0.5 * (L + 1.3) + 5, ub + L + 1.0), (n1 + 0.5 * (L + 1.3) + 5, ub + 5), (n0, ub + 5)])
+             .close())
+        # draw the groove's section in (n, u) and run it along y
+        sec = cq.Workplane("XZ").polyline([(n0, ub - 0.3), (n1, ub - 0.3), (n1 + 0.5 * (L + 1.3), ub + L + 1.0),
+                                           (RN + 1, ub + L + 1.0), (RN + 1, ub + 6), (n0, ub + 6)]).close()
+        f = f.cut(sec.extrude(-(y1 + 1 - (y0 + B.END))).translate(Vector(0, y0 + B.END, 0)))
+        # end stop by the camera: full height, as deep as the rails
+        f = f.union(lbox(0, RN, y0, y0 + B.END, ub - self.RAIL_UB, ut + RU))
+        # open behind the board for the parts on its back, from just past the end stop out to the open end
+        f = f.cut(lbox(-T - 1, 0.01, y0 + B.END + 0.3, y1 + 1, ub + L + 1.0, ut - L))
+        # the bolt: down through both rails just past the board's end; a counterbore above for the head
+        yb, nb = self.bolt_y(), self.BOLT_N
+        f = f.cut(cq.Workplane("XY").workplane(offset=ub - self.RAIL_UB - 1).center(nb, yb).circle(self.BOLT_D / 2).extrude(ut - ub + RU + self.RAIL_UB + 2))
+        f = f.cut(cq.Workplane("XY").workplane(offset=ut + RU).center(nb, yb).circle(3.1).extrude(8))
+        return f
 
     def build(self):
         zw = B.ZIP_W
         try:
             B.ZIP_W = 0.0
-            return super().build()
+            body = super().build()
         finally:
             B.ZIP_W = zw
+        # the head's counterbore continues up through the deck's front corner
+        ub, ut = self.edges_u()
+        head = cq.Workplane("XY").workplane(offset=ut + self.RAIL_U).center(self.BOLT_N, self.bolt_y()).circle(3.1).extrude(8).val()
+        return body.cut(cq.Workplane().add(head.moved(self.face_loc())))
 
     def braces(self):
         y0, y1 = self.Y_FACE
-        return [(y0 + 0.5, y0 + 3.5, 21.0), (self.Y_END - 0.5, self.Y_END + 2.5, 21.0), (y1 - 3.5, y1 - 0.5, 17.0)]
+        return [(y0 + 0.5, y0 + 3.5, 21.0), (self.Y_END - 0.5, self.Y_END + 2.5, 21.0)]
+
+    def hardware(self):
+        """M3x25 bolt and nut where they go, in drone coordinates, for pictures and clash checks."""
+        ub, ut = self.edges_u()
+        yb, nb, RU = self.bolt_y(), self.BOLT_N, self.RAIL_U
+        shank = cq.Workplane("XY").workplane(offset=ut + RU - 25.0).center(nb, yb).circle(1.5).extrude(25.0).val()
+        head = cq.Workplane("XY").workplane(offset=ut + RU).center(nb, yb).circle(2.75).extrude(3.0).val()
+        nut = cq.Workplane("XY").workplane(offset=ub - self.RAIL_UB - 2.4).center(nb, yb).polygon(6, 6.35).extrude(2.4).val()
+        return [(nm, s.moved(self.face_loc())) for nm, s in (("Bolt", shank), ("Bolt head", head), ("Nut", nut))]
 
 
-OPTIONS.append(SleeveDesign("4B", "X deck, radar in a closed sleeve, held by a bolt and nut", deck="x", trim=True))
+OPTIONS.append(OpenSlideDesign("4C", "X deck, radar slides in open, held by an M3 bolt and nut", deck="x", trim=True))

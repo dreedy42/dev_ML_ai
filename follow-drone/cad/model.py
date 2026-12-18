@@ -896,7 +896,7 @@ CAM_CONN = (21.0, 5.5)                       # connector width and height
 CAM_BOARD = (1.0, 25.0, 24.0)                # board thickness, width, height (Arducam: 25 x 24)
 CAM_VCM = (8.5, 8.5, 5.2)                    # autofocus motor housing: width, height, depth (estimate; 2.8 + 1.0 + 5.2 = Arducam's 9 mm)
 CAM_LENS_Z = -(CAM_BOARD[2] / 2 - 9.46)      # lens centre: 9.46 mm from the edge opposite the connector (Pi Camera V2 layout)
-NOSE_OPTION = "4B"                           # the printed nose shown on the drone (../printed-parts/pi-deck-and-nose/nose_opts.py)
+NOSE_OPTION = "4C"                           # the printed nose shown on the drone (../printed-parts/pi-deck-and-nose/nose_opts.py)
 
 
 def build_nose():

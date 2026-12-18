@@ -2,7 +2,7 @@
 
 Every file uses the same origin and SolidWorks axes as the full assembly, so a part dropped into
 FollowDrone_7in_v6_grouped.step with its origin on the assembly origin lands on its screws.
-That makes it easy to swap the nose shown in the model (option 4B) for another printed version.
+That makes it easy to swap the nose shown in the model (option 4C) for another printed version.
 
 Usage: python export_printed_parts.py [out folder, default step/printed_parts_v6]
 """
@@ -28,7 +28,7 @@ assert np.allclose((cadkit.mat(R) @ np.array([0, 0, 1, 1.0]))[:3], [0, 1, 0])
 on_drone = Location(Vector(model.PART_DX, 0, 0))      # the printed deck is drawn at design positions, then slid back
 opts = {d.key: d for d in nose_opts.OPTIONS}
 PARTS_OUT = [
-    ("Pi deck nose option 4B - radar sleeve, bolt and nut - on the model", opts["4B"].build(), on_drone),
+    ("Pi deck nose option 4C - radar slides in, M3 bolt - on the model", opts["4C"].build(), on_drone),
     ("Pi deck nose option 4 - X deck with radar, zip tie", opts["4"].build(), on_drone),
     ("Pi deck nose option 9 - X deck camera centred no radar", opts["9"].build(), on_drone),
     ("Pi deck nose solid - first print", DN.build(), on_drone),
