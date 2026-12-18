@@ -17,10 +17,10 @@ mounted = D.camera_and_radar()
 sliding = [(nm, s.moved(Location(Vector(0, 32.0, 0)))) if nm.startswith("Radar") else (nm, s) for nm, s in mounted]
 v, f = (1.0, 0.75, 0.35), (112.0, 12.0, 25.0)
 tiles = [
-    F.tile(part, mounted + bolt, "Radar in, bolt in", "M3x25 bolt down past the radar's end, nut underneath", view=v, zoom=5.0, focus=f),
+    F.tile(part, mounted + bolt, "Radar in, bolt in", "M3x30 bolt down past the radar's end, nut underneath", view=v, zoom=5.0, focus=f),
     F.tile(part, sliding, "Sliding the radar in", "Edges run in the top and bottom grooves", view=v, zoom=5.0, focus=f),
-    F.tile(part, [], "The holder on its own", "Open front, open back, end stop by the camera", view=v, zoom=5.0, focus=f),
-    F.tile(part, mounted + bolt, "From behind", "Room behind the radar for its connector and parts", view=(-0.6, 1.0, 0.3), zoom=4.5, focus=f),
+    F.tile(part, [], "The holder on its own", "Open front, end stop by the camera", view=v, zoom=5.0, focus=f),
+    F.tile(part, mounted + bolt, "From behind", "The radar stands 5 mm off the face, room for its connector", view=(-0.6, 1.0, 0.3), zoom=4.5, focus=f),
 ]
 W, H = tiles[0].size
 sheet = Image.new("RGB", (2 * W + 8, 70 + 2 * (H + 8)), "white")
