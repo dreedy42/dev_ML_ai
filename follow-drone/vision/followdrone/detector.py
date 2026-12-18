@@ -221,7 +221,8 @@ def decode_hailo_nms(output, class_id: int, conf: float, size: int, scale: float
     and hand back, for each class, a list of boxes as [y_min, x_min, y_max, x_max, score], with
     the corners as fractions (0..1) of the square input picture. HailoRT returns that either as a
     list with one (N, 5) array per class, or as one flat float array laid out class after class,
-    each class starting with its box count. Both are handled here.
+    each class starting with its box count (yolov8m_h10.hef gives 40,080 numbers: 80 classes,
+    room for 100 boxes each). Both are handled here. Person is class 0, the first in the array.
 
     Returns a list of (cx, cy, w, h, score), best first.
     """
@@ -263,7 +264,7 @@ class HailoYoloDetector(_Base):
 
     The same job as YoloDetector with far less work for the Pi's CPU: the CPU only letterboxes
     the picture and reads back a short list of boxes. Point detector.yolo.model at
-    the .hef (for example yolov8s.hef for the Hailo-10H from Hailo's model zoo). input_size,
+    the .hef (for example /usr/share/hailo-models/yolov8m_h10.hef on the Pi). input_size,
     conf and class_id mean the same as for the ONNX version; iou is set when the .hef is compiled.
     """
 
@@ -273,7 +274,7 @@ class HailoYoloDetector(_Base):
             if not y.model.endswith(".hef"):
                 raise ValueError("detector.yolo.model must point at a YOLO .hef file for hailo_yolo")
             from .hailo import HailoNetwork          # only on the Pi
-            network = HailoNetwork(y.model, timeout_ms)
+            network = HailoNetwork(y.model, timeout_ms, setting="detector.yolo.model")
         self.net = network
         h, w = self.net.input_shape[:2]
         if h != w:

@@ -9,7 +9,11 @@ extends: pi5.yaml
 detector:
   type: hailo_yolo
   yolo:
-    model: models/yolov8s.hef       # YOLO for the Hailo-10H, with NMS on the chip
+    # YOLO for the Hailo-10H with NMS on the chip, as installed by hailo-models (hailo-h10-all).
+    # About 31 ms per frame on the Pi: a smaller yolov8s/yolov8n built for the Hailo-10H would
+    # leave more of the 33 ms frame for everything else (see HAILO.md). yolov11m_h10.hef in the
+    # same folder should also work: try it with scripts/check_hailo.py before flying it.
+    model: /usr/share/hailo-models/yolov8m_h10.hef
     conf: 0.4
     class_id: 0                     # person
 
@@ -24,7 +28,9 @@ selector:
   audit_slack: 0.03
 
 hailo:
-  clip_model: models/clip_vit_b_32_image_encoder.hef
+  # Not installed by hailo-models: download it for the Hailo-10H (see HAILO.md).
+  # ResNet-50 is the fastest CLIP image encoder Hailo lists for the Hailo-10H.
+  clip_model: models/clip_resnet_50_image_encoder.hef
   clip_every_n: 3
   vlm_model: models/Qwen2-VL-2B-Instruct.hef
   vlm_max_age_s: 3.0

@@ -98,10 +98,50 @@ def test_hailo_yolo_needs_a_hef_file():
 
 
 @pytest.mark.skipif(importlib.util.find_spec("hailo_platform") is not None, reason="the Hailo library is installed")
-def test_without_the_hailo_library_the_error_says_what_to_install():
-    cfg = DetectorConfig(type="hailo_yolo", yolo=YoloConfig(model="yolov8s.hef"))
+def test_without_the_hailo_library_the_error_says_what_to_install(tmp_path):
+    hef = tmp_path / "yolov8m_h10.hef"
+    hef.write_bytes(b"not a real model")
+    cfg = DetectorConfig(type="hailo_yolo", yolo=YoloConfig(model=str(hef)))
     with pytest.raises(ImportError, match="hailo-h10-all"):
         make_detector(cfg, Intrinsics(500, 500, 320, 240))
+
+
+def test_a_missing_model_file_names_the_setting_before_touching_the_chip(tmp_path):
+    cfg = DetectorConfig(type="hailo_yolo", yolo=YoloConfig(model=str(tmp_path / "nope.hef")))
+    with pytest.raises(FileNotFoundError, match="detector.yolo.model"):
+        make_detector(cfg, Intrinsics(500, 500, 320, 240))
+
+
+def test_reads_the_flat_layout_of_yolov8m_h10():
+    """yolov8m_h10.hef on the Pi returns 40,080 numbers: 80 classes, room for 100 boxes each."""
+    out = np.zeros(80 * (1 + 100 * 5), np.float32)
+    out[0] = 2                                             # two people
+    out[1:6] = hailo_box(100, 50, 160, 250, 0.8)
+    out[6:11] = hailo_box(400, 100, 440, 220, 0.6)
+    boxes = decode_hailo_nms(out, 0, 0.4, SIZE, SCALE, PAD_X, PAD_Y)
+    assert [round(b[0]) for b in boxes] == [130, 420]
+
+
+def test_the_chip_is_closed_after_everything_on_it(monkeypatch):
+    """HailoRT complains if the chip is closed while a network is still loaded on it."""
+    import followdrone.hailo as hailo
+    order = []
+
+    class Thing:
+        def __init__(self, name):
+            self.name = name
+
+        def close(self):
+            order.append(self.name)
+
+        def release(self):
+            order.append(self.name)
+
+    monkeypatch.setattr(hailo, "_vdevice", Thing("chip"))
+    monkeypatch.setattr(hailo, "_users", [Thing("yolo"), Thing("clip")])
+    hailo.release_vdevice()
+    assert order == ["clip", "yolo", "chip"]
+    assert hailo._vdevice is None and hailo._users == []
 
 
 def test_a_config_file_can_extend_another(tmp_path):

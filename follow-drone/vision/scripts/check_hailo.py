@@ -59,43 +59,64 @@ try:
 except Exception as e:
     sys.exit(f"   could not open the AI HAT+ 2: {e}\n   Try: hailortcli fw-control identify")
 
-print("2. YOLO")
-if cfg.detector.type == "hailo_yolo":
-    from followdrone.detector import make_detector  # noqa: E402
+failures = []
+
+
+def section(title, wanted, why_skipped, body):
+    """Run one check. A failure is reported and the next check still runs."""
+    print(title)
+    if not wanted:
+        print(f"   skipped: {why_skipped}")
+        return
+    try:
+        body()
+    except Exception as e:                      # report it and carry on with the other models
+        failures.append(title)
+        print(f"   FAILED: {type(e).__name__}: {e}")
+
+
+def check_yolo():
+    from followdrone.detector import make_detector
     det = make_detector(cfg.detector, Intrinsics.from_config(cfg.camera))
     print(f"   {cfg.detector.yolo.model}: {det.net.describe()}")
     found, ms = timed(lambda: det.detect_all(frame), args.runs)
-    print(f"   {ms:.1f} ms per frame; found {len(found)} people")
+    print(f"   {ms:.1f} ms per frame; found {len(found)} people"
+          + ("" if args.image else " (the drawn test picture has no real person: use --image for a real check)"))
     for d in found[:5]:
         print(f"     at ({d.cx:.0f}, {d.cy:.0f}) size {d.w:.0f} x {d.h:.0f} score {d.confidence:.2f}")
-else:
-    print(f"   skipped: detector.type is {cfg.detector.type}")
 
-print("3. CLIP")
-if cfg.selector.appearance == "clip":
-    from followdrone.hailo import ClipEncoder      # noqa: E402
+
+def check_clip():
+    from followdrone.hailo import ClipEncoder
     enc = ClipEncoder(cfg.hailo.clip_model, cfg.hailo.timeout_ms, cfg.hailo.clip_projection or None)
     print(f"   {cfg.hailo.clip_model}: {enc.net.describe()}")
-    crop = frame[100:420, 260:380]
+    crop = np.ascontiguousarray(frame[100:420, 260:380])
     vec, ms = timed(lambda: enc.encode(crop), args.runs)
     other = enc.encode(np.ascontiguousarray(frame[0:100, 0:120]))
     cos = lambda a, b: float(a @ b / (np.linalg.norm(a) * np.linalg.norm(b) + 1e-9))  # noqa: E731
     print(f"   {ms:.1f} ms per crop; vector of {vec.size} numbers")
     print(f"   same crop twice: {cos(vec, enc.encode(crop)):.3f} (should be 1.000); "
-          f"person vs background: {cos(vec, other):.3f} (should be clearly lower)")
-else:
-    print(f"   skipped: selector.appearance is {cfg.selector.appearance}")
+          f"middle vs top-left corner: {cos(vec, other):.3f} (should be clearly lower)")
 
-print("4. VLM")
-if cfg.selector.judge == "vlm" and not args.skip_vlm:
-    from followdrone.hailo import HailoVlm         # noqa: E402
+
+def check_vlm():
+    from followdrone.hailo import HailoVlm
     t0 = time.perf_counter()
     vlm = HailoVlm(cfg.hailo.vlm_model, max_tokens=40)
     print(f"   loaded in {time.perf_counter() - t0:.1f} s; input {vlm.size}")
     t0 = time.perf_counter()
     reply = vlm.generate(np.ascontiguousarray(frame[:, :, ::-1]), "Is there a person in this picture? Answer yes or no.")
     print(f"   reply in {time.perf_counter() - t0:.1f} s: {reply!r}")
-    vlm.release()
+
+
+section("2. YOLO", cfg.detector.type == "hailo_yolo", f"detector.type is {cfg.detector.type}", check_yolo)
+section("3. CLIP", cfg.selector.appearance == "clip", f"selector.appearance is {cfg.selector.appearance}", check_clip)
+section("4. VLM", cfg.selector.judge == "vlm" and not args.skip_vlm,
+        "--skip-vlm" if args.skip_vlm else f"selector.judge is {cfg.selector.judge}", check_vlm)
+
+from followdrone.hailo import release_vdevice      # noqa: E402
+release_vdevice()                                   # close every model, then the chip, in that order
+if failures:
+    print(f"Finished with {len(failures)} failed: {', '.join(failures)}. The rest are above.")
 else:
-    print("   skipped")
-print("Done. Paste these numbers into your notes: they are the budget the follow loop has to fit in.")
+    print("Done. Paste these numbers into your notes: they are the budget the follow loop has to fit in.")

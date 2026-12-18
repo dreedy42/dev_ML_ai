@@ -99,3 +99,8 @@ def test_clip_encoder_resizes_the_crop_and_hands_the_chip_r_g_b():
     assert vec.shape == (512,)
     img = chip.seen[0]
     assert img.shape == (224, 224, 3) and img[100, 100, 2] == 255 and img[100, 100, 0] == 0
+
+
+def test_a_missing_clip_file_names_the_setting(tmp_path):
+    with pytest.raises(FileNotFoundError, match="hailo.clip_model"):
+        make_appearance("clip", HailoConfig(clip_model=str(tmp_path / "clip.hef")))

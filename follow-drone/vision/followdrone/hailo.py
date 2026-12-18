@@ -16,13 +16,16 @@ and all the tests still run on a laptop without it.
 """
 from __future__ import annotations
 
+import atexit
 import threading
+from pathlib import Path
 from typing import Dict, Optional
 
 import numpy as np
 
 _vdevice = None
 _vdevice_lock = threading.Lock()
+_users = []          # everything loaded on the chip; closed before the chip itself (see release_vdevice)
 
 
 def _hailo():
@@ -38,6 +41,20 @@ def _hailo():
     return hailo_platform
 
 
+def check_hef(path: str, setting: str) -> str:
+    """The path of a .hef file, or a clear error naming the setting to fix.
+
+    Checked before anything is loaded on the chip, so a missing file never leaves the chip
+    half set up.
+    """
+    if not path:
+        raise ValueError(f"no .hef file given: set {setting} in the config")
+    if not Path(path).is_file():
+        raise FileNotFoundError(f"{setting}: no file at {path}. "
+                                f"List the models on the Pi with: find / -name \"*.hef\" 2>/dev/null")
+    return str(path)
+
+
 def shared_vdevice():
     """The chip, opened once and shared by every network in this program."""
     global _vdevice
@@ -47,19 +64,35 @@ def shared_vdevice():
             params = hp.VDevice.create_params()
             params.scheduling_algorithm = hp.HailoSchedulingAlgorithm.ROUND_ROBIN
             _vdevice = hp.VDevice(params)
+            atexit.register(release_vdevice)
         return _vdevice
 
 
+def _register(user):
+    with _vdevice_lock:
+        _users.append(user)
+
+
 def release_vdevice():
-    """Close the chip. Only needed at the very end of a program."""
+    """Close everything on the chip, newest first, and then the chip itself.
+
+    Runs by itself when the program ends. The order matters: closing the chip while a network
+    is still configured on it makes HailoRT complain ("VDevice released while the CIM is in use").
+    """
     global _vdevice
     with _vdevice_lock:
-        if _vdevice is not None:
-            try:
-                _vdevice.release()
-            except Exception:
-                pass
-            _vdevice = None
+        users, _users[:] = list(_users), []
+        device, _vdevice = _vdevice, None
+    for user in reversed(users):
+        try:
+            user.close()
+        except Exception:
+            pass
+    if device is not None:
+        try:
+            device.release()
+        except Exception:
+            pass
 
 
 class HailoNetwork:
@@ -70,23 +103,37 @@ class HailoNetwork:
     one per class). Outputs are asked for as float32, so they come back already scaled.
     """
 
-    def __init__(self, hef_path: str, timeout_ms: int = 1000):
-        if not hef_path:
-            raise ValueError("no .hef file given for this network (see the hailo block in the config)")
+    def __init__(self, hef_path: str, timeout_ms: int = 1000, setting: str = "the model path"):
+        hef_path = check_hef(hef_path, setting)
         hp = _hailo()
         self.timeout_ms = timeout_ms
         self._lock = threading.Lock()        # one picture at a time through this network
-        self._model = shared_vdevice().create_infer_model(str(hef_path))
+        self._configured = None
+        self._model = shared_vdevice().create_infer_model(hef_path)
         for name in self._model.output_names:
             self._model.output(name).set_format_type(hp.FormatType.FLOAT32)
         self._configured = self._model.configure()
+        _register(self)
         self.input_shape = tuple(self._model.input().shape)      # (height, width, channels)
         self.output_names = list(self._model.output_names)
+
+    def close(self):
+        """Take the network off the chip. release_vdevice calls this before closing the chip."""
+        with self._lock:
+            cim, self._configured = self._configured, None
+        if cim is None:
+            return
+        if hasattr(cim, "shutdown"):
+            cim.shutdown()
+        elif hasattr(cim, "__exit__"):
+            cim.__exit__(None, None, None)
 
     def run(self, image: np.ndarray) -> Dict[str, object]:
         if tuple(image.shape) != self.input_shape:
             raise ValueError(f"picture is {image.shape}, the network wants {self.input_shape}")
         with self._lock:
+            if self._configured is None:
+                raise RuntimeError("this network has been closed")
             bindings = self._configured.create_bindings()
             bindings.input().set_buffer(np.ascontiguousarray(image, dtype=np.uint8))
             buffers = {}
@@ -122,7 +169,7 @@ class ClipEncoder:
                  network: Optional[HailoNetwork] = None):
         import cv2                                   # only needed here
         self._cv2 = cv2
-        self.net = network or HailoNetwork(hef_path, timeout_ms)
+        self.net = network or HailoNetwork(hef_path, timeout_ms, setting="hailo.clip_model")
         self.size = (int(self.net.input_shape[1]), int(self.net.input_shape[0]))   # (width, height)
         self.projection = np.load(projection) if projection else None
 
@@ -144,14 +191,14 @@ class HailoVlm:
     """
 
     def __init__(self, hef_path: str, max_tokens: int = 8):
-        if not hef_path:
-            raise ValueError("no VLM .hef file given (hailo.vlm_model)")
+        hef_path = check_hef(hef_path, "hailo.vlm_model")
         _hailo()
         from hailo_platform.genai import VLM
         import cv2
         self._cv2 = cv2
         self.max_tokens = max_tokens
-        self.vlm = VLM(shared_vdevice(), str(hef_path))
+        self.vlm = VLM(shared_vdevice(), hef_path)
+        _register(self)
         shape = None
         if hasattr(self.vlm, "input_frame_shape"):
             try:
@@ -173,8 +220,12 @@ class HailoVlm:
                 pass
         return str(reply).split("<|im_end|>")[0].strip()
 
-    def release(self):
-        try:
-            self.vlm.release()
-        except Exception:
-            pass
+    def close(self):
+        vlm, self.vlm = self.vlm, None
+        if vlm is not None:
+            try:
+                vlm.release()
+            except Exception:
+                pass
+
+    release = close

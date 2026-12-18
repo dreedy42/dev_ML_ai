@@ -62,29 +62,32 @@ only lists what is different, so a change to `pi5.yaml` applies to both.
    python3 -m pytest -q                    # every test should pass on the Pi too
    ```
 
-3. Put the three `.hef` files in `follow-drone/vision/models/` (git ignores that folder):
+3. Get the three `.hef` files. `hailo-h10-all` installs some Hailo-10H models (the ones whose names
+   end in `_h10`) in `/usr/share/hailo-models`. Everything else there is for the older chips and
+   will not load on the Hailo-10H.
 
-   | File named in `pi5_hailo.yaml` | What to get |
+   | Setting in `pi5_hailo.yaml` | Where it comes from |
    |---|---|
-   | `models/yolov8s.hef` | YOLOv8s (or v8n / v8m) compiled **for the Hailo-10H**, with NMS. |
-   | `models/clip_vit_b_32_image_encoder.hef` | CLIP ViT-B/32 **image encoder** for the Hailo-10H. |
-   | `models/Qwen2-VL-2B-Instruct.hef` | A VLM for the Hailo-10H. |
+   | `detector.yolo.model` | Already installed: `/usr/share/hailo-models/yolov8m_h10.hef`. About 31 ms per frame on the Pi (measured, Dec 2026). `yolov11m_h10.hef` is the other choice there. |
+   | `hailo.clip_model` | Not installed. Download a CLIP **image encoder** compiled for the **Hailo-10H** from the Hailo Model Zoo (github.com/hailo-ai/hailo_model_zoo, `docs/public_models/HAILO10H/HAILO10H_zero_shot_classification.rst`): the HEF link in the row for `clip_resnet_50_image_encoder` (the fastest there) or `clip_vit_b_16_image_encoder`. Put it in `models/` (git ignores that folder). |
+   | `hailo.vlm_model` | Not installed. A VLM for the Hailo-10H from Hailo's GenAI model zoo (github.com/hailo-ai/hailo_model_zoo_genai), for example Qwen2-VL-2B-Instruct. Put it in `models/`. |
 
-   Hailo's examples (github.com/hailo-ai/hailo-apps) download these when they are installed. To
-   find where they went: `find / -name "*.hef" 2>/dev/null`. Copy or link them into `models/`, or
-   change the paths in `pi5_hailo.yaml`. A `.hef` compiled for the Hailo-8 will not load on the
-   Hailo-10H.
+   Pick the model zoo release that matches the HailoRT on the Pi (`hailortcli fw-control identify`
+   shows the version, 5.1.1 at the time of writing): a `.hef` compiled by a newer compiler may
+   refuse to load on an older HailoRT.
 
-4. Check the chip and each model:
+4. Check the chip and each model, on a photo with real people in it:
 
    ```
-   python3 scripts/check_hailo.py --config config/pi5_hailo.yaml --image someone.jpg
+   wget -O people.jpg https://ultralytics.com/images/bus.jpg
+   python3 scripts/check_hailo.py --config config/pi5_hailo.yaml --image people.jpg
    ```
 
    It prints each network's input and output shapes, the people YOLO finds, how long YOLO and
-   CLIP take, and one VLM reply. If YOLO finds nobody in a photo with a clear person in it, the
-   output layout may differ from what `decode_hailo_nms` expects: paste the printed shapes into
-   an issue.
+   CLIP take, and one VLM reply. Each model is checked on its own: one that is missing or fails
+   is reported, and the others still run. Add `--skip-vlm` while there is no VLM file yet. If
+   YOLO finds nobody in a photo with clear people in it, the output layout may differ from what
+   `decode_hailo_nms` expects: send the printed shapes.
 
 5. Run the loop with nothing sent to the flight controller, propellers off:
 
@@ -119,3 +122,6 @@ CLIP scores two *different* people much higher than the colour fingerprint does,
 - **The thresholds above need tuning** on real video.
 - **Running three networks on one chip** while the VLM is answering may slow YOLO down. Watch
   `loop_ms` while the judge is busy.
+- **YOLOv8m takes about 31 ms of the 33 ms frame.** With CLIP every 3rd frame on top, the loop
+  will run a little under 30 fps. A smaller YOLO for the Hailo-10H, or running YOLO on the next
+  frame while the CPU finishes this one, would win that time back.
