@@ -2,8 +2,8 @@
  "facts": {
   "overall_length": 340.0,
   "overall_width": 417.0,
-  "overall_height": 94.0,
-  "height_above_frame_bottom": 92.3,
+  "overall_height": 122.0,
+  "height_above_frame_bottom": 120.0,
   "lowest_point": -2.0,
   "lowest_part": "Frame/Arm bumper FL",
   "stack_height": 17.4,
@@ -17,17 +17,21 @@
    95.5
   ],
   "pi_half_width": 29.1,
-  "camera_x": 114.4,
+  "camera_x": 112.7,
+  "receiver_antenna_z": [
+   32.0,
+   96.0
+  ],
   "camera_cable_used": 130.0,
   "camera_cable_on_list": 200,
   "strap_loop": 234.0,
   "strap_length_on_list": 250,
   "battery_x": -38.699999999999996,
   "thrust_centre_x": -40.1,
-  "cg_x": -26.4,
-  "cg_ahead_of_thrust_centre": 13.7,
-  "dry_mass": 895,
-  "all_up_mass": 1234,
+  "cg_x": -26.5,
+  "cg_ahead_of_thrust_centre": 13.6,
+  "dry_mass": 878,
+  "all_up_mass": 1217,
   "front_motors": [
    59.615,
    134.96
@@ -42,15 +46,14 @@
    60.0,
    3.0
   ],
-  "stack_bay_inner_width": 44.2,
   "esc_width": 44.0,
   "battery_to_pi_gap": 1.7,
   "camera_bay": [
    23.0,
    20.0
   ],
-  "mast_top_z": 81.5,
-  "gps_top_z": 91.3,
+  "bracket_platform_top_z": 110.2,
+  "gps_top_z": 120.0,
   "ground_clearance_under_bottom_plate": 2.0,
   "battery_x_range": [
    -77.69999999999999,
@@ -85,14 +88,14 @@
   ],
   "prop_clearance": {
    "Pi 5, cooler and AI HAT+ 2": null,
-   "Pi deck": 16.1,
+   "Pi deck": 20.4,
    "Pi wiring (power and serial leads)": 15.5,
    "Camera and nose mount": 30.4,
    "Battery and straps": 18.1,
-   "GPS and mast": 13.6,
+   "GPS and its bracket": 12.8,
    "Remote ID module": null,
-   "Receiver antenna": 12.4,
-   "Frame body (plates, panels)": 18.0,
+   "Receiver antenna": 14.0,
+   "Frame body (plates, rear mount)": 16.8,
    "Propeller to propeller": 21.9
   }
  },
@@ -100,6 +103,14 @@
   "Frame kit (published)": [
    357.0,
    -30.4
+  ],
+  "Less side panels and mast, not fitted (removed_mass.py)": [
+   -26.5,
+   -55.6
+  ],
+  "GPS mast bracket (slicer: 9.1 g PLA)": [
+   9.1,
+   -122.53508035344532
   ],
   "Motors x4 (published 54 g each)": [
    216.0,
@@ -127,7 +138,7 @@
   ],
   "GPS": [
    9.0,
-   -128.07934761249646
+   -131.7
   ],
   "Remote ID module": [
    20.0,

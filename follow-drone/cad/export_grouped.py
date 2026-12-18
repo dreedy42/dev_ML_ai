@@ -1,4 +1,4 @@
-"""SolidWorks exports with hideable groups: the full drone in five sub-assemblies, and the frame on its own.
+"""SolidWorks exports with hideable groups (revision 5): the full drone in five sub-assemblies, and the frame on its own.
 
 The model itself (model.py) is unchanged; only the assembly tree written to STEP is regrouped.
 """
@@ -27,7 +27,7 @@ G_FRAME = "1 Frame (iFlight Chimera7 ECO)"
 G_MOTOR = "2 Motors and propellers"
 G_ELEC = "3 Electronics and sensors"
 G_BATT = "4 Battery and straps"
-G_PRINT = "5 Printed parts (Pi deck, nose mount)"
+G_PRINT = "5 Printed parts (Pi deck, nose mount, GPS bracket)"
 
 
 def group_of(inst):
@@ -37,7 +37,7 @@ def group_of(inst):
         return G_MOTOR
     if inst.startswith(("Battery", "Strap buckle")):
         return G_BATT
-    if inst.startswith(("Pi deck", "Deck spacers", "Deck screw", "Nose camera mount")):
+    if inst.startswith(("Pi deck", "Deck spacers", "Deck screw", "Nose camera mount", "GPS mast bracket")):
         return G_PRINT
     if inst.startswith(("Stack", "Capacitor", "XT60 lead", "Remote ID", "Pi standoffs", "Pi 5 computer stack", "Camera",
                         "Radar", "GPS", "Receiver", "BEC", "Pi power lead", "MAVLink serial lead")):
@@ -106,5 +106,5 @@ def write_step(top, filename):
 
 
 os.makedirs("step", exist_ok=True)
-write_step(TOP_GROUPED, "step/FollowDrone_7in_v4_grouped.step")
-write_step(TOP_FRAME, "step/Chimera7_ECO_frame_only_v4.step")
+write_step(TOP_GROUPED, "step/FollowDrone_7in_v5_grouped.step")
+write_step(TOP_FRAME, "step/Chimera7_ECO_frame_only_v5.step")

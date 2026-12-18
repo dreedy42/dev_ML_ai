@@ -1,12 +1,17 @@
-"""Follow drone: 7-inch build on the iFlight Chimera7 ECO, revision 4.
+"""Follow drone: 7-inch build on the iFlight Chimera7 ECO, revision 5.
 
 Frame: the arms, the battery pad and its slots are traced from iFlight's top-view
 product photo, scaled to the published 327 mm wheelbase (see trace3.py). The plate
 stack (bottom plate, arms, upper plate, 20 mm standoffs, top plate), the camera
-bay, the side panels, the rear mount and the antenna mast are rebuilt from all
-eight product photos; match.py lays the model over each photo to check it.
+bay and the rear mount are rebuilt from all eight product photos; match.py lays the
+model over each photo to check it, and match_v5.py over David's photos of his frame.
 Heights are the published plate thicknesses and 34 mm body height.
 Bought parts use their published sizes (see verify.py).
+
+Revision 5, from David's five photos of his frame: the kit's TPU side panels and its
+antenna mast are not fitted, so they are left out (side_panel() is kept for reference);
+the printed GPS mast bracket (gps_bracket.py) carries the GPS and the receiver antenna;
+the camera is the Arducam 8MP IMX219 autofocus module; the battery lies flat in the middle.
 Build frame: x = forward, y = left, z = up, origin at the stack bay centre on the
 underside of the bottom plate. Everything is in millimetres.
 PARTS maps a part name to (shape, rgb). ASSY maps an assembly name to a list
@@ -224,10 +229,16 @@ def mast_x(z):
     return MAST_X0 - math.tan(math.radians(MAST_LEAN)) * (z - MAST_Z0)
 
 
-MAST = (mast_x(TAB_Z[1]), MAST_Y)
-GPS_X, GPS_Y, GPS_Z = mast_x(TAB_Z[1]) - 1.0, 25.0, MAST_TOP      # the GPS sits on the top tab
-ANT_Z = TAB_Z[0] - 5.5                         # receiver antenna: centre height
-ANT_XY = (mast_x(ANT_Z) - 7.2, 20.6)           # tied to the back of the post, where it stays clear of the propeller
+MAST = (mast_x(TAB_Z[1]), MAST_Y)             # v4 only: the kit mast is not fitted on David's frame
+
+# the printed GPS mast bracket: foot under the rear-left top screw, platform 76.2 mm above the top plate
+import gps_bracket as GB                       # noqa: E402
+assert GB.HOLE == (POSTS["Rear post"][0], POSTS["Rear post"][1]) and GB.Z0 == Z_ROOF
+GPS_X, GPS_Y = (GB.PX0 + GB.PX1) / 2, (GB.PY0 + GB.Y_OUT) / 2       # centre of the platform
+GPS_Z = GB.ZP + GB.PLAT_T                      # top of the platform: the foam pad goes here
+ANT_LEAN = math.degrees(math.atan2(GB.XR0 - GB.XR1, GB.ZP - GB.Z0))  # the post's rear face leans back this far
+ANT_Z = GB.Z0 + 30.0                           # receiver antenna centre: the ties at 14, 34 and 54 mm hold it
+ANT_XY = (GB.xr(ANT_Z) - 3.2, 20.6)            # against the back of the post, the coax joint clear of it
 DECK_ON_POST = {("Front post", "L"), ("Front post", "R")}     # the deck's screws replace these top screws
 
 
@@ -373,7 +384,11 @@ def build_frame():
     pad = prism(TRACE["top_plate"], Z_ROOF, Z_PAD).intersect(box(-35.0, 0, Z_ROOF + Z_PAD / 2, 170.0, 31.0, Z_PAD))
     for s in TRACE["top_slots"]:
         pad = pad.cut(prism(s, Z_ROOF - 1.0, Z_PAD + 2.0))
-    part("Anti-slip battery pad (kit)", PAD, pad)
+    # trim the pad's rear-left corner where the bracket foot sits: 0.5 mm round the foot's footprint
+    foot = GB.build().val().BoundingBox()
+    x0, x1, y0, y1 = foot.xmin - 10.0, GB.XF0 + 0.5, GB.HOLE[1] - 5.5 - 0.5, 30.0
+    pad = pad.cut(box((x0 + x1) / 2, (y0 + y1) / 2, Z_ROOF + Z_PAD / 2, x1 - x0, y1 - y0, Z_PAD + 1.0))
+    part("Anti-slip battery pad (kit, corner trimmed)", PAD, pad)
 
     # arms: traced on the right-hand side and mirrored, each extended to its inner screw; a TPU bumper under each end
     arm_solids = []
@@ -404,15 +419,7 @@ def build_frame():
                 skid = skid.cut(cyl(px, py, Z_SKID - 1.0, 3.2, Z_ARM - Z_SKID + 1.0))
             part(f"Arm bumper {side} (kit TPU)", TPU, skid)
 
-    # side panels and their white markings
-    panel, marks = side_panel()
-    for a_ in arm_solids:                                                      # keep the walls clear of the arms
-        if a_.val().BoundingBox().ymax > 0:
-            panel = panel.cut(a_.translate((0, 0, -0.4)).union(a_.translate((0, 0, 0.4))))
-    part("Side panel L (kit TPU)", TPU, panel)
-    part("Side panel R (kit TPU)", TPU, panel.mirror("XZ"))
-    part("Panel markings L", WHITE, marks)
-    part("Panel markings R", WHITE, marks.mirror("XZ"))
+    # v5: the kit's TPU side panels are not fitted on David's frame (photos), so they are not built here
 
     # rear mount: full-width body with the antenna face, a narrower XT60 holder leaning back on top, two prongs at the bottom
     hw = 18.5
@@ -437,19 +444,7 @@ def build_frame():
         rear = rear.union(prong).union(xz_cyl(-128.0, 22.0, 3.6, sy * hw - 0.2, sy * hw + 0.2))
     part("Rear mount (kit TPU)", TPU, rear)
 
-    # antenna mast: foot under the rear-left standoff screw, leaning post, two tabs with a hole each
-    foot = box(-115.75, 15.0, Z_ROOF + 1.5, 9.5, 13.0, 3.0).edges("|Z").fillet(2.0)
-    post = (cq.Workplane("XY").workplane(offset=MAST_Z0).center(MAST_X0 + 1.5, MAST_Y).rect(11.0, 9.0)
-            .workplane(offset=MAST_TOP - MAST_Z0).center(-1.5, 0).rect(7.0, 8.0).loft(ruled=True))
-    post = roty(post, -MAST_LEAN, MAST_X0, MAST_Z0)
-    gusset = xz_slab([(-111.5, Z_ROOF + 3.0), (-116.5, Z_ROOF + 3.0), (-117.5, Z_ROOF + 12.0)], MAST_Y + 2.5, 5.0)
-    mast = foot.union(post).union(gusset)
-    for z in TAB_Z:
-        tab = box(mast_x(z), 28.0, z, 7.5, 11.0, 5.0).edges("|Z").fillet(1.6)
-        tab = tab.cut(cq.Workplane("XY").workplane(offset=z - 5).center(mast_x(z), 28.6).rect(4.4, 6.2).extrude(10).edges("|Z").fillet(1.2))
-        mast = mast.union(tab.rotate((mast_x(z), 22.5, 0), (mast_x(z), 22.5, 1), 17.0))
-    mast = drill(mast, [(POSTS["Rear post"][0], POSTS["Rear post"][1])], 3.2)
-    part("Antenna mast (kit TPU)", TPU, mast)
+    # v5: the kit's antenna mast is not fitted; the printed GPS mast bracket takes its screw (see build_small)
 
     # camera plates: a flat rear part between the plates and a ring out in front of them
     rx, rz, rr = CAM_RING
@@ -480,12 +475,10 @@ def build_frame():
 
     flip = (1, 0, 0), 180
     kids = [("Bottom plate", "Bottom plate 3mm", L()), ("Upper plate", "Upper plate 3mm", L()),
-            ("Top plate", "Top plate 2mm", L()), ("Battery pad", "Anti-slip battery pad (kit)", L()),
+            ("Top plate", "Top plate 2mm", L()), ("Battery pad", "Anti-slip battery pad (kit, corner trimmed)", L()),
             ("Camera plate L", "Camera plate L 3mm", L()), ("Camera plate R", "Camera plate R 3mm", L()),
-            ("Side panel L", "Side panel L (kit TPU)", L()), ("Side panel R", "Side panel R (kit TPU)", L()),
-            ("Panel markings L", "Panel markings L", L()), ("Panel markings R", "Panel markings R", L()),
             ("Logo", "iFlight logo", L()),
-            ("Rear mount", "Rear mount (kit TPU)", L()), ("Antenna mast", "Antenna mast (kit TPU)", L())]
+            ("Rear mount", "Rear mount (kit TPU)", L())]
     for side in ("FL", "FR", "RL", "RR"):
         kids.append((f"Arm {side}", f"Arm {side} 6mm", L()))
         kids.append((f"Arm bumper {side}", f"Arm bumper {side} (kit TPU)", L()))
@@ -500,13 +493,12 @@ def build_frame():
                 kids.append((f"{name} screw {s} bottom", "M3 countersunk screw head", L(x, sy * y, Z_MID, *flip)))
             if (name, s) in DECK_ON_POST:
                 continue
-            ztop = Z_ROOF + 3.0 if (name, s) == ("Rear post", "L") else Z_ROOF      # the mast foot sits under this screw
+            ztop = Z_ROOF + GB.FOOT_T if (name, s) == ("Rear post", "L") else Z_ROOF      # the GPS bracket's foot sits under this screw
             kids.append((f"{name} screw {s} top", "M3 button head screw", L(x, sy * y, ztop)))
     for k, (x, y) in EAR_BOLTS.items():
         for sy, s in ((1, "L"), (-1, "R")):
             kids.append((f"Arm bolt {k}{s}", "M3x16 arm bolt", L(x, sy * y, 0, *flip)))
-    for i, (x, y) in enumerate(panel_screws, 1):
-        kids.append((f"Bottom screw {i}", "M3 countersunk screw head", L(x, y, 0, *flip)))
+    # v5: no screws in the four side-panel holes of the bottom plate (none in the bottom photo; the panels are not fitted)
     for sy, s in ((1, "L"), (-1, "R")):
         kids.append((f"XT60 holder screw {s}", "M2 screw head", L(XT_C[0], sy * 11.2, XT_C[1], (0, 1, 0), XT_TILT)))
     ASSY["iFlight Chimera7 ECO frame"] = kids
@@ -779,6 +771,7 @@ SINK_L, SINK_W, SINK_H = 42.5, 40.0, 7.0
 Z_PI_TOP = Z_HAT + HAT_T + SINK_H + 1.5        # top of the HAT heatsink
 DECK_X0, DECK_X1, DECK_HW = 2.0, 95.0, 30.0
 DECK_BOLTS = [(16.0, SLOT_Y), (16.0, -SLOT_Y), (48.8, 10.2), (48.8, -10.2)]   # through the top plate slots, and on the two front posts
+DECK_SLOT = 2.0                                # the front holes are slots this much longer than round, for fit tolerance
 
 
 def pw(x, y):
@@ -793,7 +786,10 @@ def build_pi():
             .rect(DECK_X1 - DECK_X0, 2 * DECK_HW).extrude(DECK_T).edges("|Z").fillet(5.0))
     deck = deck.cut(box(33.0, 0, Z_DECK0 + 1.5, 12.0, 30.0, 6.0))             # wire window over the stack bay
     deck = deck.cut(box(84.0, 0, Z_DECK0 + 1.5, 10.0, 22.0, 6.0))             # camera cable slot over the nose notch
-    deck = drill(deck, DECK_BOLTS, 3.3)
+    deck = drill(deck, DECK_BOLTS[:2], 3.4)                                    # rear pair: over the top plate's long slots
+    for x, y in DECK_BOLTS[2:]:                                                 # front pair, on the standoffs: the standoff positions are
+        deck = deck.cut(cq.Workplane("XY").workplane(offset=Z_DECK0 - 1.0)     # traced from photos, so these are 2 mm slots along x
+                        .center(x, y).slot2D(DECK_SLOT + 3.4, 3.4).extrude(DECK_T + 2.0))
     deck = drill(deck, holes_w, 2.7)
     part("Pi deck (3D print)", PRINT, deck)
 
@@ -867,6 +863,8 @@ CAM_Z, RADAR_Z = 25.5, 6.0                   # the radar fits under the camera a
 CAM_HOLES = [(sy * 10.5, sz) for sy in (1, -1) for sz in (2.57, -9.93)]   # 21 x 12.5 mm pattern; the far pair is 2 mm from the board's edge opposite the connector
 CAM_CONN_Z = 9.2                             # ribbon connector centre above the board centre: the camera is mounted connector-up
 CAM_CONN = (21.0, 5.5)                       # connector width and height
+CAM_BOARD = (1.0, 25.0, 24.0)                # board thickness, width, height (Arducam: 25 x 24)
+CAM_VCM = (8.5, 8.5, 5.2)                    # autofocus motor housing: width, height, depth (estimate; 2.8 + 1.0 + 5.2 = Arducam's 9 mm)
 
 
 def build_nose():
@@ -880,15 +878,18 @@ def build_nose():
                 .circle(1.1).extrude(FACE_X1 - FACE_X0 + 2.0))                  # four 2.2 mm camera screw holes
     part("Nose camera mount (3D print)", PRINT, br)
 
-    board = box(0.5, 0, 0, 1.0, 25.0, 23.9)
+    # Arducam 8MP IMX219 autofocus (B0393): 25 x 24 mm board, about 25 x 24 x 9 mm overall (Arducam).
+    # Its holes are taken as the Pi Camera V2 pattern it replaces; the motor housing size is an estimate.
+    board = box(0.5, 0, 0, CAM_BOARD[0], CAM_BOARD[1], CAM_BOARD[2])
     holes = cq.Workplane("YZ").workplane(offset=-1).pushPoints(CAM_HOLES).circle(1.1).extrude(4)
-    part("Camera board", PCB_GREEN, board.cut(holes))
-    holder = box(3.5, 0, 2.5, 5.0, 8.5, 8.5).union(cq.Workplane("YZ").workplane(offset=6.0).center(0, 2.5).circle(3.4).extrude(1.6))
-    part("Camera lens holder", BLACK, holder)
-    part("Camera lens", GLASS, cq.Workplane("YZ").workplane(offset=7.6).center(0, 2.5).circle(2.3).extrude(0.3))
+    part("Camera board", PCB_BLACK, board.cut(holes))
+    vcm = box(CAM_BOARD[0] + CAM_VCM[2] / 2, 0, 2.5, CAM_VCM[2], CAM_VCM[0], CAM_VCM[1]).edges("|X").fillet(0.6)
+    vcm = vcm.cut(cq.Workplane("YZ").workplane(offset=CAM_BOARD[0] + CAM_VCM[2] - 0.6).center(0, 2.5).circle(2.4).extrude(1.0))
+    part("Camera autofocus motor", BLACK, vcm)
+    part("Camera lens", GLASS, cq.Workplane("YZ").workplane(offset=CAM_BOARD[0] + CAM_VCM[2] - 0.6).center(0, 2.5).circle(2.3).extrude(0.3))
     part("Camera ribbon connector", CREAM, box(-1.4, 0, CAM_CONN_Z, 2.8, CAM_CONN[0], CAM_CONN[1]))
-    ASSY["Raspberry Pi Camera Module V2"] = [(n, n, L()) for n in (
-        "Camera board", "Camera lens holder", "Camera lens", "Camera ribbon connector")]
+    ASSY["Arducam IMX219 autofocus camera"] = [(n, n, L()) for n in (
+        "Camera board", "Camera autofocus motor", "Camera lens", "Camera ribbon connector")]
 
     # camera cable: up behind the face plate, through the nose notch and the deck slot, under the Pi to its camera socket
     cx, cy = pw(47.0, 0.0)
@@ -951,17 +952,36 @@ def build_small():
     part("MAVLink serial lead (TX, RX, ground)", GREEN_WIRE, *run([(STACK_X + 8.0, 14.0, Z_DECK + 15.0), (33.0, SLOT_Y + 5.0, Z_DECK + 18.0),
                                                                      (33.0, SLOT_Y + 5.0, Z_DECKTOP + 3.0), (33.0, yo, Z_DECKTOP + 3.0),
                                                                      (33.0, yo, zp + 2.0), (ux, yo, zp + 2.0), (ux, uy, zp + 2.0)], 1.0))
-    part("GPS lead (6 wires)", BLUE, *run([(GPS_X + 9.0, GPS_Y - 4.0, GPS_Z + 3.0), (mast_x(70.0) + 5.5, MAST_Y, 70.0),
-                                            (mast_x(40.0) + 5.5, MAST_Y, 40.0), (-108.0, 21.0, 30.0), (-104.0, 14.0, 22.0), (-30.0, 12.0, 20.0),
-                                            (STACK_X - 12.0, 12.0, Z_DECK + 15.0)], 1.2))
+    # GPS lead: off the module's front edge, over the platform's front edge, down the bracket post's front face
+    # (held by the ties through its slots), out past the edge of the top plate, then forward through the rear bay,
+    # outboard of the neck post, to the flight controller
+    ym = (GB.Y_IN + GB.Y_OUT) / 2
+    part("GPS lead (6 wires)", BLUE, *run([(GPS_X + 10.6, GPS_Y - 4.0, GPS_Z + 5.0), (GB.PX1 + 1.6, GPS_Y - 4.0, GPS_Z + 3.0),
+                                            (GB.PX1 + 1.6, ym, GB.ZP - 8.0), (GB.xf(GB.Z0 + 54.0) + 1.4, ym, GB.Z0 + 54.0),
+                                            (GB.xf(GB.Z0 + 14.0) + 1.4, ym, GB.Z0 + 14.0), (GB.XF0 + 3.0, 22.0, Z_ROOF + 2.0),
+                                            (GB.XF0 + 6.0, 21.5, Z_MID + 6.0), (-90.0, 15.0, Z_MID + 8.0), (-30.0, 15.0, Z_DECK + 9.0),
+                                            (-22.0, 11.0, Z_DECK + 13.0), (STACK_X - 12.0, 10.0, Z_DECK + 15.0)], 1.2))
+    part("GPS mast bracket (3D print)", PRINT, GB.build())
 
 
 # ---------------------------------------------------------------- mass and balance
+_BRACKET_X = []
+
+
+def bracket_centre_x():
+    """x of the bracket's centre of volume, measured from its solid."""
+    if not _BRACKET_X:
+        _BRACKET_X.append(GB.build().val().Center().x)
+    return _BRACKET_X[0]
+
+
 # name: (grams, x position). Published weights where given, otherwise estimates.
 def mass_table(batt_x):
     pi_x = PI_X0 + 36.0
     return {
         "Frame kit (published)": (357.0, TRACE["frame_centroid_x"]),
+        "Less side panels and mast, not fitted (removed_mass.py)": (-26.5, -55.6),
+        "GPS mast bracket (slicer: 9.1 g PLA)": (9.1, bracket_centre_x()),
         "Motors x4 (published 54 g each)": (216.0, MOTOR_CX),
         "Propellers x4": (34.0, MOTOR_CX),
         "Flight stack": (30.0, STACK_X),
@@ -1027,15 +1047,16 @@ def build():
         top.append((f"Deck screw {i}", "M3x12 screw", L(x, y, Z_DECKTOP)))
     top.append(("Pi 5 computer stack", "Pi 5 computer stack", L(PI_X0, PI_Y0, Z_PI)))
     top.append(("Nose camera mount", "Nose camera mount (3D print)", L()))
-    top.append(("Camera", "Raspberry Pi Camera Module V2", L(FACE_X1, 0, CAM_Z)))
+    top.append(("Camera", "Arducam IMX219 autofocus camera", L(FACE_X1, 0, CAM_Z)))
     top.append(("Camera cable", "Camera cable", L()))
     top.append(("Radar (optional)", "HLK-LD2450 radar (optional)", L(FACE_X1, 0, RADAR_Z)))
+    top.append(("GPS mast bracket", "GPS mast bracket (3D print)", L()))
     top.append(("GPS foam pad", "Foam tape pad", L(GPS_X, GPS_Y, GPS_Z)))
     top.append(("GPS", "MicoAir M10G-5883 GPS", L(GPS_X, GPS_Y, GPS_Z + 2.0)))
     top.append(("GPS lead", "GPS lead (6 wires)", L()))
     top.append(("Receiver tape", "Thin foam tape", L(-100.0, -6.0, Z_ARM)))
     top.append(("Receiver", "RadioMaster XR1 receiver", L(-100.0, -6.0, Z_ARM + 1.0)))
-    top.append(("Receiver antenna", "XR1 T antenna", L(ANT_XY[0], ANT_XY[1], ANT_Z, (0, 1, 0), -MAST_LEAN) * L(0, 0, 0, (1, 0, 0), 90)))
+    top.append(("Receiver antenna", "XR1 T antenna", L(ANT_XY[0], ANT_XY[1], ANT_Z, (0, 1, 0), -ANT_LEAN) * L(0, 0, 0, (1, 0, 0), 90)))
     top.append(("BEC tape", "Thin foam tape", L(-72.0, 8.0, Z_ARM)))
     top.append(("BEC", "Matek BEC 5V", L(-72.0, 8.0, Z_ARM + 1.0)))
     top.append(("Pi power lead", "Pi power lead (5 V, ground)", L()))
