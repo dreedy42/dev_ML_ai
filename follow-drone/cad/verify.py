@@ -1,4 +1,4 @@
-"""Check the 7-inch model (v5): published sizes, clearances, cable and strap lengths, mass and balance."""
+"""Check the 7-inch model (revision 6): published sizes, clearances, cable and strap lengths, mass, balance and flight time."""
 import math
 import json
 import numpy as np
@@ -98,8 +98,20 @@ chk("Camera hole pattern, wide x tall", (2 * max(abs(y) for y, z in model.CAM_HO
 chk("Camera holes: far pair to board edge", (dim("Camera board")[2] / 2 + hz[0],), (2.0,), 0.1, "Pi Camera V2: 2 mm (assumed)")
 chk("M10G-5883 GPS", bbox_assy("MicoAir M10G-5883 GPS"), (20.0, 20.0, 7.8), src="MicoAir: 20 x 20 x 7.8")
 _bv = PARTS["GPS mast bracket (3D print)"][0]
-chk("GPS bracket volume (cm3)", (round(_bv.Volume() / 1000, 2),), (10.51,), 0.005, "the printed part's STL: 10.51")
-chk("GPS bracket platform top above top plate", (round(_bv.BoundingBox().zmax - model.Z_ROOF, 1),), (76.2,), 0.05, "David: about 3 in")
+_c2 = json.load(open("../printed-parts/gps-bracket/results/v2_checks_C2.json"))["C2"]
+chk("GPS bracket (C flush) volume (cm3)", (round(_bv.Volume() / 1000, 2),), (_c2["volume_cm3"],), 0.005, "the printed option's check: v2_checks_C2.json")
+chk("GPS bracket platform top above top plate", (round(_bv.BoundingBox().zmax - model.Z_ROOF, 1),), (63.5,), 0.05, "David: 0.5 in lower than the first print")
+_nose = PARTS["Pi deck with camera and radar nose (3D print)"][0]
+_opts = json.load(open("../printed-parts/pi-deck-and-nose/results/options_checks.json"))
+chk(f"Printed nose, option {model.NOSE_OPTION}, volume (cm3)", (round(_nose.Volume() / 1000, 2),), (_opts[model.NOSE_OPTION]["volume_cm3"],), 0.005, "the printed option's check: options_checks.json")
+_ph = json.load(open("../printed-parts/pi-deck-and-nose/results/screws_measured_from_photos.json"))
+_mean = lambda key, i: sum(_ph[v][key][i] for v in _ph) / len(_ph)
+_fy = (_mean("front L", 1) - _mean("front R", 1)) / 2
+_ny = (_mean("nose L", 1) - _mean("nose R", 1)) / 2
+_fx = (_mean("front L", 0) + _mean("front R", 0)) / 2
+_nx = (_mean("nose L", 0) + _mean("nose R", 0)) / 2
+chk("Front standoffs: x, half-spacing", model.FRONT_XY, (round(_fx, 1), round(_fy, 1)), 0.05, "David's top and front photos")
+chk("Nose standoffs: x, half-spacing", model.NOSE_XY, (round(_nx, 1), round(_ny, 1)), 0.05, "David's top and front photos")
 chk("LD2450 radar board", dim("Radar board")[1:], (44.0, 15.0), src="Hi-Link: 15 x 44")
 chk("XR1 receiver", bbox_assy("RadioMaster XR1 receiver"), (20.0, 13.0, 3.0), src="RadioMaster: 20 x 13 x 3")
 chk("Remote ID module", dim("Remote ID module"), (30.0, 39.0, 13.0), src="Holy Stone: 39 x 30 x 13")
@@ -138,9 +150,8 @@ out = {}
 is_prop = lambda p, t: t.startswith("Propeller")
 groups = {
     "Pi 5, cooler and AI HAT+ 2": lambda p, t: t == "Pi 5 computer stack",
-    "Pi deck": lambda p, t: t == "Pi deck",
+    "Pi deck with camera and radar nose": lambda p, t: t.startswith("Pi deck") or t in ("Camera", "Radar (optional)"),
     "Pi wiring (power and serial leads)": lambda p, t: t in ("Pi power lead", "MAVLink serial lead"),
-    "Camera and nose mount": lambda p, t: t in ("Camera", "Nose camera mount", "Radar (optional)"),
     "Battery and straps": lambda p, t: t in ("Battery", "Battery strap front", "Battery strap rear"),
     "GPS and its bracket": lambda p, t: t in ("GPS", "GPS mast bracket"),
     "Remote ID module": lambda p, t: t == "Remote ID",
@@ -163,8 +174,17 @@ stack_top = model.Z_DECK + model.Z_FC + 1.6 + 4.8
 pi = verts(lambda p, t: t == "Pi 5 computer stack")
 cam = verts(lambda p, t: t == "Camera")
 ant = verts(lambda p, t: t == "Receiver antenna")
-cable = PARTS["Camera cable"][0]
-cable_len = sum(max(s.BoundingBox().xlen, s.BoundingBox().ylen, s.BoundingBox().zlen) for s in cable.Solids())
+cable_len = sum(math.dist(a, b) for a, b in zip(model.CAMERA_CABLE_PTS[:-1], model.CAMERA_CABLE_PTS[1:]))
+nose = verts(lambda p, t: t.startswith("Pi deck"))
+
+# ---- flight time: hover power from EMAX's thrust table for this motor and propeller (ECO II 2807 1300KV,
+# HQ 7x4x3, 25.2 V bench test), plus the onboard computer and avionics, against the battery's energy
+THRUST_G = [300.0, 500.0, 700.0]
+WATTS = [55.44, 105.84, 163.80]
+AVIONICS_W = {"Pi 5, AI HAT+ 2 and camera through the BEC (estimate)": 12.0, "Flight controller, GPS, receiver, Remote ID (estimate)": 3.0}
+BATT_WH = 6 * 3.7 * 2.0                   # 6S 2000 mAh LiPo, nominal
+hover_motor_w = 4 * float(np.interp(model.balance()[2] / 4, THRUST_G, WATTS))
+hover_w = hover_motor_w + sum(AVIONICS_W.values())
 cg, dry, auw = model.balance()
 
 span = allv.max(0) - allv.min(0)
@@ -181,12 +201,17 @@ facts = {
     "camera_x": round(float(cam[:, 0].max()), 1),
     "receiver_antenna_z": [round(float(ant[:, 2].min()), 1), round(float(ant[:, 2].max()), 1)],
     "camera_cable_used": round(cable_len, 0), "camera_cable_on_list": 200,
+    "camera_tilt_deg": model.NOSE["design"].TILT, "printed_nose_option": model.NOSE_OPTION,
+    "printed_nose_x_range": [round(float(nose[:, 0].min()), 1), round(float(nose[:, 0].max()), 1)],
+    "printed_nose_lowest_z": round(float(nose[:, 2].min()), 1),
+    "part_dx_from_design": round(model.PART_DX, 1), "nose_dx_from_drawing": round(model.NOSE_DX, 1),
+    "hover_power_w": round(hover_w), "hover_power_motors_w": round(hover_motor_w),
+    "flight_time_min": [round(BATT_WH * f / hover_w * 60, 1) for f in (0.7, 0.8)],
     "strap_loop": round(model.strap_loop_length(), 0), "strap_length_on_list": 250,
     "battery_x": model.BATT_X, "thrust_centre_x": round(model.MOTOR_CX, 1), "cg_x": round(cg, 1),
     "cg_ahead_of_thrust_centre": round(cg - model.MOTOR_CX, 1),
     "dry_mass": round(dry), "all_up_mass": round(auw),
     "front_motors": [fm[0], fm[1]], "rear_motors": [rm[0], rm[1]],
-    "deck": [model.DECK_X0, model.DECK_X1, 2 * model.DECK_HW, model.DECK_T],
     "esc_width": model.ESC_Y,
     "battery_to_pi_gap": round(float(pi[:, 0].min()) - model.BATT_FRONT, 1),
     "camera_bay": [round(2 * (model.CAM_PLATE_Y - 1.5), 1), model.Z_TOP - model.Z_DECK],
@@ -196,6 +221,29 @@ facts = {
     "top_slots": model._slots,
     "prop_clearance": out,
 }
+# ---- camera view: nothing of the drone, and no propeller disc, inside the camera's 62.1 x 46.5 deg view out to 1 m
+cm = mat(model.NOSE["camera"])
+lens = cm[:3, :3] @ np.array([model.CAM_BOARD[0] + model.CAM_VCM[2], 0.0, model.CAM_LENS_Z]) + cm[:3, 3]
+fwd, upv = cm[:3, :3] @ np.array([1.0, 0, 0]), cm[:3, :3] @ np.array([0, 0, 1.0])
+rgt = np.cross(fwd, upv)
+H, V = math.radians(62.1 / 2), math.radians(46.5 / 2)
+seen = {}
+pts = [(p, v) for p, ref, v, t in inst if t != "Camera"]
+for tag, (mx, my) in motors.items():
+    a = np.linspace(0, 2 * math.pi, 360)
+    for r in np.linspace(10, R, 12):
+        pts.append((f"propeller disc {tag}", np.stack([mx + r * np.cos(a), my + r * np.sin(a), np.full_like(a, model.Z_PROP + model.HUB_H / 2)], 1)))
+for path, P in pts:
+    d = P - lens
+    depth = d @ fwd
+    ok = (depth > 1.0) & (depth < 1000.0)
+    if ok.any():
+        inside = (np.abs(np.arctan2(d[ok] @ rgt, depth[ok])) < H) & (np.abs(np.arctan2(d[ok] @ upv, depth[ok])) < V)
+        if inside.any():
+            seen[path] = int(inside.sum())
+facts["camera_axis_below_level_deg"] = round(math.degrees(math.asin(-fwd[2])), 1)
+facts["things_in_camera_view"] = seen
+
 print("\n=== FACTS ===")
 for k, v in facts.items():
     print(f"{k:28s} {v}")

@@ -51,6 +51,7 @@ p.add_argument("--pilot", default="tcp:127.0.0.1:5760")
 p.add_argument("--follow", default="tcp:127.0.0.1:5762")
 p.add_argument("--alt", type=float, default=3.5, help="take-off height, m")
 p.add_argument("--seconds", type=float, default=65.0)
+p.add_argument("--record", metavar="DIR", help="save the camera view with the tracking overlay (mp4) and every frame's state (json) for scripts/make_video.py")
 args = p.parse_args()
 
 LOITER_AT, GUIDED_AT, BATTERY_AT = 28.0, 33.0, 55.0
@@ -238,9 +239,11 @@ def main():
     say(f"pilot link up, vehicle mode {pilot.mode}")
     pilot.take_off(args.alt)
 
-    logdir = tempfile.mkdtemp(prefix="sitl_follow_")
+    logdir = args.record or tempfile.mkdtemp(prefix="sitl_follow_")
+    os.makedirs(logdir, exist_ok=True)
     cfg = sim_config()
     cfg.log.csv, cfg.log.dir = True, logdir
+    cfg.log.video = bool(args.record)
     cfg.mavlink.url, cfg.mavlink.live = args.follow, True
     cfg.behaviour.battery_min_pct = 30.0          # as in config/pi5.yaml
     cfg.behaviour.min_alt_m = 3.0
@@ -257,6 +260,7 @@ def main():
         q = project(world.to_level(tgt), camera.intr, camera.tilt, world.attitude)
         in_view = q is not None and 0 <= q[0] < camera.w and 0 <= q[1] < camera.h
         rows.append(dict(t=world.t, n=world.pos[0], e=world.pos[1], alt=-world.pos[2], dist=world.ground_distance(),
+                         tn=float(tgt[0]), te=float(tgt[1]), psi=world.psi, vn=float(world.vel[0]), ve=float(world.vel[1]),
                          bearing=math.degrees(world.bearing_error()), tracked=track is not None, in_view=in_view,
                          speed=math.hypot(world.vel[0], world.vel[1]), mode=pilot.mode, battery=pilot.battery_pct,
                          tilt=math.degrees(max(abs(world.attitude.roll), abs(world.attitude.pitch)))))
@@ -272,6 +276,14 @@ def main():
     for r, lg in zip(rows, log):
         r["state"], r["sent"], r["fc_mode"] = lg["state"], int(lg["sent"]), lg["mode"]
     report(rows, world.events, cfg, wall)
+    if args.record:
+        import json
+        clean = [{k: (bool(v) if isinstance(v, np.bool_) else float(v) if isinstance(v, (np.floating,)) else v) for k, v in r.items()} for r in rows]
+        json.dump({"rows": clean, "events": world.events, "target_range_m": cfg.follow.target_range_m,
+                   "min_range_m": cfg.follow.min_range_m, "fps": cfg.camera.fps,
+                   "video": sorted(glob.glob(os.path.join(logdir, "*.mp4")))[-1]},
+                  open(os.path.join(logdir, "run.json"), "w"))
+        say(f"recorded to {logdir}")
 
 
 def window(rows, t0, t1):

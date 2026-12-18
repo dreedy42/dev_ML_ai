@@ -14,8 +14,8 @@ PARTS, ASSY = model.build()
 TOP = "Follow Drone 7-inch"
 R = Location(Vector(0, 0, 0), Vector(1, 1, 1), -120)          # build axes -> viewer axes (X left, Y up, Z forward), as in the STEP file
 F = json.load(open("facts.json"))["facts"]
-REV = "v5"
-OUT = "viewer/FollowDrone_v5_3D_viewer.html"
+REV = "v6"
+OUT = "viewer/FollowDrone_v6_3D_viewer.html"
 TOL, ANG = 0.08, 0.25                                          # mesh accuracy: 0.08 mm chord error
 
 METAL = {model.STEEL, model.BELL, model.ALU, model.GOLD, model.DARK_STEEL, model.COPPER, model.ANODISED, model.TITANIUM}
