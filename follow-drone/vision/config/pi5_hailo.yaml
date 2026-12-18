@@ -1,0 +1,31 @@
+# The drone settings (pi5.yaml) with the AI HAT+ 2 doing the work: YOLO finds people, CLIP
+# recognises the one being followed, and a vision-language model settles look-alike ties.
+# UNTESTED on the real drone. See HAILO.md for setting up the Pi and finding the .hef files.
+# Run with:  python3 -m followdrone.app --config config/pi5_hailo.yaml --no-display
+# Check the chip and the models first with:  python3 scripts/check_hailo.py --config config/pi5_hailo.yaml
+
+extends: pi5.yaml
+
+detector:
+  type: hailo_yolo
+  yolo:
+    model: models/yolov8s.hef       # YOLO for the Hailo-10H, with NMS on the chip
+    conf: 0.4
+    class_id: 0                     # person
+
+selector:
+  appearance: clip
+  judge: vlm
+  # CLIP scores two different people much higher than the colour fingerprint does, so these
+  # are stricter than the defaults. STARTING GUESSES: tune them on recorded video of two
+  # people walking past each other (see HAILO.md, "Tuning").
+  min_similarity: 0.90
+  margin: 0.02
+  audit_slack: 0.03
+
+hailo:
+  clip_model: models/clip_vit_b_32_image_encoder.hef
+  clip_every_n: 3
+  vlm_model: models/Qwen2-VL-2B-Instruct.hef
+  vlm_max_age_s: 3.0
+  vlm_min_interval_s: 1.0
