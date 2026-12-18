@@ -10,7 +10,7 @@ Hardware integrated machine-learning and computer-vision projects
 
 ## Follow drone
 
-[![CAD model of the follow drone, revision 5](follow-drone/docs/images/render.png)](follow-drone/)
+[![CAD model of the follow drone, revision 6](follow-drone/docs/images/render.png)](follow-drone/)
 
 A Raspberry Pi 5 on the drone reads a camera, finds the target, and sends velocity commands to an ArduPilot flight controller. The pilot keeps a mode switch on the radio that takes control back at any time.
 
