@@ -118,8 +118,8 @@ What the model says about the layout:
 
 To look at the model:
 
-- **In a browser:** download [`cad/viewer/FollowDrone_v4_3D_viewer.html`](cad/viewer/FollowDrone_v4_3D_viewer.html) and open it. It is one 5 MB file that works offline: rotate, explode, hide groups, point at a part for its name.
-- **In CAD:** open [`cad/step/FollowDrone_7in_v4_grouped.step`](cad/step/FollowDrone_7in_v4_grouped.step) in SolidWorks, Fusion, FreeCAD or Onshape. Parts keep their names and colours and sit in five groups that can each be hidden.
+- **In a browser:** download [`cad/viewer/FollowDrone_v5_3D_viewer.html`](cad/viewer/FollowDrone_v5_3D_viewer.html) and open it. It is one 5 MB file that works offline: rotate, explode, hide groups, point at a part for its name.
+- **In CAD:** open [`cad/step/FollowDrone_7in_v5_grouped.step`](cad/step/FollowDrone_7in_v5_grouped.step) in SolidWorks, Fusion, FreeCAD or Onshape. Parts keep their names and colours and sit in five groups that can each be hidden.
 
 ![3D viewer, exploded](docs/images/viewer_exploded.png)
 

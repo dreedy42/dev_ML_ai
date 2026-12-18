@@ -288,6 +288,6 @@ The scripts are in [`../cad/`](../cad/).
 
 The product photos are not in the repository. They belong to the maker; download them again from the product page.
 
-Order to run, from the `cad` folder: `python trace3.py` (needs the top-view photo), `python match.py fit` (needs the product photos), `python verify.py`, `python clash.py`, `python export_grouped.py`, `python check_grouped.py step/FollowDrone_7in_v4_grouped.step`, `python export.py`, `python figs.py`, `python share_viewer.py` (needs three.js).
+Order to run, from the `cad` folder: `python trace3.py` (needs the top-view photo), `python match.py fit` (needs the product photos), `python verify.py`, `python clash.py`, `python export_grouped.py`, `python check_grouped.py step/FollowDrone_7in_v5_grouped.step`, `python export.py`, `python figs.py`, `python share_viewer.py` (needs three.js).
 
 Software used: Python 3.13, CadQuery 2.8.0 (OCP 7.9.3), NumPy 2.5, Numba 0.68, SciPy 1.18, OpenCV 5.0, Pillow 12.3, three.js r128 for the viewer.
