@@ -1,0 +1,180 @@
+"""Running networks on the Raspberry Pi AI HAT+ 2 (the Hailo-10H accelerator).
+
+Three networks can share the one chip:
+
+    YOLO    finds people every frame                     (detector.py, HailoYoloDetector)
+    CLIP    turns a crop of a person into a fingerprint  (appearance.py, ClipEncoder)
+    VLM     answers a question about a picture, rarely   (judge.py, HailoVlm)
+
+The Hailo library (hailo_platform) only exists on the Pi, after `sudo apt install hailo-h10-all`.
+It is imported inside the functions below, never at the top of a file, so the rest of the code
+and all the tests still run on a laptop without it.
+
+    shared_vdevice()   the one handle on the chip. Every network on it goes through this, and
+                       the chip's scheduler takes turns between them (round robin).
+    HailoNetwork       one compiled network (.hef): load it, give it a picture, get its outputs.
+"""
+from __future__ import annotations
+
+import threading
+from typing import Dict, Optional
+
+import numpy as np
+
+_vdevice = None
+_vdevice_lock = threading.Lock()
+
+
+def _hailo():
+    """The hailo_platform module, with an error that says what to do when it is missing."""
+    try:
+        import hailo_platform
+    except ImportError as e:
+        raise ImportError(
+            "hailo_platform is not installed. On the Pi: sudo apt install dkms hailo-h10-all, reboot, "
+            "and make the venv with --system-site-packages so it can see the apt package. "
+            "On a laptop, use a detector/appearance/judge that does not need the AI HAT."
+        ) from e
+    return hailo_platform
+
+
+def shared_vdevice():
+    """The chip, opened once and shared by every network in this program."""
+    global _vdevice
+    with _vdevice_lock:
+        if _vdevice is None:
+            hp = _hailo()
+            params = hp.VDevice.create_params()
+            params.scheduling_algorithm = hp.HailoSchedulingAlgorithm.ROUND_ROBIN
+            _vdevice = hp.VDevice(params)
+        return _vdevice
+
+
+def release_vdevice():
+    """Close the chip. Only needed at the very end of a program."""
+    global _vdevice
+    with _vdevice_lock:
+        if _vdevice is not None:
+            try:
+                _vdevice.release()
+            except Exception:
+                pass
+            _vdevice = None
+
+
+class HailoNetwork:
+    """One compiled network (.hef) on the shared chip, run one picture at a time.
+
+    `run(image)` takes a uint8 picture already at the network's input size and returns a dict
+    of output name -> numpy array (or, for a YOLO network with NMS built in, a list of arrays,
+    one per class). Outputs are asked for as float32, so they come back already scaled.
+    """
+
+    def __init__(self, hef_path: str, timeout_ms: int = 1000):
+        if not hef_path:
+            raise ValueError("no .hef file given for this network (see the hailo block in the config)")
+        hp = _hailo()
+        self.timeout_ms = timeout_ms
+        self._lock = threading.Lock()        # one picture at a time through this network
+        self._model = shared_vdevice().create_infer_model(str(hef_path))
+        for name in self._model.output_names:
+            self._model.output(name).set_format_type(hp.FormatType.FLOAT32)
+        self._configured = self._model.configure()
+        self.input_shape = tuple(self._model.input().shape)      # (height, width, channels)
+        self.output_names = list(self._model.output_names)
+
+    def run(self, image: np.ndarray) -> Dict[str, object]:
+        if tuple(image.shape) != self.input_shape:
+            raise ValueError(f"picture is {image.shape}, the network wants {self.input_shape}")
+        with self._lock:
+            bindings = self._configured.create_bindings()
+            bindings.input().set_buffer(np.ascontiguousarray(image, dtype=np.uint8))
+            buffers = {}
+            for name in self.output_names:
+                buf = np.empty(self._model.output(name).shape, dtype=np.float32)
+                bindings.output(name).set_buffer(buf)
+                buffers[name] = buf
+            self._configured.run([bindings], self.timeout_ms)
+            return {name: bindings.output(name).get_buffer() for name in self.output_names}
+
+    def describe(self) -> str:
+        outs = ", ".join(f"{n} {tuple(self._model.output(n).shape)}" for n in self.output_names)
+        return f"input {self.input_shape}; outputs {outs}"
+
+
+def to_rgb(frame_bgr: np.ndarray) -> np.ndarray:
+    """The code passes pictures around in OpenCV's B, G, R order; the networks want R, G, B."""
+    return np.ascontiguousarray(frame_bgr[:, :, ::-1])
+
+
+class ClipEncoder:
+    """CLIP's image encoder on the chip: a crop of a person in, a fingerprint vector out.
+
+    Two crops of the same person give vectors that point the same way; two different people
+    point further apart. appearance.CallableEmbedding compares them.
+
+    For telling one person from another only the image half of CLIP is needed: no text, no
+    tokens. An optional projection matrix (a .npy file) can be applied if the compiled encoder
+    stops before CLIP's last layer; for comparing two pictures it makes little difference.
+    """
+
+    def __init__(self, hef_path: str, timeout_ms: int = 1000, projection: Optional[str] = None,
+                 network: Optional[HailoNetwork] = None):
+        import cv2                                   # only needed here
+        self._cv2 = cv2
+        self.net = network or HailoNetwork(hef_path, timeout_ms)
+        self.size = (int(self.net.input_shape[1]), int(self.net.input_shape[0]))   # (width, height)
+        self.projection = np.load(projection) if projection else None
+
+    def encode(self, crop_bgr: np.ndarray) -> np.ndarray:
+        img = self._cv2.resize(crop_bgr, self.size, interpolation=self._cv2.INTER_AREA)
+        out = self.net.run(to_rgb(img))
+        vec = np.asarray(next(iter(out.values())), dtype=np.float32).ravel()
+        if self.projection is not None:
+            vec = vec @ self.projection
+        return vec
+
+
+class HailoVlm:
+    """A vision-language model on the chip (for example Qwen2-VL-2B-Instruct for the Hailo-10H).
+
+    `generate(image_rgb, prompt)` asks one question about one picture and returns the reply as
+    text. It takes seconds, so judge.AsyncJudge only ever calls it from a background thread.
+    Each question starts from a clean slate: nothing is remembered between questions.
+    """
+
+    def __init__(self, hef_path: str, max_tokens: int = 8):
+        if not hef_path:
+            raise ValueError("no VLM .hef file given (hailo.vlm_model)")
+        _hailo()
+        from hailo_platform.genai import VLM
+        import cv2
+        self._cv2 = cv2
+        self.max_tokens = max_tokens
+        self.vlm = VLM(shared_vdevice(), str(hef_path))
+        shape = None
+        if hasattr(self.vlm, "input_frame_shape"):
+            try:
+                shape = tuple(self.vlm.input_frame_shape())
+            except Exception:
+                shape = None
+        self.size = (int(shape[1]), int(shape[0])) if shape and len(shape) >= 2 else (336, 336)
+
+    def generate(self, image_rgb: np.ndarray, prompt: str) -> str:
+        img = self._cv2.resize(image_rgb, self.size, interpolation=self._cv2.INTER_AREA).astype(np.uint8)
+        messages = [{"role": "user", "content": [{"type": "image"}, {"type": "text", "text": prompt}]}]
+        try:
+            reply = self.vlm.generate_all(prompt=messages, frames=[img], temperature=0.1, seed=42,
+                                          max_generated_tokens=self.max_tokens)
+        finally:
+            try:
+                self.vlm.clear_context()          # the next question must not see this one
+            except Exception:
+                pass
+        return str(reply).split("<|im_end|>")[0].strip()
+
+    def release(self):
+        try:
+            self.vlm.release()
+        except Exception:
+            pass
