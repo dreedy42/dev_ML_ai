@@ -68,11 +68,11 @@ The simulated person walks for 70 seconds: 12 s north, a 90° turn, 12 s east, a
 |---|---|---|---|---|---|
 | Calm | 100 % | 0.66 m | 1.79 m | 5.3 m | 2.1° |
 | Windy (gusts twice as strong) | 98 % | 0.74 m | 2.99 m | 4.2 m | 2.6° |
-| Calm, without the feed-forward | 94 % | 2.22 m | 4.27 m | 1.7 m | 31° |
+| Calm, without the feed-forward | 100 % | 2.24 m | 3.86 m | 4.1 m | 9.5° |
 
 What the runs showed:
 
-- **Matching the target's velocity is what makes it work.** Without the feed-forward the drone has to fall behind before it moves at all: it trails by over 2 m and, when the person turns back, comes within 1.7 m of them.
+- **Matching the target's velocity is what makes it work.** Without the feed-forward the drone has to fall behind before it moves at all: it trails by over 2 m, and it points about four times further off the person. It still stayed 4.1 m away when the person turned back, because the minimum-range rule stops it moving closer than 4 m.
 - **A fixed camera fails in strong wind.** With gusts three times the calm level the drone leans up to 30° and the person leaves the top or bottom of the picture. That is the case for a gimbal.
 - **A wide lens is not the cheap fix.** A 100° lens kept the person in the frame but made the 0.45 m marker too small to read at 8 m: in view 27 % of the time in the windy run.
 - **Correcting for the drone's lean changed little at these leans** (about 12°). It matters in the windy runs and when braking hard, and costs nothing.
