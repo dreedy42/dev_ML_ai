@@ -1,30 +1,30 @@
 {
- "Pi deck nose option 4S - radar slides in, one M2 screw - on the model": {
-  "file": "Pi deck nose option 4S - radar slides in, one M2 screw - on the model.step",
-  "volume_cm3": 13.56,
+ "Pi deck nose option 4B - radar sleeve, bolt and nut - on the model": {
+  "file": "Pi deck nose option 4B - radar sleeve, bolt and nut - on the model.step",
+  "volume_cm3": 15.47,
   "size_mm_xyz_build_axes": [
-   108.6,
-   73.9,
+   112.6,
+   78.4,
    25.6
   ],
   "read_back_size_mm_solidworks_axes": [
-   73.9,
+   78.4,
    26.4,
-   108.6
+   112.6
   ]
  },
  "Pi deck nose option 4 - X deck with radar, zip tie": {
   "file": "Pi deck nose option 4 - X deck with radar, zip tie.step",
-  "volume_cm3": 13.47,
+  "volume_cm3": 13.98,
   "size_mm_xyz_build_axes": [
-   108.6,
+   110.6,
    73.9,
    25.6
   ],
   "read_back_size_mm_solidworks_axes": [
    73.9,
    26.4,
-   108.6
+   110.6
   ]
  },
  "Pi deck nose option 9 - X deck camera centred no radar": {

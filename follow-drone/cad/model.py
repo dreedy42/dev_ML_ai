@@ -896,7 +896,7 @@ CAM_CONN = (21.0, 5.5)                       # connector width and height
 CAM_BOARD = (1.0, 25.0, 24.0)                # board thickness, width, height (Arducam: 25 x 24)
 CAM_VCM = (8.5, 8.5, 5.2)                    # autofocus motor housing: width, height, depth (estimate; 2.8 + 1.0 + 5.2 = Arducam's 9 mm)
 CAM_LENS_Z = -(CAM_BOARD[2] / 2 - 9.46)      # lens centre: 9.46 mm from the edge opposite the connector (Pi Camera V2 layout)
-NOSE_OPTION = "4S"                           # the printed nose shown on the drone (../printed-parts/pi-deck-and-nose/nose_opts.py)
+NOSE_OPTION = "4B"                           # the printed nose shown on the drone (../printed-parts/pi-deck-and-nose/nose_opts.py)
 
 
 def build_nose():
@@ -942,7 +942,7 @@ def build_printed_nose():
     cam = shift * D.face_loc() * Location(Vector(0, D.Y_CAM, DN.U_CAM))
     NOSE.update(design=D, camera=cam)
     if D.radar:
-        yc = (D.Y_END + DN.END + D.Y_FACE[1]) / 2
+        yc = D.radar_yc()
         NOSE["radar"] = shift * D.face_loc() * Location(Vector(0, yc, DN.U_RADAR))
 
     # camera cable (22-way for the Pi 5): off the connector on the camera's top edge, up through the notch in the deck,
