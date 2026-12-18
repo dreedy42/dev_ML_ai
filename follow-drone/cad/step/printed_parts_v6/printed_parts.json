@@ -1,0 +1,58 @@
+{
+ "Pi deck nose option 4 - X deck with radar - on the model": {
+  "file": "Pi deck nose option 4 - X deck with radar - on the model.step",
+  "volume_cm3": 13.47,
+  "size_mm_xyz_build_axes": [
+   108.6,
+   73.9,
+   25.6
+  ],
+  "read_back_size_mm_solidworks_axes": [
+   73.9,
+   26.4,
+   108.6
+  ]
+ },
+ "Pi deck nose option 9 - X deck camera centred no radar": {
+  "file": "Pi deck nose option 9 - X deck camera centred no radar.step",
+  "volume_cm3": 10.93,
+  "size_mm_xyz_build_axes": [
+   109.4,
+   58.2,
+   25.6
+  ],
+  "read_back_size_mm_solidworks_axes": [
+   58.2,
+   26.4,
+   109.4
+  ]
+ },
+ "Pi deck nose solid - first print": {
+  "file": "Pi deck nose solid - first print.step",
+  "volume_cm3": 23.61,
+  "size_mm_xyz_build_axes": [
+   112.5,
+   73.9,
+   25.6
+  ],
+  "read_back_size_mm_solidworks_axes": [
+   73.9,
+   26.4,
+   112.5
+  ]
+ },
+ "GPS bracket C flush - printed": {
+  "file": "GPS bracket C flush - printed.step",
+  "volume_cm3": 4.37,
+  "size_mm_xyz_build_axes": [
+   30.7,
+   22.0,
+   63.5
+  ],
+  "read_back_size_mm_solidworks_axes": [
+   22.0,
+   63.5,
+   30.7
+  ]
+ }
+}

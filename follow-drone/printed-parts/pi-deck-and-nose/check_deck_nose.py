@@ -8,14 +8,19 @@ import math
 
 import numpy as np
 import cadquery as cq
-from cadquery import Vector
+from cadquery import Location, Vector
 
 import cadkit
 import deck_nose as D
 import model as M
 
 PARTS, ASSY = M.build()
-part = D.build().val()
+design = D.build().val()
+# on the real frame the part sits where its holes land on the screws: model revision 6 has the standoffs where
+# David's photos put them, PART_DX behind the drawing (0 on earlier model revisions)
+DX = getattr(M, "PART_DX", 0.0)
+SHIFT = Location(Vector(DX, 0, 0))
+part = design.moved(SHIFT)
 out = {"volume_cm3": round(part.Volume() / 1000, 2), "mass_g_est": round(part.Volume() / 1000 * 9.09 / 10.51, 1), "valid": part.isValid()}
 REPLACED = ("Pi deck", "Nose camera mount", "Camera", "Radar (optional)", "Deck spacers", "Deck screw", "Camera cable")
 FRONT_TOP_SCREWS = ("Frame/Nose post screw L top", "Frame/Nose post screw R top", "Frame/Front post screw L top", "Frame/Front post screw R top")
@@ -28,13 +33,13 @@ for path, tl, pn, loc in cadkit.placed(ASSY, "Follow Drone 7-inch"):
 
 # the four front screws, now M3x12 from the top of the deck (button head 5.7 x 1.65)
 screws = []
-for x, y in D.FRONT + [((D.NOSE_SLOT[0] + D.NOSE_SLOT[1]) / 2 + dx, s * D.NOSE_Y) for s in (1, -1) for dx in (-2.5, 0.0, 2.5)]:
+for x, y in getattr(M, "DECK_SCREWS", None) or (D.FRONT + [((D.NOSE_SLOT[0] + D.NOSE_SLOT[1]) / 2 + dx, s * D.NOSE_Y) for s in (1, -1) for dx in (-2.5, 0.0, 2.5)]):
     sh = cq.Solid.makeCylinder(1.45, 12.0, Vector(x, y, D.Z_DECKTOP - 12.0), Vector(0, 0, 1))
     screws.append(((x, y), sh))
 out["screw_shank_in_part_mm3"] = round(max(part.intersect(sh).Volume() for _, sh in screws), 3)
 out["screw_thread_into_standoff_mm"] = round(12.0 - (D.Z_DECKTOP - M.Z_TOP), 1)
 
-mounted = D.camera_and_radar()
+mounted = [(n, s.moved(SHIFT)) for n, s in D.camera_and_radar()]
 items = [("printed part", part)] + mounted
 hits = []
 for name, s in items:
@@ -67,7 +72,7 @@ out["prop_clearance_mm"] = {k: round(piece.distance(cq.Edge.makeLine(Vector(*M.M
 
 # camera view: is anything inside the 62.1 x 46.5 degree view (Arducam B0393), out to 1 m?
 t = math.radians(D.TILT)
-lens = np.array(D.to_drone(6.2, D.Y_CAM, D.LENS[2]))
+lens = np.array(D.to_drone(6.2, D.Y_CAM, D.LENS[2])) + np.array([DX, 0.0, 0.0])
 fwd = np.array([math.cos(t), 0, -math.sin(t)])
 up = np.array([math.sin(t), 0, math.cos(t)])
 right = np.cross(fwd, up)
@@ -100,7 +105,7 @@ out["things_in_camera_view"] = seen
 out["camera_axis_deg_below_level"] = round(math.degrees(math.asin(-fwd[2])), 1)
 
 # print check, upside down
-flat = D.to_print(part)
+flat = D.to_print(design)
 vv, tt = flat.tessellate(0.05, 0.1)
 P = np.array([[q.x, q.y, q.z] for q in vv]); T = np.array(tt)
 A, B, C = P[T[:, 0]], P[T[:, 1]], P[T[:, 2]]

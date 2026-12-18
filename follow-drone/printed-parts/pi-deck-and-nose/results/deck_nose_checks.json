@@ -7,20 +7,20 @@
  "overlaps_with_drone": [],
  "camera_radar_inside_printed_part_mm3": [],
  "gaps_mm": {
-  "Frame/Upper plate": 14.2,
+  "Frame/Upper plate": 16.51,
   "Frame/Top plate": 0.0,
-  "Frame/Camera plate L": 1.62,
-  "Frame/Camera plate R": 1.62,
+  "Frame/Camera plate L": 1.1,
+  "Frame/Camera plate R": 1.1,
   "Frame/Nose post L": 2.0,
-  "Frame/Nose post screw L bottom": 16.86,
+  "Frame/Nose post screw L bottom": 19.16,
   "Frame/Nose post R": 2.0,
-  "Frame/Nose post screw R bottom": 16.86
+  "Frame/Nose post screw R bottom": 19.03
  },
  "lowest_point_of_part_z": 13.4,
  "drone_lowest_point_z": -2.0,
  "prop_clearance_mm": {
-  "FL": 14.5,
-  "FR": 14.5
+  "FL": 13.7,
+  "FR": 13.7
  },
  "things_in_camera_view": {},
  "camera_axis_deg_below_level": 15.0,

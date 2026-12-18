@@ -6,7 +6,7 @@ _sys.path.insert(0, str(_pathlib.Path(__file__).resolve().parent))
 import json, math, sys, time
 import numpy as np
 import cadquery as cq
-from cadquery import Vector
+from cadquery import Location, Vector
 import cadkit, model as M, nose_opts as NO, island_check as IC
 
 PARTS, ASSY = M.build()
@@ -47,16 +47,24 @@ def section_stiffness(part, x):
 def check(D):
     out = {"option": D.key, "title": D.title}
     t0 = time.time()
-    part = D.build().val()
+    design = D.build().val()
+    # on the real frame the part sits where its holes land on the screws: model revision 6 has the standoffs where
+    # David's photos put them, PART_DX behind the drawing (0 on earlier model revisions)
+    DX = getattr(M, "PART_DX", 0.0)
+    SHIFT = Location(Vector(DX, 0, 0))
+    part = design.moved(SHIFT)
     out["valid"] = part.isValid()
     out["solids"] = len(part.Solids())
-    out["volume_cm3"] = round(part.Volume() / 1000, 2)
-    out["mass_g"] = round(part.Volume() / 1000 * 9.09 / 10.51, 1)
+    out["volume_cm3"] = round(design.Volume() / 1000, 2)
+    out["mass_g"] = round(design.Volume() / 1000 * 9.09 / 10.51, 1)
+    out["part_dx_on_frame"] = round(DX, 1)
     shanks = []
-    for x, y in [(fx, fy + dy) for fx, fy in D.FRONT for dy in (-0.55, 0.0, 0.55)] + [((D.NOSE_SLOT[0] + D.NOSE_SLOT[1]) / 2 + dx, s * D.NOSE_Y + dy) for s in (1, -1) for dx in (-3.5, 0.0, 3.5) for dy in (-0.6, 0.6)]:
+    screws = getattr(M, "DECK_SCREWS", None) or ([(fx, fy + dy) for fx, fy in D.FRONT for dy in (-0.55, 0.0, 0.55)] +
+                                                 [((D.NOSE_SLOT[0] + D.NOSE_SLOT[1]) / 2 + dx, s * D.NOSE_Y + dy) for s in (1, -1) for dx in (-3.5, 0.0, 3.5) for dy in (-0.6, 0.6)])
+    for x, y in screws:
         shanks.append(part.intersect(cq.Solid.makeCylinder(1.45, 12.0, Vector(x, y, D.Z_DECKTOP - 12.0), Vector(0, 0, 1))).Volume())
     out["screw_shank_in_part_mm3"] = round(max(shanks), 3)
-    mounted = D.camera_and_radar()
+    mounted = [(n, s.moved(SHIFT)) for n, s in D.camera_and_radar()]
     hits = []
     for name, s in [("printed part", part)] + mounted:
         b = s.BoundingBox()
@@ -78,7 +86,7 @@ def check(D):
     piece = allp.intersect(cq.Solid.makeBox(1000, 1000, zt - zb, Vector(-500, -500, zb)))
     out["prop_clearance_mm"] = min(round(piece.distance(cq.Edge.makeLine(Vector(*M.MOTORS[k], zb), Vector(*M.MOTORS[k], zt))) - M.PROP_R, 1) for k in ("FL", "FR"))
     t = math.radians(D.TILT)
-    lens = np.array(D.to_drone(6.2, D.Y_CAM, D.LENS[2]))
+    lens = np.array(D.to_drone(6.2, D.Y_CAM, D.LENS[2])) + np.array([DX, 0.0, 0.0])
     fwd = np.array([math.cos(t), 0, -math.sin(t)]); up = np.array([math.sin(t), 0, math.cos(t)]); right = np.cross(fwd, up)
     H, V = math.radians(62.1 / 2), math.radians(46.5 / 2)
     vp, _ = part.tessellate(0.3, 0.3)
@@ -94,7 +102,7 @@ def check(D):
         if inside.any():
             seen[path] = int(inside.sum())
     out["things_in_camera_view"] = seen
-    flat = D.to_print(part)
+    flat = D.to_print(design)
     isl, leaks, occ = IC.islands(flat)
     out["mid_air_regions"] = len(isl)
     out["mesh_leaks"] = leaks

@@ -31,3 +31,6 @@ follow-drone/cad/own_photo_match/
 
 # CAD: third-party library used only to build the viewer
 follow-drone/cad/vendor/
+
+# SITL recordings
+follow-drone/vision/runs/

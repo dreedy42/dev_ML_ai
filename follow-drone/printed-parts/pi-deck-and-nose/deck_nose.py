@@ -28,8 +28,10 @@ Z_DECK0, Z_DECKTOP = M.Z_DECK0, M.Z_DECKTOP   # 36, 39
 BOSS_D, HOLE_D = 7.0, 3.5
 NOSE_SLOT = (82.0, 87.0)                      # nose screw may sit anywhere in this x range
 NOSE_SLOT_W = 3.9
-FRONT = [(M.POSTS["Front post"][0], s * M.POSTS["Front post"][1]) for s in (1, -1)]
-NOSE_Y = M.POSTS["Nose post"][1]
+# Designed round the standoffs as the maker's drawing has them (model revisions 4 and 5). The model's revision 6
+# moves them to where David's photos put them, and places this part PART_DX back so its holes sit on the screws.
+FRONT = [(48.8, s * 10.2) for s in (1, -1)]
+NOSE_Y = 18.3
 XF = 114.5                                    # face front surface, at deck-top height (set by the camera plates' rings)
 
 # face layout, in the face's own coordinates: u up the face from deck-top height, y across, n out of the face

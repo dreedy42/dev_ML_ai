@@ -1,4 +1,4 @@
-174 placed parts, 314 pairs tested, 29 sharing more than 1.0 mm3
+170 placed parts, 313 pairs tested, 30 sharing more than 1.0 mm3
     433.5 mm3  Frame/Battery pad  <->  Battery strap rear  
     365.1 mm3  Frame/Battery pad  <->  Battery strap front  
      86.2 mm3  Capacitor  <->  XT60 lead/XT60 lead wire -  
@@ -7,22 +7,23 @@
      33.7 mm3  Frame/Upper plate  <->  Motor wires RL  
      33.7 mm3  Frame/Upper plate  <->  Motor wires RR  
      20.7 mm3  Frame/Upper plate  <->  Motor wires FL  
-     10.9 mm3  Pi 5 computer stack/Raspberry Pi 5/Pi 5 camera sockets  <->  Camera cable  
       9.1 mm3  Frame/Upper plate  <->  Motor wires FR  
-      8.5 mm3  Frame/Front post L  <->  Deck screw 3  
-      8.5 mm3  Frame/Front post R  <->  Deck screw 4  
-      6.5 mm3  Deck screw 4  <->  Camera cable  
+      8.5 mm3  Frame/Front post L  <->  Deck screw 1  
+      8.5 mm3  Frame/Front post R  <->  Deck screw 2  
+      8.5 mm3  Frame/Nose post L  <->  Deck screw 3  
+      8.5 mm3  Frame/Nose post R  <->  Deck screw 4  
       6.3 mm3  Frame/Battery pad  <->  MAVLink serial lead  
       6.3 mm3  Frame/Top plate  <->  MAVLink serial lead  
       6.0 mm3  Frame/Battery pad  <->  Frame/Neck post screw L top  
       3.7 mm3  Frame/Battery pad  <->  Frame/Neck post screw R top  
+      3.3 mm3  GPS mast bracket  <->  Receiver antenna  
       2.8 mm3  Motor wires FR  <->  Stack/ESC/ESC board  
       2.8 mm3  Motor wires RR  <->  Stack/ESC/ESC board  
       2.8 mm3  Motor wires RL  <->  Stack/ESC/ESC board  
       2.8 mm3  Motor wires FL  <->  Stack/ESC/ESC board  
+      2.6 mm3  Camera/Camera ribbon connector  <->  Camera cable  
       2.4 mm3  Stack/Flight controller/FC connectors  <->  GPS lead  
       2.2 mm3  Stack/Spacers and nuts  <->  MAVLink serial lead  
-      1.8 mm3  Pi 5 computer stack/Active Cooler/Active Cooler fan  <->  Camera cable  
       1.2 mm3  Stack/Flight controller/FC connectors  <->  MAVLink serial lead  
       1.1 mm3  Frame/Arm bolt RR  <->  Motor wires RR  
       1.1 mm3  Frame/Arm bolt RL  <->  Motor wires RL  
