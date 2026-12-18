@@ -2,7 +2,7 @@
 
 A 7-inch quadcopter that finds a target with an onboard camera and follows it.
 
-![CAD model of the follow drone, revision 4](docs/images/render.png)
+![CAD model of the follow drone, revision 5](docs/images/render.png)
 
 A Raspberry Pi 5 on the drone reads the camera, finds the target in each frame, and sends velocity commands to an ArduPilot flight controller over MAVLink. The pilot arms, takes off and switches into GUIDED mode from the radio; switching out of GUIDED takes control back.
 
@@ -17,8 +17,8 @@ A Raspberry Pi 5 on the drone reads the camera, finds the target in each frame, 
 | Neural-network person detector on the AI HAT+ 2 | Not started. |
 | Running on the Raspberry Pi 5 | Code and settings written (picamera2 camera source, `config/pi5.yaml`), tested against a stand-in for the camera library. Not run on the Pi yet. |
 | Simulator (ArduPilot SITL) | The link is written and unit-tested against a fake vehicle. Gains are untuned starting values. |
-| Airframe CAD | Revision 4. Passes its dimension, photo and collision checks (below). Not yet compared with the real frame. |
-| 3D-printed parts (Pi deck, nose camera mount) | Modelled. Not printed: the real frame has to be measured first. |
+| Airframe CAD | Revision 5, matched to photos of the real frame. Passes its dimension, photo and collision checks (see [`cad/`](cad/)). |
+| 3D-printed parts | GPS bracket and three versions of the Pi deck with camera and radar nose printed. Not fitted yet. See [`printed-parts/`](printed-parts/). |
 | Flight testing | Not started. |
 
 ## How it works
@@ -57,9 +57,9 @@ The code never arms, takes off or changes flight mode.
 | Battery | 6S 2000 mAh |
 | Also on board | Remote ID module, 5 V BEC for the Pi |
 
-Estimated weight from published part weights: 895 g without the battery, 1,234 g with it.
+Estimated weight from published part weights: 878 g without the battery, 1,217 g with it.
 
-![Where each part sits](docs/images/layout.png)
+![Where each part sits (revision 4 drawing)](docs/images/layout.png)
 
 ## What is in this folder
 
@@ -67,6 +67,7 @@ Estimated weight from published part weights: 895 g without the battery, 1,234 g
 |---|---|
 | [`vision/`](vision/) | The onboard code and its tests. About 2,750 lines of Python, plus 960 lines of tests. |
 | [`cad/`](cad/) | The aircraft as a CadQuery model, the scripts that check and export it, the STEP files and a 3D viewer. |
+| [`printed-parts/`](printed-parts/) | The parts to 3D-print, their design and check scripts, STL files, and [how to use the printer](printed-parts/HOW_TO_PRINT.md). |
 | [`docs/`](docs/) | The [CAD modelling guide](docs/CAD_modeling_guide.md) and the pictures used on this page. |
 
 ## Try the vision code
