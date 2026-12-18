@@ -30,6 +30,7 @@ All 69 tests should pass, in about 25 seconds. They need no camera and no drone.
 | Watch the code follow a simulated person | `python scripts/simulate.py --display` |
 | The same, every walking pattern, scored | `python scripts/simulate.py --all` |
 | Plot a simulated run | `python scripts/simulate.py --plot sim.png` (needs matplotlib) |
+| Follow, mode switch and low battery against ArduPilot's own simulator | start ArduCopter SITL, then `python scripts/sitl_follow.py` |
 | No hardware: a drawn target on a known path | `python -m followdrone.app --source synthetic` |
 | Print a marker | `python scripts/make_marker.py --id 0` |
 | Webcam, follow the printed marker | `python -m followdrone.app --source webcam --detector aruco` |
@@ -77,7 +78,25 @@ What the runs showed:
 - **A wide lens is not the cheap fix.** A 100° lens kept the person in the frame but made the 0.45 m marker too small to read at 8 m: in view 27 % of the time in the windy run.
 - **Correcting for the drone's lean changed little at these leans** (about 12°). It matters in the windy runs and when braking hard, and costs nothing.
 
-It is a check of this code, not of the aircraft: there are no aerodynamics, motors or ArduPilot in it. ArduPilot SITL is the next step.
+It is a check of this code, not of the aircraft: there are no aerodynamics, motors or ArduPilot in it.
+
+## Results against ArduPilot SITL
+
+`scripts/sitl_follow.py` flies the same code against ArduCopter's software-in-the-loop simulator (the stable SITL build from firmware.ardupilot.org, November 2026). Here the drone is ArduPilot's own flight code: its GUIDED mode, velocity controller and position estimate. The follow code talks to it over MAVLink with sending switched on, as it will on the drone. Only the camera picture is drawn, from where ArduPilot says the drone is and how it leans. A second link plays the pilot.
+
+One 65-second run, 1,950 frames:
+
+| Stage | What happened |
+|---|---|
+| Following the walk, 5–28 s | Target in view 100 %. Distance error median 0.44 m, 95 % within 0.93 m. Pointing within 2.5° 95 % of the time. Never lower than 3.4 m. |
+| Pilot switches to LOITER, 28–33 s | No command sent after the switch. 0 of 114 frames sent while in LOITER, and the code sat in IDLE. ArduPilot held the drone at 3.4 m. |
+| Pilot switches back to GUIDED, 33 s | The code picked the person up again within one camera frame and carried on. |
+| Following again, 36–55 s (includes the person jogging back towards the drone) | Target in view 100 %. Distance error median 0.37 m, 95 % within 1.37 m. Closest 5.5 m (the limit is 4 m). Never lower than 3.1 m (the floor is 3.0 m). |
+| Battery reads 25 %, 55 s | The code stopped following 1.0 s later and held still. Top ground speed afterwards 0.04 m/s, while the person walked on. |
+
+What the first SITL run showed: the pilot's link switched to LOITER with the simulated throttle stick at the bottom, and the drone sank and hit the ground. GUIDED ignores the sticks, but LOITER reads the throttle stick as a climb rate. On the real drone the same thing happens if the throttle stick is left low while the code is flying. The run above centres the sticks first, as a pilot should (see the safety rules).
+
+The camera picture and the person are still simulated, and SITL's quad is not this airframe. The gains need checking again in flight.
 
 ## Safety rules in the code
 
@@ -87,6 +106,7 @@ It is a check of this code, not of the aircraft: there are no aerodynamics, moto
 - It never moves towards the target inside `follow.min_range_m`, never descends below `behaviour.min_alt_m` and stops following below `behaviour.battery_min_pct`.
 - Target lost: it turns towards where the target was last seen for a few seconds, without moving, then holds still.
 - Each time the pilot switches into GUIDED, the target is picked afresh.
+- **Before switching out of GUIDED, put the throttle stick in the middle.** GUIDED ignores the sticks, so it is easy to leave the throttle low, and LOITER or ALT_HOLD then reads a low stick as "descend". In SITL this landed the drone hard.
 - First tests on the real drone: propellers off.
 
 ## Settings
@@ -98,6 +118,6 @@ Every setting and its default is in `followdrone/config.py`. `config/default.yam
 - **On the drone.** The picamera2 source is written and tested against a stand-in for the library, not against the real camera.
 - **Camera calibration.** The script is tested on synthetic chessboard pictures. Run it on the real camera, with the focus locked, and paste the numbers into `config/pi5.yaml`.
 - **Person detector on the AI HAT+ 2.** YOLO runs on the CPU through OpenCV now. On the drone the same network should run on the HAT's accelerator behind the same `detect_all(frame)` interface.
-- **ArduPilot SITL.** The MAVLink link is tested against a pretend vehicle; the next check is the full loop against the ArduPilot simulator.
+- **ArduPilot SITL with the real camera.** The loop has been flown against SITL with a drawn camera picture (above). Next is the same run with the Pi and the real camera pointed at a screen or a person.
 - **Radar.** The parser matches the manual's frame format; it has not seen a real module yet.
-- **Gains.** Tuned in the simulation above. They will need retuning in SITL and then in flight.
+- **Gains.** Tuned in the simulation and checked in SITL. They will need checking again in flight.
