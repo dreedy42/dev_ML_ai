@@ -1,16 +1,16 @@
 {
- "Pi deck nose option 4B - radar sleeve, bolt and nut - on the model": {
-  "file": "Pi deck nose option 4B - radar sleeve, bolt and nut - on the model.step",
-  "volume_cm3": 15.47,
+ "Pi deck nose option 4C - radar slides in, M3 bolt - on the model": {
+  "file": "Pi deck nose option 4C - radar slides in, M3 bolt - on the model.step",
+  "volume_cm3": 14.15,
   "size_mm_xyz_build_axes": [
-   112.6,
-   78.4,
+   111.2,
+   78.9,
    25.6
   ],
   "read_back_size_mm_solidworks_axes": [
-   78.4,
+   78.9,
    26.4,
-   112.6
+   111.2
   ]
  },
  "Pi deck nose option 4 - X deck with radar, zip tie": {
