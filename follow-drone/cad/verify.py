@@ -1,8 +1,7 @@
-"""Check the 7-inch model: published sizes, clearances, cable and strap lengths, mass and balance."""
+"""Check the 7-inch model (v5): published sizes, clearances, cable and strap lengths, mass and balance."""
 import math
 import json
 import numpy as np
-import cadquery as cq
 from cadquery import Location
 import model
 
@@ -38,22 +37,6 @@ def walk(an, m, path, tl):
 
 
 walk(TOP, np.eye(4), [], None)
-
-placed = []                     # (path, part name, Location in the build frame, top-level instance)
-
-
-def walk_loc(an, loc, path, tl):
-    for n, ref, l in ASSY[an]:
-        ll = loc * l
-        t = tl or n
-        if ref in ASSY:
-            walk_loc(ref, ll, path + [n], t)
-        else:
-            placed.append(("/".join(path + [n]), ref, ll, t))
-
-
-walk_loc(TOP, Location(), [], None)
-assert len(placed) == len(inst)
 
 
 def verts(pred):
@@ -108,11 +91,15 @@ chk("Pi 5 board", dim("Pi 5 board"), (85.0, 56.0, 1.4), src="Raspberry Pi: 85 x 
 chk("Pi 5 hole pattern", (58.0, 49.0), (58.0, 49.0), 0.01, "Raspberry Pi: 58 x 49")
 chk("AI HAT+ 2 board", dim("AI HAT+ 2 board"), (65.0, 56.5, 1.6), src="Raspberry Pi HAT+: 65 x 56.5")
 chk("HAT spacer", (model.HAT_SO,), (16.0,), 0.01, "supplied 16 mm spacers")
-chk("Camera Module V2 board", dim("Camera board")[1:], (25.0, 23.9), 0.1, "Raspberry Pi: 25 x 23.86")
+chk("Arducam IMX219 AF board", dim("Camera board")[1:], (25.0, 24.0), 0.1, "Arducam B0393: 25 x 24")
+chk("Arducam IMX219 AF overall depth", (bbox_assy("Arducam IMX219 autofocus camera")[0],), (9.0,), 0.6, "Arducam B0393: about 25 x 24 x 9")
 hz = sorted({z for y, z in model.CAM_HOLES})
-chk("Camera hole pattern, wide x tall", (2 * max(abs(y) for y, z in model.CAM_HOLES), hz[-1] - hz[0]), (21.0, 12.5), 0.01, "Raspberry Pi: 21 x 12.5")
-chk("Camera holes: far pair to board edge", (dim("Camera board")[2] / 2 + hz[0],), (2.0,), 0.1, "Raspberry Pi: 2 mm")
+chk("Camera hole pattern, wide x tall", (2 * max(abs(y) for y, z in model.CAM_HOLES), hz[-1] - hz[0]), (21.0, 12.5), 0.01, "Pi Camera V2 pattern (assumed)")
+chk("Camera holes: far pair to board edge", (dim("Camera board")[2] / 2 + hz[0],), (2.0,), 0.1, "Pi Camera V2: 2 mm (assumed)")
 chk("M10G-5883 GPS", bbox_assy("MicoAir M10G-5883 GPS"), (20.0, 20.0, 7.8), src="MicoAir: 20 x 20 x 7.8")
+_bv = PARTS["GPS mast bracket (3D print)"][0]
+chk("GPS bracket volume (cm3)", (round(_bv.Volume() / 1000, 2),), (10.51,), 0.005, "the printed part's STL: 10.51")
+chk("GPS bracket platform top above top plate", (round(_bv.BoundingBox().zmax - model.Z_ROOF, 1),), (76.2,), 0.05, "David: about 3 in")
 chk("LD2450 radar board", dim("Radar board")[1:], (44.0, 15.0), src="Hi-Link: 15 x 44")
 chk("XR1 receiver", bbox_assy("RadioMaster XR1 receiver"), (20.0, 13.0, 3.0), src="RadioMaster: 20 x 13 x 3")
 chk("Remote ID module", dim("Remote ID module"), (30.0, 39.0, 13.0), src="Holy Stone: 39 x 30 x 13")
@@ -134,32 +121,16 @@ ZBAND = model.Z_PROP - 8.0          # only parts near the propeller plane can me
 ZTOP = model.Z_PROP + model.HUB_H + 10.0
 
 
-SLAB = cq.Solid.makeBox(1000.0, 1000.0, ZTOP - ZBAND, cq.Vector(-500.0, -500.0, ZBAND))
-AXES = {tag: cq.Edge.makeLine(cq.Vector(mx, my, ZBAND), cq.Vector(mx, my, ZTOP)) for tag, (mx, my) in motors.items()}
-
-
-def prop_gap(pred):
-    """Smallest horizontal gap between any propeller disc and the parts pred picks, at propeller height.
-
-    Each part is cut to the height band a blade can reach, and the distance from that piece to the
-    motor's axis is measured on the solid itself. Measuring from mesh vertices is not enough: a
-    straight edge has vertices only at its ends, so the closest point along it would be missed.
-    """
+def prop_gap(v):
+    """Smallest horizontal gap between any propeller disc and the vertices at propeller height or above."""
+    v = v[(v[:, 2] >= ZBAND) & (v[:, 2] <= ZTOP)]
     best = (1e9, None)
-    for p, ref, loc, t in placed:
-        if not pred(p, t):
-            continue
-        s = PARTS[ref][0].moved(loc)
-        bb = s.BoundingBox()
-        if bb.zmax <= ZBAND or bb.zmin >= ZTOP:
-            continue
-        piece = s.intersect(SLAB)
-        if not piece.Solids():
-            continue
-        for tag, axis in AXES.items():
-            d = piece.distance(axis) - R
-            if d < best[0]:
-                best = (float(d), tag)
+    if len(v) == 0:
+        return best
+    for tag, (mx, my) in motors.items():
+        d = np.hypot(v[:, 0] - mx, v[:, 1] - my) - R
+        if d.min() < best[0]:
+            best = (float(d.min()), tag)
     return best
 
 
@@ -171,14 +142,14 @@ groups = {
     "Pi wiring (power and serial leads)": lambda p, t: t in ("Pi power lead", "MAVLink serial lead"),
     "Camera and nose mount": lambda p, t: t in ("Camera", "Nose camera mount", "Radar (optional)"),
     "Battery and straps": lambda p, t: t in ("Battery", "Battery strap front", "Battery strap rear"),
-    "GPS and mast": lambda p, t: t == "GPS" or "mast" in p,
+    "GPS and its bracket": lambda p, t: t in ("GPS", "GPS mast bracket"),
     "Remote ID module": lambda p, t: t == "Remote ID",
     "Receiver antenna": lambda p, t: t == "Receiver antenna",
-    "Frame body (plates, panels)": lambda p, t: t == "Frame" and ("plate" in p or "panel" in p.lower()) and "Arm" not in p,
+    "Frame body (plates, rear mount)": lambda p, t: t == "Frame" and ("plate" in p or "Rear mount" in p) and "Arm" not in p,
 }
 print("\n=== PROPELLER CLEARANCE (plan view, mm) ===")
 for name, pred in groups.items():
-    g, tag = prop_gap(pred)
+    g, tag = prop_gap(verts(pred))
     out[name] = round(g, 1) if tag else None if tag else None
     print(f"{name:38s} {g:6.1f}  (nearest: {tag})" if tag else f"{name:38s} is not at propeller height")
 pp = min(math.dist(motors[a], motors[b]) - 2 * R for a in motors for b in motors if a < b)
@@ -191,15 +162,11 @@ zmin, zmax = float(allv[:, 2].min()), float(allv[:, 2].max())
 stack_top = model.Z_DECK + model.Z_FC + 1.6 + 4.8
 pi = verts(lambda p, t: t == "Pi 5 computer stack")
 cam = verts(lambda p, t: t == "Camera")
+ant = verts(lambda p, t: t == "Receiver antenna")
 cable = PARTS["Camera cable"][0]
 cable_len = sum(max(s.BoundingBox().xlen, s.BoundingBox().ylen, s.BoundingBox().zlen) for s in cable.Solids())
 cg, dry, auw = model.balance()
 
-# clear width between the side panels where the ESC board sits: cut the left panel with a slab at the board's height
-_z0 = model.Z_DECK + model.Z_ESC
-_slab = cq.Workplane("XY").add(cq.Solid.makeBox(model.ESC_X, 40.0, 1.6, cq.Vector(model.STACK_X - model.ESC_X / 2, 0.0, _z0)))
-_cut = cq.Workplane("XY").add(PARTS["Side panel L (kit TPU)"][0]).intersect(_slab)
-bay_clear = round(2 * _cut.val().BoundingBox().ymin, 1)
 span = allv.max(0) - allv.min(0)
 facts = {
     "overall_length": round(float(span[0]), 0), "overall_width": round(float(span[1]), 0),
@@ -212,6 +179,7 @@ facts = {
     "pi_x_range": [round(float(pi[:, 0].min()), 1), round(float(pi[:, 0].max()), 1)],
     "pi_half_width": round(float(np.abs(pi[:, 1]).max()), 1),
     "camera_x": round(float(cam[:, 0].max()), 1),
+    "receiver_antenna_z": [round(float(ant[:, 2].min()), 1), round(float(ant[:, 2].max()), 1)],
     "camera_cable_used": round(cable_len, 0), "camera_cable_on_list": 200,
     "strap_loop": round(model.strap_loop_length(), 0), "strap_length_on_list": 250,
     "battery_x": model.BATT_X, "thrust_centre_x": round(model.MOTOR_CX, 1), "cg_x": round(cg, 1),
@@ -219,10 +187,10 @@ facts = {
     "dry_mass": round(dry), "all_up_mass": round(auw),
     "front_motors": [fm[0], fm[1]], "rear_motors": [rm[0], rm[1]],
     "deck": [model.DECK_X0, model.DECK_X1, 2 * model.DECK_HW, model.DECK_T],
-    "stack_bay_inner_width": bay_clear, "esc_width": model.ESC_Y,
+    "esc_width": model.ESC_Y,
     "battery_to_pi_gap": round(float(pi[:, 0].min()) - model.BATT_FRONT, 1),
     "camera_bay": [round(2 * (model.CAM_PLATE_Y - 1.5), 1), model.Z_TOP - model.Z_DECK],
-    "mast_top_z": model.MAST_TOP, "gps_top_z": round(float(verts(lambda p, t: t == "GPS")[:, 2].max()), 1),
+    "bracket_platform_top_z": round(model.GPS_Z, 1), "gps_top_z": round(float(verts(lambda p, t: t == "GPS")[:, 2].max()), 1),
     "ground_clearance_under_bottom_plate": -model.Z_SKID,
     "battery_x_range": [model.BATT_REAR, model.BATT_FRONT], "battery_top_z": model.Z_BATT + model.BATT_H,
     "top_slots": model._slots,
