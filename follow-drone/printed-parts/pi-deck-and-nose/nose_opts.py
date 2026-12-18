@@ -52,6 +52,9 @@ class Design:
             self.Y_FACE = (cam_y - 20.0, cam_y + 20.0)          # ears outside the kit's camera plates carry the braces
         self.LENS = (0.0, self.Y_CAM, self.U_CAM - (B.CAM_BOARD[1] / 2 - 9.46))
 
+    def radar_yc(self):
+        return (self.Y_END + B.END + self.Y_FACE[1]) / 2
+
     def face_loc(self):
         return Location(Vector(self.XF, 0, self.Z_DECKTOP)) * Location(Vector(0, 0, 0), Vector(0, 1, 0), self.TILT)
 
@@ -88,7 +91,7 @@ class Design:
         f = f.cut(lbox(-T - 5, 1, self.Y_CAM - B.CAM_CONN[0] / 2 - 0.4, self.Y_CAM + B.CAM_CONN[0] / 2 + 0.4, B.U_CAM + 6.0, 1.0))
         for dy, du in B.CAM_HOLES:
             f = f.cut(lcyl_n(self.Y_CAM + dy, B.U_CAM + du, 0.9, -T - L - 2, 1))
-        if self.radar:
+        if self.radar and not getattr(self, 'sleeve', False):
             h = B.RADAR[1] / 2
             ya, yb = self.Y_END, y1
             top, bot = B.U_RADAR + h, B.U_RADAR - h
@@ -209,8 +212,10 @@ class Design:
         y0, y1 = self.Y_FACE
         T = self.t_face
         XF, ZT, Z0 = self.XF, self.Z_DECKTOP, self.Z_DECK0
-        body = self.deck().union(cq.Workplane().add(self.face_part().val().moved(self.face_loc())))
-        body = body.cut(cq.Workplane().add(cq.Solid.makeBox(40, 200, 80, Vector(0, -100, -40)).moved(self.face_loc())))
+        # trim the deck where it pokes out through the face's front, before adding the face. (Until 18 Dec this cut
+        # came after the face was added, and so also removed everything on the face's front: the radar rails and lips.)
+        deck = self.deck().cut(cq.Workplane().add(cq.Solid.makeBox(40, 200, 80, Vector(0, -100, -40)).moved(self.face_loc())))
+        body = deck.union(cq.Workplane().add(self.face_part().val().moved(self.face_loc())))
         body = body.cut(cq.Workplane().add(cq.Solid.makeBox(200, 200, 40, Vector(0, -100, ZT))))
         for x, y in self.FRONT:
             body = body.union(cq.Workplane("XY").workplane(offset=M.Z_ROOF).center(x, y).circle(4.25).extrude(Z0 - M.Z_ROOF + 0.1))
@@ -247,7 +252,7 @@ class Design:
             out.append(("Camera/" + inst, M.PARTS[ref][0].moved(self.face_loc() * Location(Vector(0, self.Y_CAM, B.U_CAM)) * loc)))
         if self.radar:
             for inst, ref, loc in M.ASSY["HLK-LD2450 radar (optional)"]:
-                yc = (self.Y_END + B.END + self.Y_FACE[1]) / 2
+                yc = self.radar_yc()
                 out.append(("Radar/" + inst, M.PARTS[ref][0].moved(self.face_loc() * Location(Vector(0, yc, B.U_RADAR)) * loc)))
         return out
 
@@ -269,60 +274,61 @@ OPTIONS = [
 ]
 
 
-class ScrewLockDesign(Design):
-    """Option 4 with the radar held by a screw (18 Dec, David: "how do we expect to hold it, there are no screw holes").
+class SleeveDesign(Design):
+    """Option 4 with the radar in a closed sleeve (18 Dec, David: "slide in, then maybe use a screw and bolt to stop
+    the sliding").
 
-    The LD2450 has no mounting holes, so the part holds it by its edges. It slides in from the left end of the face,
-    under the lip along its top edge, until it stops against the end stop and its lip. Then one M2 self-tapping screw
-    (the same kind as the camera's) goes into the face just below the board's bottom-left corner: its head clamps
-    that corner against the face, which stops it sliding back out and keeps the bottom edge from lifting.
-    The zip-tie notches of option 4 are gone; the face is no wider, so the propeller clearance is unchanged.
-    A lip along the bottom edge is left out on purpose: printed deck-down it would start in mid-air.
+    The LD2450 has no mounting holes. Here it slides into a pocket open only at the outer (left) end: the face behind,
+    walls above and below, and a thin front wall over the antennas (PLA passes 24 GHz; Hi-Link asks for a cover with
+    no metal, thinner than half a wavelength). Past the board's end, one bolt runs down through the top wall, across
+    the pocket and out through the bottom wall, with a nut under it, so the board can't slide back out.
+    The face is EXT longer at the outer end to make room for the bolt.
     """
-    LOCK_IN = 2.5            # screw centre this far in from the board's open end
-    LOCK_DROP = 1.15         # and this far below the channel's bottom edge: the M2 shank (r 1.0) clears it by 0.15 mm
-    HEAD_R = 2.5             # an M2 washer, 5 mm across, under the screw head: it covers the board's bottom edge by about 1.1 mm
-    BOSS_L = 1.5             # boss behind the face: 3 mm face + 1.5 mm boss of thread for an M2x6
-    TAB = 2.6                # the face reaches this far below the screw centre round the screw
+    sleeve = True
+    EXT = 4.5                # face this much longer at the outer end
+    D_IN = 4.0               # pocket depth out from the face: 1.6 mm board + room for the parts on its front
+    FW = 0.8                 # front wall over the antennas: two 0.4 mm lines
+    WALL = 2.2               # top and bottom walls
+    CLR = 0.3                # pocket clearance round the 44 x 15 board, each side
+    BOLT_D = 3.4             # through hole: an M3 bolt (an M2 also fits)
 
-    def lock(self):
-        h = B.RADAR[1] / 2
-        bot = B.U_RADAR - h
-        return self.Y_FACE[1] - self.LOCK_IN, bot - self.LOCK_DROP
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k)
+        self.y_board1 = self.Y_FACE[1]                     # board's outer end stays where option 4 had it
+        self.Y_FACE = (self.Y_FACE[0], self.Y_FACE[1] + self.EXT)
 
-    def radar_centre_y(self):
-        return (self.Y_END + B.END + self.Y_FACE[1]) / 2
+    def radar_yc(self):
+        return (self.Y_END + B.END + self.y_board1) / 2
+
+    def pocket(self):
+        """(y0, y1, u0, u1) of the pocket; the bolt's y."""
+        yc = self.radar_yc()
+        y0 = yc - 22.0 - self.CLR
+        u0, u1 = B.U_RADAR - 7.5 - self.CLR, B.U_RADAR + 7.5 + self.CLR
+        return y0, u0, u1, self.y_board1 + self.CLR + self.BOLT_D / 2 + 0.2
 
     def face_part(self):
         f = super().face_part()
-        T = self.t_face
-        ys, us = self.lock()
-        # a tab on the face under the screw, and a boss behind it with a ramp above it so it prints like the camera bosses
-        f = f.union(lbox(-T, 0, ys - 3.2, ys + 2.5, us - self.TAB, us + 1.0))
-        # the boss stops short of the window behind the radar (it starts 1.2 mm above the board's bottom edge),
-        # and its bed-facing side slopes up into the face so it doesn't start in mid-air
-        L, u_top = self.BOSS_L, B.U_RADAR - B.RADAR[1] / 2 + 1.0
-        keep = (cq.Workplane("XZ").polyline([(-T + 0.1, us - 5), (-T - L - 0.1, us - 5), (-T - L - 0.1, u_top - 1.9 * L), (-T + 0.1, u_top)])
-                .close().extrude(-8.0).translate(Vector(0, ys - 4.0, 0)))
-        f = f.union(lcyl_n(ys, us, 2.6, -T - L, -T + 0.1).intersect(keep))
-        # clear the lower rail round the head, so the head seats on the board instead of on the rail
-        f = f.cut(lcyl_n(ys, us, self.HEAD_R + 0.4, 0.0, B.RADAR[2] + 2.0))
-        f = f.cut(lcyl_n(ys, us, 0.9, -T - self.BOSS_L - 2.0, 3.0))       # 1.8 mm pilot for M2 self-tapping
-        return f
+        y0, u0, u1, yb = self.pocket()
+        y1 = self.Y_FACE[1]
+        W, D = self.WALL, self.D_IN + self.FW
+        shell = lbox(0, D, y0 - 1.5, y1, u0 - W, u1 + W)
+        f = f.union(shell)
+        f = f.cut(lbox(0, self.D_IN, y0, y1 + 1, u0, u1))          # the pocket, open at the outer end
+        bolt = cq.Workplane("XY").workplane(offset=u0 - W - 1).center(self.D_IN / 2, yb).circle(self.BOLT_D / 2).extrude(u1 - u0 + 2 * W + 2)
+        return f.cut(bolt)
 
     def build(self):
-        # option 4 cuts zip-tie notches at the open end; build without them
         zw = B.ZIP_W
         try:
             B.ZIP_W = 0.0
-            body = super().build()
+            return super().build()
         finally:
             B.ZIP_W = zw
-        return body
 
     def braces(self):
         y0, y1 = self.Y_FACE
-        return [(y0 + 0.5, y0 + 3.5, 21.0), (self.Y_END - 0.5, self.Y_END + 2.5, 21.0), (y1 - 9.0, y1 - 6.0, 17.0)]
+        return [(y0 + 0.5, y0 + 3.5, 21.0), (self.Y_END - 0.5, self.Y_END + 2.5, 21.0), (y1 - 3.5, y1 - 0.5, 17.0)]
 
 
-OPTIONS.append(ScrewLockDesign("4S", "X deck, trimmed face, radar slides in and is held by one M2 screw", deck="x", trim=True))
+OPTIONS.append(SleeveDesign("4B", "X deck, radar in a closed sleeve, held by a bolt and nut", deck="x", trim=True))
