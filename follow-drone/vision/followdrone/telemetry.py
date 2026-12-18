@@ -13,11 +13,20 @@ from .controller import Command
 from .detector import Detection
 from .tracker import Track
 
+# OpenCV colours are (blue, green, red), not (red, green, blue)
 GREEN, AMBER, RED, WHITE, GREY = (60, 220, 60), (0, 190, 255), (60, 60, 230), (245, 245, 245), (150, 150, 150)
 
 
 def draw_overlay(frame, dets: List[Detection], tracks: List[Track], target: Optional[Track], cmd: Command,
                  fps: float, mode: str, sending: bool, state: str = "", ground_range_m: Optional[float] = None):
+    """Draw on the picture what the code is doing. What each mark means:
+        white cross     the middle of the picture, where the drone is pointing
+        grey box        anything the detector found
+        grey #n         other tracked targets, by number
+        green box       the locked target (amber while it is a prediction, not seen this frame)
+        top strip       behaviour state, frames per second, flight mode, whether commands go out,
+                        and the command: forward and down speed, turn rate
+    """
     h, w = frame.shape[:2]
     cv2.drawMarker(frame, (w // 2, h // 2), WHITE, cv2.MARKER_CROSS, 18, 1)
     for d in dets:

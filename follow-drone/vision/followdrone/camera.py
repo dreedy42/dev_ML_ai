@@ -92,6 +92,7 @@ class OpenCVSource:
         if not self.cap.isOpened():
             raise RuntimeError(f"could not open camera source '{cfg.source}'")
         self.is_file = cfg.source == "file"
+        self.live = not self.is_file            # a live camera can miss a frame and carry on
         self.file_dt = 1.0 / max(cfg.fps, 1.0)
         self.frame_no = 0
 
@@ -115,6 +116,8 @@ class Picamera2Source:
     Frames come in BGR order, as OpenCV expects: picamera2's "RGB888" format is stored B, G, R.
     The time stamp is the sensor's own, so frame-to-frame times are exact even when Python is busy.
     """
+
+    live = True
 
     def __init__(self, cfg: CameraConfig):
         from picamera2 import Picamera2          # imported here so the rest of the code runs without it

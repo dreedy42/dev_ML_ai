@@ -45,7 +45,17 @@ class Track:
 
 
 class _Filter:
-    """Kalman filter for one target: state [cx, cy, vx, vy]."""
+    """Kalman filter for one target: state [cx, cy, vx, vy].
+
+    A Kalman filter keeps two things: a best guess of the state (x) and how unsure it is of that
+    guess (P, a 4 x 4 covariance matrix). Every frame it does two steps:
+        predict   move the guess forward in time (position += velocity * dt) and grow the
+                  uncertainty, because the target may have sped up or turned meanwhile;
+        correct   when a detection arrives, pull the guess towards it. How far depends on the
+                  two uncertainties: a sure prediction and a noisy detector move it a little,
+                  an unsure prediction and a precise detector move it a lot.
+    The velocity is never measured directly; the filter works it out from how the position moves.
+    """
 
     def __init__(self, cfg: TrackerConfig, det: Detection, t: float, track_id: int = 0):
         self.cfg = cfg
@@ -61,23 +71,25 @@ class _Filter:
     def predict(self, t: float):
         dt = max(t - self.t_last, 1e-3)
         self.t_last = t
+        # F moves the state on by dt at constant velocity: cx += vx * dt, cy += vy * dt
         F = np.eye(4)
         F[0, 2] = F[1, 3] = dt
         q = self.cfg.process_noise ** 2
-        # noise from an unknown acceleration acting for dt
+        # noise from an unknown acceleration acting for dt: it shifts the position by a t^2 / 2
+        # and the velocity by a t, which is what G says
         G = np.array([[dt * dt / 2, 0], [0, dt * dt / 2], [dt, 0], [0, dt]])
-        self.x = F @ self.x
-        self.P = F @ self.P @ F.T + G @ G.T * q
+        self.x = F @ self.x                          # the predicted state
+        self.P = F @ self.P @ F.T + G @ G.T * q      # the predicted uncertainty: always grows
 
     def correct(self, det: Detection, t: float):
-        H = np.zeros((2, 4))
+        H = np.zeros((2, 4))                         # the detector measures cx and cy, not the velocity
         H[0, 0] = H[1, 1] = 1.0
-        R = np.eye(2) * self.cfg.measurement_noise ** 2
-        innovation = np.array([det.cx, det.cy]) - H @ self.x
-        S = H @ self.P @ H.T + R
-        K = self.P @ H.T @ np.linalg.inv(S)
-        self.x = self.x + K @ innovation
-        self.P = (np.eye(4) - K @ H) @ self.P
+        R = np.eye(2) * self.cfg.measurement_noise ** 2      # how noisy the detector is
+        innovation = np.array([det.cx, det.cy]) - H @ self.x     # detection minus prediction
+        S = H @ self.P @ H.T + R                     # how big that difference is expected to be
+        K = self.P @ H.T @ np.linalg.inv(S)          # the Kalman gain: how much to believe the detection
+        self.x = self.x + K @ innovation             # corrected state (the velocity moves too)
+        self.P = (np.eye(4) - K @ H) @ self.P        # corrected uncertainty: always shrinks
         self.t_seen = t
         self.hits += 1
         self.coasting = False
@@ -151,10 +163,12 @@ class MultiTracker:
         return distance + 0.5 * grow
 
     def update(self, dets: List[Detection], t: float) -> List[Track]:
+        # 1. move every track on to this frame's time
         for f in self.filters:
             f.predict(t)
 
-        # cheapest pairs first; a handful of targets does not need anything cleverer
+        # 2. pair detections with tracks, cheapest pairs first (closest, most similar size);
+        #    a handful of targets does not need anything cleverer
         pairs = []
         for i, f in enumerate(self.filters):
             for j, det in enumerate(dets):
@@ -169,6 +183,7 @@ class MultiTracker:
             used_f.add(i)
             used_d.add(j)
 
+        # 3. tracks with no detection this frame coast on their prediction; drop the stale ones
         for i, f in enumerate(self.filters):
             if i not in used_f:
                 f.coasting = True
@@ -176,6 +191,7 @@ class MultiTracker:
         self.filters = [f for f in self.filters
                         if not f.expired(t) and not (f.coasting and f.hits < self.cfg.confirm_hits)]
 
+        # 4. every detection left over starts a new track, with a new number
         for j, det in enumerate(dets):
             if j not in used_d and len(self.filters) < self.cfg.max_tracks:
                 self.filters.append(_Filter(self.cfg, det, t, self.next_id))

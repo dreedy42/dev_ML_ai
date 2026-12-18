@@ -149,7 +149,12 @@ class PersonDetector(_Base):
 
 
 def letterbox(frame, size: int):
-    """Scale the frame to fit a size x size square, padding the rest. Returns (image, scale, pad_x, pad_y)."""
+    """Scale the frame to fit a size x size square, padding the rest. Returns (image, scale, pad_x, pad_y).
+
+    YOLO was trained on square pictures. Squashing a 640 x 480 frame into a square would make
+    people look fatter than they are, so the frame is shrunk whole and grey bars fill the rest.
+    decode_yolov8 uses the scale and the bars to put the boxes back on the original frame.
+    """
     h, w = frame.shape[:2]
     scale = min(size / float(w), size / float(h))
     nw, nh = int(round(w * scale)), int(round(h * scale))
@@ -164,20 +169,23 @@ def decode_yolov8(output, conf: float, iou: float, class_id: int, scale: float, 
 
     Returns a list of (cx, cy, w, h, score), best first.
     """
+    # The network makes a guess at each of 8,400 places ("anchors") in the picture. For each it
+    # gives 4 numbers for the box (centre x, centre y, width, height) and one score per class
+    # (80 classes: person, bicycle, car, ...). Rows are those numbers, columns the anchors.
     out = np.asarray(output)
     out = out[0] if out.ndim == 3 else out
     if out.shape[0] > out.shape[1]:
         out = out.T                                  # some exports put the anchors first
-    scores = out[4 + class_id]
-    idx = np.nonzero(scores >= conf)[0]
+    scores = out[4 + class_id]                       # the score for the one class wanted
+    idx = np.nonzero(scores >= conf)[0]              # keep the anchors that are sure enough
     if idx.size == 0:
         return []
     cx, cy, w, h = (out[i, idx] for i in range(4))
-    cx = (cx - pad_x) / scale
+    cx = (cx - pad_x) / scale                        # undo the letterbox: back to frame pixels
     cy = (cy - pad_y) / scale
     w, h = w / scale, h / scale
     boxes = np.stack([cx - w / 2, cy - h / 2, w, h], axis=1)
-    keep = non_max_suppression(boxes, scores[idx], iou)
+    keep = non_max_suppression(boxes, scores[idx], iou)    # one box per person, not ten overlapping ones
     return [(float(cx[k]), float(cy[k]), float(w[k]), float(h[k]), float(scores[idx][k])) for k in keep]
 
 

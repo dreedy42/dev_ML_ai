@@ -56,6 +56,9 @@ class TargetSelector:
     # ------------------------------------------------------------------ the three situations
     def update(self, tracks: List[Track], frame, t: float) -> Optional[Track]:
         by_id = {k.id: k for k in tracks}
+
+        # situation 1: locked on, and that track still exists. Keep it, unless it has stopped
+        # looking like the target (the tracker can slide on to another person after a crossing)
         if self.locked_id is not None:
             target = by_id.get(self.locked_id)
             if target is not None and (target.coasting or self._still_the_target(frame, target, tracks, t)):
@@ -67,6 +70,8 @@ class TargetSelector:
                 self.banned.add(target.id)
             self.locked_id, self.seeking, self.lost_since, self.doubt_since = None, True, t, None
 
+        # situation 2: the target's track is gone. Wait for a new track that looks like it,
+        # for up to reacquire_s, then give up
         if self.seeking:
             if self.gave_up or t - self.lost_since > self.cfg.reacquire_s:
                 self.gave_up = True
@@ -81,6 +86,7 @@ class TargetSelector:
             self.status = "locked"
             return found
 
+        # situation 3: no target yet. Lock on to a steady track (by default the most central one)
         ready = [k for k in tracks if k.confirmed and not k.coasting and k.age_s >= self.cfg.lock_after_s]
         if not ready:
             self.status = "no target"
