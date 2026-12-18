@@ -8,7 +8,8 @@ Every detector has the same two methods:
     color   blobs of one colour; simple, good for a bright ball or jacket
     person  OpenCV's built-in pedestrian detector (HOG); slow and needs no model file
     yolo    a YOLOv8 network in ONNX format, run by OpenCV; a real person detector on a
-            PC or the Pi's CPU. On the drone the same network runs on the AI HAT+ 2.
+            PC or the Pi's CPU.
+    hailo_yolo  the same kind of network compiled for the AI HAT+ 2 (.hef), run on the chip.
 """
 from __future__ import annotations
 
@@ -213,7 +214,85 @@ class YoloDetector(_Base):
                 for cx, cy, w, h, score in boxes]
 
 
-DETECTORS = {"aruco": ArucoDetector, "color": ColorDetector, "person": PersonDetector, "yolo": YoloDetector}
+def decode_hailo_nms(output, class_id: int, conf: float, size: int, scale: float, pad_x: float, pad_y: float):
+    """Boxes of one class from a Hailo YOLO network with NMS built in, in frame pixels.
+
+    Hailo's YOLO networks from the model zoo do the "one box per person" step (NMS) on the chip
+    and hand back, for each class, a list of boxes as [y_min, x_min, y_max, x_max, score], with
+    the corners as fractions (0..1) of the square input picture. HailoRT returns that either as a
+    list with one (N, 5) array per class, or as one flat float array laid out class after class,
+    each class starting with its box count. Both are handled here.
+
+    Returns a list of (cx, cy, w, h, score), best first.
+    """
+    boxes = _hailo_class_boxes(output, class_id)
+    found = []
+    for y0, x0, y1, x1, score in boxes:
+        if score < conf:
+            continue
+        # fractions of the square input -> input pixels -> undo the letterbox -> frame pixels
+        fx0, fx1 = (x0 * size - pad_x) / scale, (x1 * size - pad_x) / scale
+        fy0, fy1 = (y0 * size - pad_y) / scale, (y1 * size - pad_y) / scale
+        found.append(((fx0 + fx1) / 2.0, (fy0 + fy1) / 2.0, fx1 - fx0, fy1 - fy0, float(score)))
+    return sorted(found, key=lambda b: -b[4])
+
+
+def _hailo_class_boxes(output, class_id: int) -> np.ndarray:
+    """The (N, 5) boxes of one class from either layout HailoRT uses."""
+    if isinstance(output, dict):                 # {output name: data}; YOLO with NMS has one output
+        output = next(iter(output.values()))
+    if isinstance(output, (list, tuple)):
+        if len(output) == 1 and isinstance(output[0], (list, tuple)):
+            output = output[0]                   # a batch of one
+        if class_id >= len(output):
+            return np.zeros((0, 5), np.float32)
+        return np.asarray(output[class_id], dtype=np.float32).reshape(-1, 5)
+    flat = np.asarray(output, dtype=np.float32).ravel()
+    i, c = 0, 0
+    while i < flat.size:                         # [count, count x 5 numbers] for each class in turn
+        n = int(flat[i])
+        if c == class_id:
+            return flat[i + 1:i + 1 + 5 * n].reshape(-1, 5)
+        i += 1 + 5 * n
+        c += 1
+    return np.zeros((0, 5), np.float32)
+
+
+class HailoYoloDetector(_Base):
+    """YOLO compiled for the AI HAT+ 2 (a .hef file), with NMS done on the chip.
+
+    The same job as YoloDetector with far less work for the Pi's CPU: the CPU only letterboxes
+    the picture and reads back a short list of boxes. Point detector.yolo.model at
+    the .hef (for example yolov8s.hef for the Hailo-10H from Hailo's model zoo). input_size,
+    conf and class_id mean the same as for the ONNX version; iou is set when the .hef is compiled.
+    """
+
+    def __init__(self, cfg: DetectorConfig, intr: Intrinsics, network=None, timeout_ms: int = 1000):
+        y = cfg.yolo
+        if network is None:
+            if not y.model.endswith(".hef"):
+                raise ValueError("detector.yolo.model must point at a YOLO .hef file for hailo_yolo")
+            from .hailo import HailoNetwork          # only on the Pi
+            network = HailoNetwork(y.model, timeout_ms)
+        self.net = network
+        h, w = self.net.input_shape[:2]
+        if h != w:
+            raise ValueError(f"expected a square network input, got {self.net.input_shape}")
+        self.size = int(h)
+        self.conf, self.class_id = y.conf, y.class_id
+        self.person_height_m = cfg.person.person_height_m
+        self.fy = intr.fy
+
+    def detect_all(self, frame) -> List[Detection]:
+        img, scale, px, py = letterbox(frame, self.size)
+        out = self.net.run(np.ascontiguousarray(img[:, :, ::-1]))       # B, G, R -> R, G, B
+        boxes = decode_hailo_nms(out, self.class_id, self.conf, self.size, scale, px, py)
+        return [Detection(cx, cy, w, h, score, self.fy * self.person_height_m / max(h, 1.0), "person")
+                for cx, cy, w, h, score in boxes]
+
+
+DETECTORS = {"aruco": ArucoDetector, "color": ColorDetector, "person": PersonDetector, "yolo": YoloDetector,
+             "hailo_yolo": HailoYoloDetector}
 
 
 def make_detector(cfg: DetectorConfig, intr: Intrinsics):
