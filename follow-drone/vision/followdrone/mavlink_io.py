@@ -8,6 +8,7 @@ Safety rules built into this file:
     change (the mode arrives in a heartbeat about once a second) cannot move the drone.
   * With live=False nothing is sent at all; commands are only computed and logged.
   * If the flight controller stops answering (no heartbeat for heartbeat_timeout_s), sending stops.
+    Only the flight controller's heartbeat counts, not those of other devices on the link.
 
 What it reads back, for the rest of the code:
     mode         flight mode name, e.g. "GUIDED"
@@ -105,7 +106,11 @@ class MavlinkVehicle:
             if msg.get_srcSystem() != self.conn.target_system:
                 continue
             kind = msg.get_type()
-            if kind == "HEARTBEAT" and msg.type != self.mavutil.mavlink.MAV_TYPE_GCS:
+            if kind == "HEARTBEAT" and self.conn.probably_vehicle_heartbeat(msg):
+                # only the flight controller's own heartbeat counts. Other devices on the same
+                # system id (a gimbal, a camera, an ADS-B receiver, a companion computer) send
+                # heartbeats too, and they would keep the link looking alive after the flight
+                # controller itself has gone quiet.
                 self.t_heartbeat = time.monotonic()
                 self.mode = self.conn.flightmode
             elif kind == "ATTITUDE":

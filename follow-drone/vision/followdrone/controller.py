@@ -67,6 +67,8 @@ class Pid:
             self.derivative += blend * (raw_rate - self.derivative)
         self.last_error = error
 
+        # P (proportional) reacts to the error now, I (integral) to the error added up over time,
+        # D (derivative) to how fast the error is changing, which damps overshoot
         acting = math.copysign(max(abs(error) - c.deadband, 0.0), error)
         # inside the dead zone the loop rests, so measurement noise cannot twitch the drone; the
         # derivative is let back in gradually over one more dead-zone width, so it cannot kick either
@@ -108,6 +110,8 @@ class TargetMotion:
             self.x = np.array([z[0], z[1], 0.0, 0.0])
             self.P = np.diag([sigma_m ** 2, sigma_m ** 2, 4.0, 4.0])
             return self.x[2:]
+        # the same predict-then-correct steps as the tracker's filter (tracker.py explains them),
+        # but in metres on the ground instead of pixels in the picture
         F = np.eye(4)
         F[0, 2] = F[1, 3] = dt
         G = np.array([[dt * dt / 2, 0], [0, dt * dt / 2], [dt, 0], [0, dt]])
@@ -155,11 +159,16 @@ class FollowController:
             self.bearing = self.ground_range_m = None
             return Command()
 
+        # where the target is, as angles over level ground (the drone's own lean taken out)
         intr = intr or Intrinsics.from_config(self.camera, frame_w, frame_h)
         tilt = self.camera.tilt_down_deg
         b = pixel_bearing(track.cx, track.cy, intr, tilt, attitude)
         self.bearing = b
+
+        # loop 1, yaw: turn until the target is straight ahead
         yaw_rate = self.yaw.step(b.azimuth, dt)
+
+        # loop 2, climb: hold the target at the wanted angle below the horizon
 
         wanted = tilt if self.cfg.target_depression_deg is None else self.cfg.target_depression_deg
         if self.cfg.hold_altitude:
@@ -172,6 +181,10 @@ class FollowController:
             # hard either. A target that drops out for a few frames is usually still moving the
             # same way, and stopping dead puts the drone further behind every time it happens.
             fade = max(0.0, 1.0 - track.since_seen_s / max(self.cfg.coast_fade_s, 1e-3))
+            # last_vx is deliberately left as it was before the gap: when the target comes back
+            # the drone picks up its old speed at once. Making it start again from the faded
+            # speed was tried, and in the windy simulation the drone fell behind after every
+            # gap and lost the person (63 % in view instead of 98 %).
             vx = self.last_vx
             if self.target_velocity is not None and self.last_heading is not None:
                 # never keep closing on a target that was itself coming towards the drone
@@ -181,6 +194,8 @@ class FollowController:
                 vx = min(vx, 0.0)
             return Command(vx * fade, 0.0, 0.0, yaw_rate)
 
+        # loop 3, forward: hold the distance (from the range if the detector gives one,
+        # otherwise from how big the target looks)
         if track.range_m is not None:
             distance = ground_range(track.range_m, b)
             self.ground_range_m = distance
@@ -193,6 +208,7 @@ class FollowController:
             range_error = (self.cfg.target_height_frac / frac - 1.0) * self.cfg.target_range_m
         vx = self.forward.step(range_error, dt)
 
+        # feed-forward: add the target's own speed, so the drone keeps pace instead of trailing
         ff_forward = 0.0
         if distance is not None and velocity is not None and self.cfg.feed_forward > 0:
             los = attitude.yaw + b.azimuth                                  # direction to the target, from north
@@ -208,6 +224,7 @@ class FollowController:
             yaw_rate += self.cfg.feed_forward * float((v_t - drone_v) @ across) / max(distance, 1.0)
             yaw_rate = max(-self.cfg.yaw.limit, min(self.cfg.yaw.limit, yaw_rate))
 
+        # last, the limits: top speed, turn before going forward, minimum range, acceleration
         lim = self.cfg.forward.limit
         vx = max(-lim, min(lim, vx + ff_forward))
         # "forward" is along the nose: with the target well off to one side, turn first

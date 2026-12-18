@@ -75,3 +75,15 @@ def test_entering_guided_is_noticed_once():
     assert not b.entered_guided(guided())
     b.entered_guided(VehicleState(mode="LOITER"))
     assert b.entered_guided(guided())
+
+
+def test_low_battery_stays_latched_until_the_pilot_takes_over():
+    b = Behaviour(BehaviourConfig(battery_min_pct=20))
+    b.step(GO, True, False, 0.0, guided(battery_pct=19.0), 0.0, 0.05)
+    # the reading recovers a little once the load drops: still holding
+    assert b.step(GO, True, False, 0.0, guided(battery_pct=23.0), 0.1, 0.05).is_zero and b.state == HOLD
+    b.reset()                                                  # even a fresh lock does not clear it
+    assert b.step(GO, True, False, 0.0, guided(battery_pct=23.0), 0.2, 0.05).is_zero and b.state == HOLD
+    # the pilot switches to LOITER and back: following is allowed again
+    b.step(GO, True, False, 0.0, VehicleState(mode="LOITER", battery_pct=23.0), 0.3, 0.05)
+    assert b.step(GO, True, False, 0.0, guided(battery_pct=23.0), 0.4, 0.05) == GO

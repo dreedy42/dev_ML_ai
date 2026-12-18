@@ -16,7 +16,7 @@ from .appearance import make_appearance
 from .behaviour import FOLLOW, Behaviour, VehicleState
 from .camera import Intrinsics, open_source
 from .config import Config, load_config
-from .controller import FollowController
+from .controller import Command, FollowController
 from .detector import make_detector
 from .mavlink_io import open_vehicle
 from .selector import TargetSelector
@@ -31,13 +31,15 @@ class RunStats:
     tracked: int = 0
     following: int = 0
     sent: int = 0
+    dropped: int = 0             # times a live camera had no picture ready
     mean_loop_ms: float = 0.0
 
     def summary(self) -> str:
         n = max(self.frames, 1)
         return (f"{self.frames} frames, detected {100 * self.detected / n:.0f}%, "
                 f"target locked {100 * self.tracked / n:.0f}%, following {100 * self.following / n:.0f}%, "
-                f"{self.sent} commands sent, {self.mean_loop_ms:.1f} ms per frame")
+                f"{self.sent} commands sent, {self.mean_loop_ms:.1f} ms per frame"
+                + (f", camera missed {self.dropped} pictures" if self.dropped else ""))
 
 
 def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: int = 0,
@@ -62,19 +64,34 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
     t_prev = None
     loop_total = 0.0
     fps = 0.0
+    live = getattr(source, "live", False)   # a live camera can miss a picture; a file just ends
+    t_last_frame = time.monotonic()
 
     try:
         while True:
             tic = time.perf_counter()
+
+            # 1. Get a picture. A file or a test scene that runs out ends the run. A live camera
+            #    that misses a picture is given dropout_s to come back, with the drone told to
+            #    hold still meanwhile, because one bad read should not end a flight.
             frame, t = source.read()
             if frame is None:
-                break
+                if not live or time.monotonic() - t_last_frame > cfg.camera.dropout_s:
+                    break
+                stats.dropped += 1
+                vehicle.poll()
+                vehicle.send(Command())
+                time.sleep(0.005)
+                continue
+            t_last_frame = time.monotonic()
             h, w = frame.shape[:2]
             if (w, h) != (cfg.camera.width, cfg.camera.height):
                 intr = Intrinsics.from_config(cfg.camera, w, h)      # the camera chose another size
             dt = 0.0 if t_prev is None else max(t - t_prev, 1e-3)
             t_prev = t
 
+            # 2. Read what the flight controller has sent since the last picture: mode, lean,
+            #    height, speed, battery. A fresh switch into GUIDED starts a new lock.
             vehicle.poll()
             state = VehicleState.of(vehicle)
             if behaviour.entered_guided(state) and cfg.behaviour.relock_on_guided:
@@ -82,13 +99,18 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
                 controller.reset()
                 behaviour.reset()
 
-            dets = detector.detect_all(frame)
-            tracks = tracker.update(dets, t)
-            track = selector.update(tracks, frame, t)
-            follow_cmd = controller.step(track, w, h, dt, vehicle.attitude, intr, getattr(vehicle, "velocity", None))
+            # 3. The pipeline, one stage after another:
+            dets = detector.detect_all(frame)              # everything that looks like a target
+            tracks = tracker.update(dets, t)               # smoothed, numbered, gaps bridged
+            track = selector.update(tracks, frame, t)      # the one target being followed, or None
+            follow_cmd = controller.step(track, w, h, dt, vehicle.attitude, intr,
+                                         getattr(vehicle, "velocity", None))   # the speeds that would follow it
             azimuth = controller.bearing.azimuth if controller.bearing is not None else None
-            cmd = behaviour.step(follow_cmd, track is not None, selector.gave_up, azimuth, state, t, dt)
-            sent = vehicle.send(cmd)
+            cmd = behaviour.step(follow_cmd, track is not None, selector.gave_up, azimuth,
+                                 state, t, dt)             # follow, search or hold, inside the limits
+            sent = vehicle.send(cmd)                       # goes out only when live and in GUIDED
+
+            # 4. Bookkeeping: statistics, the CSV log, the picture with its overlay.
 
             loop_ms = (time.perf_counter() - tic) * 1000.0
             loop_total += loop_ms

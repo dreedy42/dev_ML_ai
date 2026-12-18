@@ -93,3 +93,40 @@ def test_config_files_load_and_reject_typos(tmp_path):
     bad.write_text("camera:\n  widht: 640\n")
     with pytest.raises(KeyError):
         load_config(bad)
+
+
+class FlakyCamera:
+    """A live camera that misses some pictures: None for reads in `gaps`, None for ever after `last`."""
+    live = True
+
+    def __init__(self, cfg, gaps=(), last=None):
+        self.inner = SyntheticSource(cfg)
+        self.gaps, self.last, self.reads = set(gaps), last, 0
+
+    def read(self):
+        self.reads += 1
+        if self.reads in self.gaps or (self.last is not None and self.reads > self.last):
+            return None, 0.0
+        return self.inner.read()
+
+    def release(self):
+        pass
+
+
+def test_a_live_camera_missing_a_few_pictures_does_not_end_the_run(tmp_path):
+    cfg = Config()
+    cfg.log.dir = str(tmp_path)
+    vehicle = DryRunVehicle()
+    stats = run(cfg, display=False, max_frames=60, source=FlakyCamera(cfg.camera, gaps=range(20, 26)),
+                vehicle=vehicle)
+    assert stats.frames == 60 and stats.dropped == 6
+
+
+def test_a_live_camera_that_stops_ends_the_run_and_holds_still(tmp_path):
+    cfg = Config()
+    cfg.log.dir = str(tmp_path)
+    cfg.camera.dropout_s = 0.2
+    vehicle = DryRunVehicle()
+    stats = run(cfg, display=False, max_frames=500, source=FlakyCamera(cfg.camera, last=30), vehicle=vehicle)
+    assert stats.frames == 30 and stats.dropped > 0
+    assert vehicle.last.is_zero                     # while waiting it asked the drone to hold still

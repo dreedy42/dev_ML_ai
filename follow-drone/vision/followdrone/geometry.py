@@ -45,6 +45,8 @@ class Bearing:
         return -self.elevation
 
 
+# Rotation matrices: multiplying a direction by one of these turns it by angle a (radians) about
+# that axis. Several turns in a row are the matrices multiplied together.
 def rot_x(a: float) -> np.ndarray:
     c, s = math.cos(a), math.sin(a)
     return np.array([[1.0, 0.0, 0.0], [0.0, c, -s], [0.0, s, c]])
@@ -77,9 +79,13 @@ def level_from_body(att: Attitude) -> np.ndarray:
 def pixel_bearing(u: float, v: float, intr: Intrinsics, tilt_down_deg: float = 0.0,
                   att: Attitude = LEVEL) -> Bearing:
     """Direction of pixel (u, v) in the level frame."""
+    # 1. the pixel as a ray leaving the lens: one unit forward, nx right and ny down
     nx, ny = intr.normalize(u, v)
     ray = np.array([nx, ny, 1.0])
+    # 2. turn the ray from the camera's frame into the drone's (camera tilt), then into the
+    #    level frame (the drone's roll and pitch taken out). Matrices apply right to left.
     x, y, z = level_from_body(att) @ body_from_camera(tilt_down_deg) @ ray
+    # 3. read the two angles off the level ray: left-right from x and y, up-down from z
     return Bearing(azimuth=math.atan2(y, x), elevation=math.atan2(-z, math.hypot(x, y)))
 
 

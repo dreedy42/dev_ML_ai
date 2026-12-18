@@ -31,6 +31,8 @@ class CameraConfig:
     focus_dioptres: Optional[float] = None     # picamera2 only: lock the focus (1 / distance in metres,
                                                # 0 = infinity). None leaves autofocus alone
     synthetic_target: str = "aruco"  # aruco | ball
+    dropout_s: float = 1.0          # a live camera that sends no picture for this long ends the run;
+                                    # shorter gaps are waited out with the drone told to hold still
 
 
 @dataclass

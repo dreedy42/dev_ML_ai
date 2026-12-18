@@ -9,6 +9,10 @@
 Limits applied to every command, whatever the state:
     never descend below behaviour.min_alt_m, never climb above behaviour.max_alt_m.
 
+A low battery is latched: once the reading falls below battery_min_pct the drone holds until
+the pilot takes it out of GUIDED, even if the reading creeps back up. A battery reading recovers
+a little when the load drops, and that must not restart the follow.
+
 It still never arms, takes off, lands or changes the flight mode. When it stops following,
 it sends zero velocity, and ArduPilot in GUIDED holds the position.
 """
@@ -46,6 +50,7 @@ class Behaviour:
         self.lost_at: Optional[float] = None
         self.last_azimuth = 0.0          # where the target was last seen, radians right of the nose
         self.searched = 0.0              # how far the search has turned so far
+        self.battery_low = False         # latched until the pilot leaves GUIDED
 
     def entered_guided(self, vehicle: VehicleState) -> bool:
         """True on the first frame after the pilot switches into GUIDED (or at start in dry run)."""
@@ -59,23 +64,30 @@ class Behaviour:
         if azimuth is not None and has_target:
             self.last_azimuth = azimuth
 
+        # 1. Not in GUIDED: the pilot is flying. Nothing this code says is sent anyway.
         if vehicle.mode not in ("GUIDED", "DRY-RUN", "SIM"):
             self._set(IDLE, f"mode {vehicle.mode}")
             self.lost_at = None
+            self.battery_low = False         # the pilot has taken over: the latch is cleared
             return Command()
+        # 2. Safety holds come before anything to do with the target.
         if not vehicle.link_ok:
             self._set(HOLD, "no heartbeat from the flight controller")
             return Command()
         if vehicle.battery_pct is not None and vehicle.battery_pct < self.cfg.battery_min_pct:
-            self._set(HOLD, f"battery {vehicle.battery_pct:.0f} %, bring it home")
+            self.battery_low = True
+        if self.battery_low:
+            self._set(HOLD, "battery low, bring it home")
             return Command()
 
+        # 3. A target is locked: follow it, inside the height limits.
         if has_target:
             self.lost_at = None
             self.searched = 0.0
             self._set(FOLLOW, "")
             return self._limit(follow_cmd, vehicle)
 
+        # 4. The target was being followed a moment ago: turn and look for it, for a while.
         if self.state in (FOLLOW, SEARCH) and not gave_up:
             if self.lost_at is None:
                 self.lost_at = t
@@ -86,6 +98,7 @@ class Behaviour:
                 return Command(0.0, 0.0, 0.0, rate)
             self._set(HOLD, "target not found again")
             return Command()
+        # 5. Gave up, or nothing has been locked yet: hold still.
         if gave_up or self.state in (HOLD,):
             self._set(HOLD, self.reason or "target not found again")
             return Command()
@@ -106,4 +119,5 @@ class Behaviour:
         self.state, self.reason = state, reason
 
     def reset(self):
+        """Start afresh (the pilot has just switched into GUIDED). A low battery stays latched."""
         self.state, self.reason, self.lost_at, self.searched = WAITING, "", None, 0.0
