@@ -18,6 +18,7 @@ from .camera import Intrinsics, open_source
 from .config import Config, load_config
 from .controller import Command, FollowController
 from .detector import make_detector
+from .judge import make_judge
 from .mavlink_io import open_vehicle
 from .selector import TargetSelector
 from .telemetry import RunLog, draw_overlay
@@ -54,7 +55,8 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
     intr = Intrinsics.from_config(cfg.camera)
     detector = make_detector(cfg.detector, intr)
     tracker = MultiTracker(cfg.tracker)
-    selector = TargetSelector(cfg.selector, make_appearance(cfg.selector.appearance, cfg.hailo))
+    judge = make_judge(cfg.selector.judge, cfg.hailo)        # None unless a VLM settles look-alike ties
+    selector = TargetSelector(cfg.selector, make_appearance(cfg.selector.appearance, cfg.hailo), resolve=judge)
     controller = FollowController(cfg.follow, cfg.camera)
     behaviour = Behaviour(cfg.behaviour)
     vehicle = vehicle or open_vehicle(cfg.mavlink, connect)
@@ -96,6 +98,8 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
             state = VehicleState.of(vehicle)
             if behaviour.entered_guided(state) and cfg.behaviour.relock_on_guided:
                 selector.release()                 # each time the pilot hands over, pick the target afresh
+                if judge is not None:
+                    judge.reset()
                 controller.reset()
                 behaviour.reset()
 
@@ -103,6 +107,8 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
             dets = detector.detect_all(frame)              # everything that looks like a target
             tracks = tracker.update(dets, t)               # smoothed, numbered, gaps bridged
             track = selector.update(tracks, frame, t)      # the one target being followed, or None
+            if judge is not None:
+                judge.observe(frame, track, selector.status, t)   # keep a clear picture of the target
             follow_cmd = controller.step(track, w, h, dt, vehicle.attitude, intr,
                                          getattr(vehicle, "velocity", None))   # the speeds that would follow it
             azimuth = controller.bearing.azimuth if controller.bearing is not None else None
@@ -143,9 +149,14 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
                         break
                     if key == ord("r"):            # pick the target again
                         selector.release()
+                        if judge is not None:
+                            judge.reset()
             if max_frames and stats.frames >= max_frames:
                 break
     finally:
+        if judge is not None:
+            judge.close()
+            print(judge.summary())
         vehicle.close()
         source.release()
         log.close()
