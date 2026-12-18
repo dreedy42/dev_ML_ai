@@ -1,6 +1,6 @@
 """The live MAVLink path, against a pretend ArduPilot vehicle on a local TCP port.
 
-TCP on 127.0.0.1 is used because it behaves the same on Windows, Linux and the Radxa, and it is
+TCP on 127.0.0.1 is used because it behaves the same on Windows, Linux and the Pi, and it is
 what the ArduPilot simulator offers (port 5760). UDP replies to an unbound socket were dropped on
 Windows, which made this test fail there for a reason that had nothing to do with the code.
 """
@@ -20,9 +20,13 @@ GUIDED, LOITER = 4, 5       # ArduCopter mode numbers
 
 
 class PretendVehicle:
+    """Sends heartbeats, attitude, position and battery like ArduPilot, and records what it is sent."""
+
     def __init__(self, port):
         self.conn = mavutil.mavlink_connection(f"tcpin:127.0.0.1:{port}", source_system=1)
         self.custom_mode = LOITER
+        self.beating = True
+        self.peripheral = False     # True: a camera on the same system id also sends heartbeats
         self.received = []
         self.seen = []          # every message type that arrived, for diagnosis
         self.error = None       # an exception that stopped the loop, if any
@@ -34,8 +38,17 @@ class PretendVehicle:
         try:
             m = mavutil.mavlink
             while self.running:
-                self.conn.mav.heartbeat_send(m.MAV_TYPE_QUADROTOR, m.MAV_AUTOPILOT_ARDUPILOTMEGA,
-                                             m.MAV_MODE_FLAG_CUSTOM_MODE_ENABLED, self.custom_mode, 0)
+                if self.beating:
+                    self.conn.mav.heartbeat_send(m.MAV_TYPE_QUADROTOR, m.MAV_AUTOPILOT_ARDUPILOTMEGA,
+                                                 m.MAV_MODE_FLAG_CUSTOM_MODE_ENABLED, self.custom_mode, 0)
+                if self.peripheral:
+                    own = self.conn.mav.srcComponent
+                    self.conn.mav.srcComponent = m.MAV_COMP_ID_CAMERA
+                    self.conn.mav.heartbeat_send(m.MAV_TYPE_CAMERA, m.MAV_AUTOPILOT_INVALID, 0, 0, 0)
+                    self.conn.mav.srcComponent = own
+                self.conn.mav.attitude_send(0, 0.1, -0.2, 1.5, 0, 0, 0)
+                self.conn.mav.global_position_int_send(0, 0, 0, 0, 4200, 120, -50, 10, 0)
+                self.conn.mav.sys_status_send(0, 0, 0, 0, 22200, 0, 77, 0, 0, 0, 0, 0, 0)
                 end = time.monotonic() + 0.05
                 while time.monotonic() < end:
                     msg = self.conn.recv_match(blocking=True, timeout=0.01)
@@ -109,5 +122,67 @@ def test_commands_only_go_out_live_and_in_guided():
         vehicle.close()
         time.sleep(0.2)
         assert len(fake.received) == 1
+    finally:
+        fake.stop()
+
+
+def test_reads_attitude_height_velocity_and_battery_and_stops_when_the_link_goes_quiet():
+    port = free_port()
+    fake = PretendVehicle(port)
+    try:
+        cfg = MavlinkConfig(url=f"tcp:127.0.0.1:{port}", live=True, rate_hz=200, heartbeat_timeout_s=0.5)
+        vehicle = MavlinkVehicle(cfg, heartbeat_timeout_s=3)
+        assert wait_for(lambda: (vehicle.poll(), vehicle.battery_pct is not None and vehicle.alt_m is not None)[1])
+        assert (vehicle.attitude.roll, vehicle.attitude.pitch, vehicle.attitude.yaw) == pytest.approx((0.1, -0.2, 1.5))
+        assert vehicle.alt_m == pytest.approx(4.2)
+        assert vehicle.velocity == pytest.approx((1.2, -0.5, 0.1))
+        assert vehicle.battery_pct == 77
+        fake.custom_mode = GUIDED
+        assert wait_for(lambda: (vehicle.poll(), vehicle.mode == "GUIDED")[1])
+        assert vehicle.link_ok and vehicle.send(Command(0.1, 0, 0, 0))
+        fake.beating = False                                    # the flight controller goes quiet
+        assert wait_for(lambda: (vehicle.poll(), not vehicle.link_ok)[1], timeout=3.0)
+        vehicle.t_sent = 0.0
+        assert vehicle.send(Command(0.1, 0, 0, 0)) is False
+        vehicle.close()
+    finally:
+        fake.stop()
+
+
+def test_commands_at_camera_rate_are_not_dropped():
+    """Known problem 5 in the old code: a 20 Hz cap on a 30 Hz loop dropped every third command."""
+    port = free_port()
+    fake = PretendVehicle(port)
+    try:
+        fake.custom_mode = GUIDED
+        cfg = MavlinkConfig(url=f"tcp:127.0.0.1:{port}", live=True, rate_hz=30)
+        vehicle = MavlinkVehicle(cfg, heartbeat_timeout_s=3)
+        assert wait_for(lambda: (vehicle.poll(), vehicle.mode == "GUIDED")[1])
+        sent = 0
+        for _ in range(30):                                     # one second of frames at 30 fps
+            vehicle.poll()
+            sent += vehicle.send(Command(0.1, 0, 0, 0))
+            time.sleep(1 / 30)
+        assert sent >= 29
+        vehicle.close()
+    finally:
+        fake.stop()
+
+
+def test_another_devices_heartbeat_does_not_keep_the_link_alive():
+    """A camera or gimbal on the same link sends heartbeats too. Only the flight controller's count."""
+    port = free_port()
+    fake = PretendVehicle(port)
+    try:
+        fake.custom_mode = GUIDED
+        cfg = MavlinkConfig(url=f"tcp:127.0.0.1:{port}", live=True, rate_hz=200, heartbeat_timeout_s=0.5)
+        vehicle = MavlinkVehicle(cfg, heartbeat_timeout_s=3)
+        assert wait_for(lambda: (vehicle.poll(), vehicle.mode == "GUIDED")[1])
+        fake.peripheral = True
+        fake.beating = False                                    # the flight controller goes quiet
+        assert wait_for(lambda: (vehicle.poll(), not vehicle.link_ok)[1], timeout=3.0), fake.state(vehicle)
+        assert vehicle.mode == "GUIDED"                         # the camera's heartbeat did not change it
+        assert vehicle.send(Command(0.1, 0, 0, 0)) is False
+        vehicle.close()
     finally:
         fake.stop()

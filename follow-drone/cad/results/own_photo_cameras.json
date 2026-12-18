@@ -1,0 +1,58 @@
+{
+ "front_noprops": {
+  "cam": [
+   15.428707720708656,
+   31.022576909390615,
+   0.06574009104816833,
+   6.023996129515114,
+   4.476962434986662,
+   1012.2432895568206,
+   1260.6354063868193
+  ],
+  "overlap_fit": 0.774,
+  "scored": "frame and motors, battery zone and ignore boxes left out",
+  "overlap_full_res": 0.772
+ },
+ "top": {
+  "cam": [
+   2.08971295351831,
+   66.42051561386842,
+   0.18061435812902,
+   6.076420450356216,
+   4.248306647750007,
+   911.3917100192573,
+   1014.8789076133345
+  ],
+  "overlap_fit": 0.727,
+  "scored": "frame and motors, battery zone and ignore boxes left out",
+  "overlap_full_res": 0.723
+ },
+ "side_front": {
+  "cam": [
+   36.74449226551059,
+   4.4401007663982055,
+   0.5869680559019139,
+   5.8212111294872795,
+   5.48342435765148,
+   788.7216814355863,
+   1201.1345937030173
+  ],
+  "overlap_fit": 0.58,
+  "scored": "frame and motors, battery zone and ignore boxes left out",
+  "overlap_full_res": 0.578
+ },
+ "side_rear": {
+  "cam": [
+   -39.16864432611057,
+   18.491516779714168,
+   14.256347235346414,
+   6.009996054184577,
+   4.540081048052223,
+   1258.1975587144784,
+   1333.7942789850822
+  ],
+  "overlap_fit": 0.671,
+  "scored": "frame and motors, battery zone and ignore boxes left out",
+  "overlap_full_res": 0.67
+ }
+}

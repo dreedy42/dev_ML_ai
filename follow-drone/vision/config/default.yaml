@@ -1,15 +1,16 @@
-# Settings for the follow loop. Anything left out keeps its default from followdrone/config.py.
+# Settings for the follow loop on a PC. Anything left out keeps its default from followdrone/config.py.
 
 camera:
-  source: webcam          # webcam | file | synthetic | gstreamer
+  source: webcam          # webcam | file | synthetic | gstreamer | picamera2
   index: 0
   width: 640
   height: 480
   fps: 30
-  hfov_deg: 62.0          # placeholder until the real camera is calibrated
+  hfov_deg: 62.0          # used until the camera is calibrated (scripts/calibrate_camera.py)
+  tilt_down_deg: 0.0      # a webcam on a desk looks straight ahead
 
 detector:
-  type: aruco             # aruco | color | person
+  type: aruco             # aruco | color | person | yolo
   aruco:
     dictionary: DICT_4X4_50
     marker_id: 0
@@ -18,20 +19,25 @@ detector:
     hsv_low: [5, 120, 120]      # orange
     hsv_high: [20, 255, 255]
     min_area_px: 300
+  yolo:
+    model: ""             # path to a YOLOv8 .onnx file, or pass --model
 
 tracker:
   max_coast_s: 0.7
 
+selector:
+  policy: centre          # the first lock goes to the target nearest the middle of the picture
+  reacquire_s: 8.0
+
 follow:
-  target_range_m: 3.0
-  yaw:     {kp: 1.2, ki: 0.0,  kd: 0.15, limit: 1.0, deadband: 0.03}
-  climb:   {kp: 0.8, ki: 0.0,  kd: 0.05, limit: 0.5, deadband: 0.05}
-  forward: {kp: 0.6, ki: 0.05, kd: 0.1,  limit: 1.0, deadband: 0.1}
+  target_range_m: 2.0     # at a desk: hold the marker 2 m away
+  min_range_m: 1.0
+  hold_altitude: true     # a webcam cannot climb
 
 mavlink:
   url: udp:127.0.0.1:14550
   live: false             # leave false; use the --live flag when you mean it
-  rate_hz: 20
+  rate_hz: 30
 
 log:
   dir: logs
