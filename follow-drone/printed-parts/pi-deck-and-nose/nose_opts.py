@@ -382,3 +382,48 @@ class OpenSlideDesign(Design):
 
 
 OPTIONS.append(OpenSlideDesign("4C", "X deck, radar slides in open, held by an M3 bolt and nut", deck="x", trim=True))
+
+class SlideBothDesign(OpenSlideDesign):
+    """Option 4C with the camera held the same way as the radar: no screws (20 Dec, David: "instead of the screw,
+    i want it to slide in the same way that the radar chip did").
+
+    The camera board (25 x 24 mm, 1 mm thick) stays exactly where it was, flat on the face's front. It drops in from
+    above, with its two side edges in grooves that are closed at the bottom, so it rests there under its own weight
+    and the ribbon leaves upwards through the slot the face already has. The grooves run nearly straight up when the
+    part is printed deck-down, so they need no support. The four M2 pilot holes stay, in case a screw is wanted.
+    """
+    CAM_T = 1.0              # camera board thickness
+    CAM_SLOT = 1.35          # groove depth out of the face: board + 0.35
+    CAM_LIP = 1.0            # how far each groove covers the board's side edge (its screw holes start 0.9 mm in)
+    CAM_SIDE = 0.25          # clearance beside each edge
+    CAM_FR = 1.4             # rail material in front of the groove
+    CAM_SEAT = 0.2           # the board rests this far below its screwed position at most
+
+    def face_part(self):
+        f = super().face_part()
+        hw, hh = B.CAM_BOARD[0] / 2, B.CAM_BOARD[1] / 2
+        yc, uc = self.Y_CAM, B.U_CAM
+        RN = self.CAM_SLOT + self.CAM_FR
+        seat = uc - hh - self.CAM_SEAT
+        for s, y_out in ((-1, self.Y_FACE[0]), (1, self.Y_END)):
+            edge = yc + s * hw                                   # the board's side edge
+            y_in = edge - s * self.CAM_LIP                       # the lip reaches this far over the board
+            f = f.union(lbox(0, RN, min(y_out, y_in), max(y_out, y_in), self.U_BOT, 4.0))
+            g0, g1 = sorted((edge + s * self.CAM_SIDE, y_in - s * 0.5))
+            f = f.cut(lbox(-0.01, self.CAM_SLOT, g0, g1, seat, 5.0))
+        return f
+
+    def camera_slide_check(self, others=()):
+        """Volume the camera overlaps the part (and anything in `others`) with as it is lifted out, every 2 mm."""
+        part = self.build().val()
+        cam = [s for n, s in self.camera_and_radar() if n.startswith("Camera")]
+        out = []
+        for du in range(0, 31, 2):
+            mv = self.face_loc() * Location(Vector(0, 0, du)) * self.face_loc().inverse
+            v = sum(part.intersect(c.moved(mv)).Volume() for c in cam)
+            w = sum(o.intersect(c.moved(mv)).Volume() for c in cam for o in others)
+            out.append((du, round(v, 3), round(w, 3)))
+        return out
+
+
+OPTIONS.append(SlideBothDesign("4D", "X deck, radar and camera both slide in, no camera screws", deck="x", trim=True))
