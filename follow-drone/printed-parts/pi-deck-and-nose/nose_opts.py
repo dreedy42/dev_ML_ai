@@ -427,3 +427,31 @@ class SlideBothDesign(OpenSlideDesign):
 
 
 OPTIONS.append(SlideBothDesign("4D", "X deck, radar and camera both slide in, no camera screws", deck="x", trim=True))
+
+
+class SlideBothLooseDesign(SlideBothDesign):
+    """Option 4D after its first print (20 Dec, David: "there is a clearance issue ... i needed to use a drill for it
+    to even slide in"). His photo shows the camera board jammed crooked and standing proud of the deck top: the parts on
+    its back reach nearly edge to edge, but the face was only open 16 mm wide behind it, and the grooves were a
+    0.35 mm fit.
+
+    Here the face is open behind the whole board except a 1.2 mm ledge under each side edge and a 1 mm ledge under its
+    bottom edge, and the grooves are looser all round. The screw bosses go with the opening: this one is slide-in only.
+    """
+    CAM_SLOT = 1.9           # groove depth out of the face: board + 0.9
+    CAM_LIP = 0.8            # front lip over each side edge
+    CAM_SIDE = 0.5           # clearance beside each edge
+    CAM_SEAT = 0.3
+    CAM_LEDGE = 1.2          # face left behind each side edge of the board
+    CAM_FOOT = 1.0           # face left behind the board's bottom edge
+
+    def face_part(self):
+        f = super().face_part()
+        hw, hh = B.CAM_BOARD[0] / 2, B.CAM_BOARD[1] / 2
+        yc, uc = self.Y_CAM, B.U_CAM
+        w = hw - self.CAM_LEDGE
+        return f.cut(lbox(-self.t_face - self.boss_l - 6, 0.01, yc - w, yc + w, uc - hh + self.CAM_FOOT, 5.0))
+
+
+OPTIONS.append(SlideBothLooseDesign("4E", "X deck, radar and camera slide in, camera opening and grooves loosened",
+                                    deck="x", trim=True))

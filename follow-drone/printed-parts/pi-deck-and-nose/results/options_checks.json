@@ -334,5 +334,33 @@
   "face_width_mm": 78.9,
   "deck_section_mm4_at_x20": 41.2,
   "seconds": 16
+ },
+ "4E": {
+  "option": "4E",
+  "title": "X deck, radar and camera slide in, camera opening and grooves loosened",
+  "valid": true,
+  "solids": 1,
+  "volume_cm3": 20.87,
+  "mass_g": 18.1,
+  "part_dx_on_frame": -2.7,
+  "screw_shank_in_part_mm3": 0.0,
+  "overlaps_with_drone": [],
+  "camera_radar_inside_part": [],
+  "gap_to_camera_plates_mm": 1.0,
+  "lowest_point_z": 12.5,
+  "prop_clearance_mm": 8.7,
+  "things_in_camera_view": {},
+  "mid_air_regions": 0,
+  "mesh_leaks": 0,
+  "overhang_mm2": 116.8,
+  "bed_contact_mm2": 3658,
+  "print_size_mm": [
+   117.3,
+   78.9,
+   26.5
+  ],
+  "face_width_mm": 78.9,
+  "deck_section_mm4_at_x20": 41.2,
+  "seconds": 14
  }
 }
