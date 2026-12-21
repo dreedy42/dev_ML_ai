@@ -455,3 +455,72 @@ class SlideBothLooseDesign(SlideBothDesign):
 
 OPTIONS.append(SlideBothLooseDesign("4E", "X deck, radar and camera slide in, camera opening and grooves loosened",
                                     deck="x", trim=True))
+
+
+class SlideBothSnugDesign(SlideBothLooseDesign):
+    """Option 4E after its print (21 Dec, David: "cable fits weird cant fully seat wo bending the cable ... needs to be
+    like a little tighter to seat, less than 1mm ... on the radar the slide print quality is poor").
+
+    Ribbon: the camera's connector sat level with the deck top, so the ribbon's stiff end stood above the deck and the
+    ribbon had to fold hard over the deck's edge. Here the camera sits CAM_DROP lower on the face and the deck has a
+    longer opening behind it with a sloped rear edge: the stiff end stays inside the opening and the ribbon curves back.
+    Camera grooves: 0.45 mm shallower and 0.4 mm narrower in total than 4E.
+    Radar: the bottom groove's floor is its ceiling as printed, and was a flat lying 15 deg off level. It is peaked
+    here (60 deg flanks), so it prints as two walls. The board's edge sits 0.35 mm deeper on the flanks. The rest of
+    the ragged rail is a print-settings matter (slower outer walls, thinner layers), not geometry.
+    """
+    CAM_SLOT = 1.45
+    CAM_SIDE = 0.3
+    CAM_DROP = 5.0           # camera this much lower on the face than before
+    CHUTE = 9.0              # deck opening for the ribbon, this far behind the face's back
+    ROOF = math.tan(math.radians(60))          # slope of the bottom groove's peaked floor
+
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k)
+        self.U_CAM -= self.CAM_DROP
+        self.U_BOT -= self.CAM_DROP
+        self.LENS = (0.0, self.Y_CAM, self.LENS[2] - self.CAM_DROP)
+
+    def _dropped(self):
+        d = self
+
+        class _Ctx:
+            def __enter__(self):
+                self.old = (B.U_CAM,)
+                B.U_CAM = d.U_CAM
+
+            def __exit__(self, *exc):
+                B.U_CAM, = self.old
+        return _Ctx()
+
+    def face_part(self):
+        with self._dropped():
+            f = super().face_part()
+        # peak the floor of the radar's bottom groove (its ceiling as printed): two 60 deg flanks instead of a flat
+        y0, y1 = self.Y_END, self.Y_FACE[1]
+        ub, _ = self.edges_u()
+        n0 = self.N_BACK - 0.2
+        n1 = n0 + self.SLOT
+        fl = ub - 0.3
+        sec = cq.Workplane("XZ").polyline([(n0, fl + 0.01), (n1, fl + 0.01), ((n0 + n1) / 2, fl - self.SLOT / 2 * self.ROOF)]).close()
+        return f.cut(sec.extrude(-((y1 + 1) - (y0 + B.END))).translate(Vector(0, y0 + B.END, 0)))
+
+    def build(self):
+        with self._dropped():
+            body = super().build()
+        t = math.radians(self.TILT)
+        XF, ZT, Z0, T = self.XF, self.Z_DECKTOP, self.Z_DECK0, self.t_face
+        xb = XF - T / math.cos(t)                       # face's back at deck-top height
+        w = B.CAM_BOARD[0] / 2 - self.CAM_LEDGE
+        x0 = xb - self.CHUTE
+        # opening through the deck, rear edge sloped 45 deg so the ribbon leaves over a ramp, not a corner
+        sec = cq.Workplane("XZ").polyline([(x0, Z0 - 1), (xb + 0.5, Z0 - 1), (xb + 0.5, ZT + 1), (x0 - (ZT - Z0) - 2, ZT + 1)]).close()
+        return body.cut(sec.extrude(-2 * w).translate(Vector(0, self.Y_CAM - w, 0))).clean()
+
+    def camera_and_radar(self):
+        with self._dropped():
+            return super().camera_and_radar()
+
+
+OPTIONS.append(SlideBothSnugDesign("4F", "X deck, camera lower with a ribbon ramp, snugger camera grooves, peaked radar groove",
+                                   deck="x", trim=True))
