@@ -1,0 +1,76 @@
+"""The Pi settings: camera options that reach picamera2, and which models each config needs."""
+import pathlib
+import sys
+import types
+
+import pytest
+
+from followdrone.appearance import HsvHistogram, make_appearance
+from followdrone.camera import open_source
+from followdrone.config import CameraConfig, load_config
+from followdrone.judge import make_judge
+
+CONFIG = pathlib.Path(__file__).resolve().parents[1] / "config"
+
+
+@pytest.fixture
+def fake_pi(monkeypatch):
+    """Stand-ins for picamera2 and libcamera. Like the real one, setting a missing control is an error."""
+    calls = {"controls": {"AfMode": None, "LensPosition": None}}
+
+    class FakeCam:
+        @property
+        def camera_controls(self):
+            return calls["controls"]
+
+        def create_video_configuration(self, **kw):
+            calls["config"] = kw
+            return kw
+
+        def configure(self, c):
+            pass
+
+        def set_controls(self, c):
+            missing = set(c) - set(calls["controls"])
+            if missing:
+                raise RuntimeError(f"Control {missing} is not advertised by libcamera")
+            calls["set"] = c
+
+        def start(self):
+            calls["started"] = True
+
+    libcamera = types.SimpleNamespace(
+        controls=types.SimpleNamespace(AfModeEnum=types.SimpleNamespace(Manual="manual")),
+        Transform=lambda hflip=0, vflip=0: ("transform", hflip, vflip))
+    monkeypatch.setitem(sys.modules, "picamera2", types.SimpleNamespace(Picamera2=FakeCam))
+    monkeypatch.setitem(sys.modules, "libcamera", libcamera)
+    return calls
+
+
+def test_pi5_settings_read_the_full_sensor_and_lock_the_focus(fake_pi):
+    open_source(load_config(CONFIG / "pi5.yaml").camera)
+    assert fake_pi["config"]["main"]["size"] == (640, 480)
+    assert fake_pi["config"]["sensor"] == {"output_size": (1640, 1232)}
+    assert "transform" not in fake_pi["config"]
+    assert fake_pi["set"] == {"AfMode": "manual", "LensPosition": 0.1}
+
+
+def test_rotation_turns_the_picture_round(fake_pi):
+    open_source(CameraConfig(source="picamera2", rotation=180))
+    assert fake_pi["config"]["transform"] == ("transform", 1, 1)
+    with pytest.raises(ValueError, match="rotation"):
+        open_source(CameraConfig(source="picamera2", rotation=90))
+
+
+def test_a_camera_without_its_focus_motor_driver_warns_and_still_starts(fake_pi, capsys):
+    fake_pi["controls"] = {}
+    open_source(CameraConfig(source="picamera2", focus_dioptres=0.1))
+    assert fake_pi["started"] and "set" not in fake_pi
+    assert "vcm" in capsys.readouterr().err
+
+
+def test_the_yolo_only_config_needs_no_clip_or_vlm_file():
+    cfg = load_config(CONFIG / "pi5_yolo.yaml")
+    assert cfg.detector.type == "hailo_yolo" and cfg.camera.source == "picamera2" and cfg.follow.min_range_m == 4.0
+    assert make_judge(cfg.selector.judge, cfg.hailo) is None
+    assert isinstance(make_appearance(cfg.selector.appearance, cfg.hailo), HsvHistogram)

@@ -6,11 +6,14 @@ camera:
   source: picamera2
   width: 640
   height: 480
+  sensor_size: [1640, 1232]   # read the full view and scale it down; the 640 x 480 sensor mode is a crop
+  rotation: 0             # set to 180 if the camera sits upside down on the mount: check a test picture
   fps: 30
   hfov_deg: 62.2          # the IMX219's standard lens; replace with the calibration below
   # fx: ...               # paste the output of scripts/calibrate_camera.py here
   tilt_down_deg: 15.0     # measure on the real mount
-  focus_dioptres: 0.1     # lock the autofocus at about 10 m (1 / 10); calibrate at the same setting
+  focus_dioptres: 0.1     # lock the autofocus at about 10 m (1 / 10); calibrate at the same setting.
+                          # needs dtoverlay=imx219,vcm,... in /boot/firmware/config.txt
 
 detector:
   type: aruco             # first flights follow a large marker board on a pole
@@ -29,7 +32,9 @@ behaviour:
   battery_min_pct: 30.0
 
 mavlink:
-  # the flight controller's UART4 (TELEM2, MAVLink2) to the Pi's GPIO UART; check the port name on the Pi
+  # the flight controller's UART1 (SERIAL1: MAVLink2, 921600 baud) to the Pi's GPIO UART:
+  # FC TX1 to pin 10, FC RX1 to pin 8, GND to pin 6. The Pi 5 needs dtparam=uart0=on in
+  # /boot/firmware/config.txt, and the login console on the serial port turned off (raspi-config).
   url: /dev/ttyAMA0
   baud: 921600
   live: false             # use --live only once the bench and simulator tests pass
