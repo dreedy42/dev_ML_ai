@@ -167,7 +167,7 @@ for i, r in enumerate(rows):
     for label, value, col in (("ArduPilot mode", mode, MODE_COL.get(mode, WHITE)), ("Follow code", state, STATE_COL.get(state, WHITE)),
                               ("Distance", f"{r['dist']:.1f} m", WHITE), ("Height", f"{r['alt']:.1f} m", WHITE),
                               ("Speed", f"{math.hypot(r['vn'], r['ve']):.1f} m/s", WHITE),
-                              ("Battery", f"{r['battery']} %" if r.get("battery") is not None else "-", RED if (r.get("battery") or 100) < 30 else WHITE)):
+                              ("Battery", f"{r['battery']:.1f} V" if r.get("battery") is not None else "-", RED if (r.get("battery") or 100) < 21.4 else WHITE)):
         text(dd, (x, yb), label, f_small, GREY)
         text(dd, (x, yb + 30), value, f_big, col)
         x += 250

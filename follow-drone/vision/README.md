@@ -85,17 +85,17 @@ It is a check of this code, not of the aircraft: there are no aerodynamics, moto
 
 ## Results against ArduPilot SITL
 
-`scripts/sitl_follow.py` flies the same code against ArduCopter's software-in-the-loop simulator (the stable SITL build from firmware.ardupilot.org, November 2026). Here the drone is ArduPilot's own flight code: its GUIDED mode, velocity controller and position estimate. The follow code talks to it over MAVLink with sending switched on, as it will on the drone. Only the camera picture is drawn, from where ArduPilot says the drone is and how it leans. A second link plays the pilot.
+`scripts/sitl_follow.py` flies the same code against ArduCopter's software-in-the-loop simulator (the stable SITL build from firmware.ardupilot.org). Here the drone is ArduPilot's own flight code: its GUIDED mode, velocity controller and position estimate. The follow code talks to it over MAVLink with sending switched on, as it will on the drone. Only the camera picture is drawn, from where ArduPilot says the drone is and how it leans. A second link plays the pilot.
 
-One 65-second run, 1,950 frames:
+One 68-second run on ArduCopter 4.7.3, 2,040 frames, December 23, 2026:
 
 | Stage | What happened |
 |---|---|
-| Following the walk, 5–28 s | Target in view 100 %. Distance error median 0.44 m, 95 % within 0.93 m. Pointing within 2.5° 95 % of the time. Never lower than 3.4 m. |
+| Following the walk, 5–28 s | Target in view 100 %. Distance error median 0.47 m, 95 % within 0.81 m. Pointing within 3.0° 95 % of the time. Never lower than 3.3 m. |
 | Pilot switches to LOITER, 28–33 s | No command sent after the switch. 0 of 114 frames sent while in LOITER, and the code sat in IDLE. ArduPilot held the drone at 3.4 m. |
 | Pilot switches back to GUIDED, 33 s | The code picked the person up again within one camera frame and carried on. |
-| Following again, 36–55 s (includes the person jogging back towards the drone) | Target in view 100 %. Distance error median 0.37 m, 95 % within 1.37 m. Closest 5.5 m (the limit is 4 m). Never lower than 3.1 m (the floor is 3.0 m). |
-| Battery reads 25 %, 55 s | The code stopped following 1.0 s later and held still. Top ground speed afterwards 0.04 m/s, while the person walked on. |
+| Following again, 36–55 s (includes the person jogging back towards the drone) | Target in view 100 %. Distance error median 0.70 m, 95 % within 1.37 m. Closest 5.9 m (the limit is 4 m). Never lower than 3.0 m (the floor is 3.0 m). |
+| Pack reads 21.2 V, 55 s | The code stopped following 5.6 s later (the limit is 21.4 V for 5 s) and held still. Top ground speed afterwards 0.04 m/s, while the person walked on. |
 
 What the first SITL run showed: the pilot's link switched to LOITER with the simulated throttle stick at the bottom, and the drone sank and hit the ground. GUIDED ignores the sticks, but LOITER reads the throttle stick as a climb rate. On the real drone the same thing happens if the throttle stick is left low while the code is flying. The run above centres the sticks first, as a pilot should (see the safety rules).
 
