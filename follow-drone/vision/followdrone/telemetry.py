@@ -65,11 +65,16 @@ class RunLog:
     FIELDS = ["t", "detected", "det_cx", "det_cy", "det_w", "det_h", "tracks", "target_id", "coasting",
               "trk_cx", "trk_cy", "range_m", "ground_range_m", "azimuth_deg", "depression_deg",
               "roll_deg", "pitch_deg", "alt_m", "vx", "vy", "vz", "yaw_rate",
-              "state", "lock", "sent", "mode", "loop_ms"]
+              "state", "lock", "sent", "mode", "loop_ms",
+              # what following would ask for, logged in every flight mode. vx to yaw_rate above are
+              # the command after the mode and safety checks, so they are zero while the pilot flies.
+              "want_vx", "want_vy", "want_vz", "want_yaw_rate"]
+    FLUSH_S = 1.0                    # write to the card this often, so a power cut loses little
 
     def __init__(self, directory: str, enabled: bool = True):
         self.file = None
         self.path = None
+        self.t_flush = time.monotonic()
         if not enabled:
             return
         folder = Path(directory)
@@ -81,7 +86,7 @@ class RunLog:
 
     def write(self, t, det: Optional[Detection], track: Optional[Track], cmd: Command, sent: bool, mode: str,
               loop_ms: float, state: str = "", lock: str = "", controller=None, attitude=None,
-              alt_m: Optional[float] = None, n_tracks: int = 0):
+              alt_m: Optional[float] = None, n_tracks: int = 0, want: Optional[Command] = None):
         if self.file is None:
             return
         f = lambda v: "" if v is None else f"{v:.3f}"
@@ -96,7 +101,12 @@ class RunLog:
             f(track.range_m if track else None), f(getattr(controller, "ground_range_m", None)),
             f(deg(b.azimuth) if b else None), f(deg(b.depression) if b else None),
             f(deg(attitude.roll) if attitude else None), f(deg(attitude.pitch) if attitude else None), f(alt_m),
-            f(cmd.vx), f(cmd.vy), f(cmd.vz), f(cmd.yaw_rate), state, lock, int(sent), mode, f"{loop_ms:.2f}"])
+            f(cmd.vx), f(cmd.vy), f(cmd.vz), f(cmd.yaw_rate), state, lock, int(sent), mode, f"{loop_ms:.2f}",
+            f(want.vx if want else None), f(want.vy if want else None),
+            f(want.vz if want else None), f(want.yaw_rate if want else None)])
+        if time.monotonic() - self.t_flush > self.FLUSH_S:
+            self.file.flush()
+            self.t_flush = time.monotonic()
 
     def close(self):
         if self.file is not None:

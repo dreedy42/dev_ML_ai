@@ -28,6 +28,7 @@ class PretendVehicle:
         self.beating = True
         self.peripheral = False     # True: a camera on the same system id also sends heartbeats
         self.received = []
+        self.commands = []      # the number of every COMMAND_LONG that arrived
         self.seen = []          # every message type that arrived, for diagnosis
         self.error = None       # an exception that stopped the loop, if any
         self.running = True
@@ -57,6 +58,8 @@ class PretendVehicle:
                     self.seen.append(msg.get_type())
                     if msg.get_type() == "SET_POSITION_TARGET_LOCAL_NED":
                         self.received.append(msg)
+                    elif msg.get_type() == "COMMAND_LONG":
+                        self.commands.append(msg.command)
         except Exception as e:      # reported by the test instead of dying silently in a thread
             self.error = e
 
@@ -184,5 +187,23 @@ def test_another_devices_heartbeat_does_not_keep_the_link_alive():
         assert vehicle.mode == "GUIDED"                         # the camera's heartbeat did not change it
         assert vehicle.send(Command(0.1, 0, 0, 0)) is False
         vehicle.close()
+    finally:
+        fake.stop()
+
+
+def test_without_live_the_only_thing_sent_is_the_request_for_telemetry():
+    port = free_port()
+    fake = PretendVehicle(port)
+    fake.custom_mode = GUIDED               # even with the mode switch in GUIDED
+    try:
+        vehicle = MavlinkVehicle(MavlinkConfig(url=f"tcp:127.0.0.1:{port}"), heartbeat_timeout_s=3)
+        for _ in range(20):
+            vehicle.poll()
+            assert vehicle.send(Command(vx=1.0, yaw_rate=0.5)) is False
+            time.sleep(0.02)
+        vehicle.close()
+        time.sleep(0.2)
+        assert set(fake.seen) == {"COMMAND_LONG"}, fake.state(vehicle)
+        assert fake.commands == [mavutil.mavlink.MAV_CMD_SET_MESSAGE_INTERVAL] * 3
     finally:
         fake.stop()

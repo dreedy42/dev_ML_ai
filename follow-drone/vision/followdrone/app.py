@@ -5,6 +5,7 @@ Run it with:  python -m followdrone.app --help
 from __future__ import annotations
 
 import argparse
+import signal
 import sys
 import time
 from dataclasses import dataclass
@@ -13,7 +14,7 @@ from pathlib import Path
 import cv2
 
 from .appearance import make_appearance
-from .behaviour import FOLLOW, Behaviour, VehicleState
+from .behaviour import FOLLOW, IDLE, Behaviour, VehicleState
 from .camera import Intrinsics, open_source
 from .config import Config, load_config
 from .controller import Command, FollowController
@@ -114,6 +115,7 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
             azimuth = controller.bearing.azimuth if controller.bearing is not None else None
             cmd = behaviour.step(follow_cmd, track is not None, selector.gave_up, azimuth,
                                  state, t, dt)             # follow, search or hold, inside the limits
+            want = behaviour.limit(follow_cmd, state)      # what following would ask for, in any flight mode
             sent = vehicle.send(cmd)                       # goes out only when live and in GUIDED
 
             # 4. Bookkeeping: statistics, the CSV log, the picture with its overlay.
@@ -128,12 +130,14 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
             stats.sent += bool(sent)
             det = dets[0] if dets else None
             log.write(t, det, track, cmd, sent, vehicle.mode, loop_ms, behaviour.state, selector.status,
-                      controller, vehicle.attitude, state.alt_m, len(tracks))
+                      controller, vehicle.attitude, state.alt_m, len(tracks), want)
             if on_frame is not None:
                 on_frame(source, det, track, cmd)
 
             if display or cfg.log.video:
-                view = draw_overlay(frame, dets, tracks, track, cmd, fps, vehicle.mode, sent,
+                # while the pilot flies, the picture shows what following would ask for
+                shown = want if behaviour.state == IDLE else cmd
+                view = draw_overlay(frame, dets, tracks, track, shown, fps, vehicle.mode, sent,
                                     behaviour.state, controller.ground_range_m)
                 if cfg.log.video:
                     if writer is None and log.path is not None:
@@ -153,6 +157,8 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
                             judge.reset()
             if max_frames and stats.frames >= max_frames:
                 break
+    except KeyboardInterrupt:
+        print("stopped by the user")            # the finally block below still closes the log and the video
     finally:
         if judge is not None:
             judge.close()
@@ -211,6 +217,9 @@ def main(argv=None) -> int:
     if cfg.mavlink.live:
         print("LIVE: velocity commands will be sent whenever the vehicle is in GUIDED mode.")
 
+    # a plain kill (pkill -f followdrone.app) ends the run as cleanly as Ctrl+C, so that a run left
+    # in the background still finishes its video file
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
     stats = run(cfg, connect=bool(args.mavlink), display=not args.no_display, max_frames=args.max_frames)
     print(stats.summary())
     return 0

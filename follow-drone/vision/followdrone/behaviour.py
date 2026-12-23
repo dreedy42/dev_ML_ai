@@ -85,7 +85,7 @@ class Behaviour:
             self.lost_at = None
             self.searched = 0.0
             self._set(FOLLOW, "")
-            return self._limit(follow_cmd, vehicle)
+            return self.limit(follow_cmd, vehicle)
 
         # 4. The target was being followed a moment ago: turn and look for it, for a while.
         if self.state in (FOLLOW, SEARCH) and not gave_up:
@@ -105,7 +105,8 @@ class Behaviour:
         self._set(WAITING, "no target locked")
         return Command()
 
-    def _limit(self, cmd: Command, vehicle: VehicleState) -> Command:
+    def limit(self, cmd: Command, vehicle: VehicleState) -> Command:
+        """Keep a command inside the height limits."""
         if vehicle.alt_m is None:
             return cmd
         vz = cmd.vz
