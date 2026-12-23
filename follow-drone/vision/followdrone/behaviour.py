@@ -9,7 +9,8 @@
 Limits applied to every command, whatever the state:
     never descend below behaviour.min_alt_m, never climb above behaviour.max_alt_m.
 
-A low battery is latched: once the reading falls below battery_min_pct the drone holds until
+A low battery is latched: once the charge falls below battery_min_pct, or the pack stays below
+battery_min_v for battery_low_s, the drone holds until
 the pilot takes it out of GUIDED, even if the reading creeps back up. A battery reading recovers
 a little when the load drops, and that must not restart the follow.
 
@@ -34,11 +35,13 @@ class VehicleState:
     alt_m: Optional[float] = None
     battery_pct: Optional[float] = None
     link_ok: bool = True
+    battery_v: Optional[float] = None
 
     @staticmethod
     def of(vehicle) -> "VehicleState":
         return VehicleState(vehicle.mode, getattr(vehicle, "alt_m", None),
-                            getattr(vehicle, "battery_pct", None), getattr(vehicle, "link_ok", True))
+                            getattr(vehicle, "battery_pct", None), getattr(vehicle, "link_ok", True),
+                            getattr(vehicle, "battery_v", None))
 
 
 class Behaviour:
@@ -51,6 +54,7 @@ class Behaviour:
         self.last_azimuth = 0.0          # where the target was last seen, radians right of the nose
         self.searched = 0.0              # how far the search has turned so far
         self.battery_low = False         # latched until the pilot leaves GUIDED
+        self.volts_low_since: Optional[float] = None
 
     def entered_guided(self, vehicle: VehicleState) -> bool:
         """True on the first frame after the pilot switches into GUIDED (or at start in dry run)."""
@@ -64,6 +68,12 @@ class Behaviour:
         if azimuth is not None and has_target:
             self.last_azimuth = azimuth
 
+        # Timed in every mode, so handing over with a low pack does not start the wait again.
+        if vehicle.battery_v is None or vehicle.battery_v >= self.cfg.battery_min_v:
+            self.volts_low_since = None
+        elif self.volts_low_since is None:
+            self.volts_low_since = t
+
         # 1. Not in GUIDED: the pilot is flying. Nothing this code says is sent anyway.
         if vehicle.mode not in ("GUIDED", "DRY-RUN", "SIM"):
             self._set(IDLE, f"mode {vehicle.mode}")
@@ -75,6 +85,8 @@ class Behaviour:
             self._set(HOLD, "no heartbeat from the flight controller")
             return Command()
         if vehicle.battery_pct is not None and vehicle.battery_pct < self.cfg.battery_min_pct:
+            self.battery_low = True
+        if self.volts_low_since is not None and t - self.volts_low_since >= self.cfg.battery_low_s:
             self.battery_low = True
         if self.battery_low:
             self._set(HOLD, "battery low, bring it home")

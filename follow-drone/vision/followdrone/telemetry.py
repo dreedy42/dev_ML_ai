@@ -68,7 +68,7 @@ class RunLog:
               "state", "lock", "sent", "mode", "loop_ms",
               # what following would ask for, logged in every flight mode. vx to yaw_rate above are
               # the command after the mode and safety checks, so they are zero while the pilot flies.
-              "want_vx", "want_vy", "want_vz", "want_yaw_rate"]
+              "want_vx", "want_vy", "want_vz", "want_yaw_rate", "battery_v"]
     FLUSH_S = 1.0                    # write to the card this often, so a power cut loses little
 
     def __init__(self, directory: str, enabled: bool = True):
@@ -86,7 +86,8 @@ class RunLog:
 
     def write(self, t, det: Optional[Detection], track: Optional[Track], cmd: Command, sent: bool, mode: str,
               loop_ms: float, state: str = "", lock: str = "", controller=None, attitude=None,
-              alt_m: Optional[float] = None, n_tracks: int = 0, want: Optional[Command] = None):
+              alt_m: Optional[float] = None, n_tracks: int = 0, want: Optional[Command] = None,
+              battery_v: Optional[float] = None):
         if self.file is None:
             return
         f = lambda v: "" if v is None else f"{v:.3f}"
@@ -103,7 +104,7 @@ class RunLog:
             f(deg(attitude.roll) if attitude else None), f(deg(attitude.pitch) if attitude else None), f(alt_m),
             f(cmd.vx), f(cmd.vy), f(cmd.vz), f(cmd.yaw_rate), state, lock, int(sent), mode, f"{loop_ms:.2f}",
             f(want.vx if want else None), f(want.vy if want else None),
-            f(want.vz if want else None), f(want.yaw_rate if want else None)])
+            f(want.vz if want else None), f(want.yaw_rate if want else None), f(battery_v)])
         if time.monotonic() - self.t_flush > self.FLUSH_S:
             self.file.flush()
             self.t_flush = time.monotonic()

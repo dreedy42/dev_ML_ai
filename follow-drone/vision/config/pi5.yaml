@@ -29,7 +29,12 @@ follow:
 behaviour:
   min_alt_m: 3.0
   max_alt_m: 20.0
-  battery_min_pct: 30.0
+  # By voltage, not percent: percent counts from a full pack, so it reads too high after a part charge.
+  # 0.4 V above the flight controller's own low-battery failsafe (BATT_LOW_VOLT 21.0), so following
+  # stops first. An estimate: check it against a flight log with the Pi on board.
+  battery_min_v: 21.4
+  battery_low_s: 5.0
+  battery_min_pct: 0        # off
 
 mavlink:
   # the flight controller's UART1 (SERIAL1: MAVLink2, 921600 baud) to the Pi's GPIO UART:

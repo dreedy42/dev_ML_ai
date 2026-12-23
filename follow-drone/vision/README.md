@@ -120,7 +120,7 @@ The video is 1920 × 1080 and shows the drone's camera as the follow code sees i
 - With `--live`, commands go out only while the vehicle is in GUIDED mode and its heartbeat is arriving. Switching out of GUIDED on the radio takes control back. ArduPilot also ignores these commands outside GUIDED.
 - The code never arms, takes off, lands or changes mode.
 - It never moves towards the target inside `follow.min_range_m` and never descends below `behaviour.min_alt_m`.
-- Below `behaviour.battery_min_pct` it holds still, and stays holding even if the battery reading recovers, until the pilot switches out of GUIDED.
+- When the pack stays below `behaviour.battery_min_v` for `battery_low_s`, or the charge falls below `battery_min_pct`, it holds still, and stays holding even if the battery reading recovers, until the pilot switches out of GUIDED.
 - It stops sending when the flight controller's own heartbeat stops. Heartbeats from other devices on the same link (a camera, a gimbal) do not count.
 - If a live camera stops sending pictures, the drone is told to hold still; after `camera.dropout_s` (1 s) the run ends.
 - Target lost: it turns towards where the target was last seen for a few seconds, without moving, then holds still.

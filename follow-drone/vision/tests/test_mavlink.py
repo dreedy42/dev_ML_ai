@@ -140,6 +140,7 @@ def test_reads_attitude_height_velocity_and_battery_and_stops_when_the_link_goes
         assert vehicle.alt_m == pytest.approx(4.2)
         assert vehicle.velocity == pytest.approx((1.2, -0.5, 0.1))
         assert vehicle.battery_pct == 77
+        assert vehicle.battery_v == pytest.approx(22.2)
         fake.custom_mode = GUIDED
         assert wait_for(lambda: (vehicle.poll(), vehicle.mode == "GUIDED")[1])
         assert vehicle.link_ok and vehicle.send(Command(0.1, 0, 0, 0))

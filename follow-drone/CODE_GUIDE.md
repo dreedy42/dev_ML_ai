@@ -105,7 +105,7 @@ ArduPilot only acts on these messages in GUIDED mode, and the code also refuses 
 | Sends only with `--live`, only in GUIDED, only while ArduPilot's own heartbeat is arriving | `MavlinkVehicle.send`, `poll` |
 | Never moves towards the target inside 4 m (`follow.min_range_m`) | `FollowController.step` |
 | Never descends below `behaviour.min_alt_m` or climbs above `max_alt_m` | `Behaviour._limit` |
-| Battery below `battery_min_pct`: holds still until the pilot takes over, even if the reading recovers | `Behaviour.step` |
+| Battery below `battery_min_v` for `battery_low_s`, or below `battery_min_pct`: holds still until the pilot takes over, even if the reading recovers | `Behaviour.step` |
 | Target lost: turns to look for 8 s at most, never more than one full turn, then holds | `Behaviour.step` |
 | Two people who look alike: does not guess | `TargetSelector._recognise` |
 | Camera stops: holds still, then ends the run | `app.run` |

@@ -130,7 +130,7 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
             stats.sent += bool(sent)
             det = dets[0] if dets else None
             log.write(t, det, track, cmd, sent, vehicle.mode, loop_ms, behaviour.state, selector.status,
-                      controller, vehicle.attitude, state.alt_m, len(tracks), want)
+                      controller, vehicle.attitude, state.alt_m, len(tracks), want, state.battery_v)
             if on_frame is not None:
                 on_frame(source, det, track, cmd)
 
