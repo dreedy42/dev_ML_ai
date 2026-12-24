@@ -37,7 +37,7 @@ def group_of(inst):
         return G_MOTOR
     if inst.startswith(("Battery", "Strap buckle")):
         return G_BATT
-    if inst.startswith(("Pi deck", "Deck spacers", "Deck screw", "Nose camera mount", "GPS mast bracket")):
+    if inst.startswith(("Pi deck", "Deck spacers", "Deck screw", "Nose camera mount", "GPS mast bracket", "Radar bolt")):
         return G_PRINT
     if inst.startswith(("Stack", "Capacitor", "XT60 lead", "Remote ID", "Pi standoffs", "Pi 5 computer stack", "Camera",
                         "Radar", "GPS", "Receiver", "BEC", "Pi power lead", "MAVLink serial lead")):

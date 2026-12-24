@@ -43,8 +43,8 @@ def mesh_of(shape, col, name):
 
 pad = mesh_of(untrimmed_pad(), model.PAD, "pad")
 VIEW, ZOOM, FOCUS = tuple(float(v) for v in sys.argv[1].split(",")) if len(sys.argv) > 1 else (0.15, -1.0, 1.1), 2.6, (-118.0, 12.0, 58.0)
-font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 34)
-small = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 25)
+font = ImageFont.truetype(cadkit.font_path(bold=True), 34)
+small = ImageFont.truetype(cadkit.font_path(), 25)
 panels = []
 for key, title in (("printed", "What you printed"), ("A", V.VARIANTS["A"]["name"]), ("B", V.VARIANTS["B"]["name"]), ("C", V.VARIANTS["C"]["name"])):
     if key == "printed":

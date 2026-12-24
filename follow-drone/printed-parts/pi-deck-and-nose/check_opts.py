@@ -10,7 +10,7 @@ from cadquery import Location, Vector
 import cadkit, model as M, nose_opts as NO, island_check as IC
 
 PARTS, ASSY = M.build()
-REPLACED = ("Pi deck", "Nose camera mount", "Camera", "Radar (optional)", "Deck spacers", "Deck screw", "Camera cable")
+REPLACED = ("Pi deck", "Nose camera mount", "Camera", "Radar", "Deck spacers", "Deck screw")
 FRONT_TOP_SCREWS = ("Frame/Nose post screw L top", "Frame/Nose post screw R top", "Frame/Front post screw L top", "Frame/Front post screw R top")
 others = []
 for path, tl, pn, loc in cadkit.placed(ASSY, "Follow Drone 7-inch"):
@@ -44,6 +44,41 @@ def section_stiffness(part, x):
     return I
 
 
+def hits_with_drone(named):
+    """Every overlap between the (name, solid) pairs and the rest of the drone."""
+    hits = []
+    for name, s in named:
+        b = s.BoundingBox()
+        for path, o, ob in others:
+            if ob.xmin > b.xmax + 1 or b.xmin > ob.xmax + 1 or ob.ymin > b.ymax + 1 or b.ymin > ob.ymax + 1 or ob.zmin > b.zmax + 1 or b.zmin > ob.zmax + 1:
+                continue
+            v = s.intersect(o).Volume()
+            if v > 0.01:
+                hits.append((name, path, round(v, 2)))
+    return hits
+
+
+def in_view(D, part, mounted, DX):
+    """What the camera sees of the drone, the propeller discs, the printed part and the radar, out to 1 m."""
+    t = math.radians(D.TILT)
+    lens = np.array(D.to_drone(6.2, D.Y_CAM, D.LENS[2])) + np.array([DX, 0.0, 0.0])
+    fwd = np.array([math.cos(t), 0, -math.sin(t)]); up = np.array([math.sin(t), 0, math.cos(t)]); right = np.cross(fwd, up)
+    H, V = math.radians(62.1 / 2), math.radians(46.5 / 2)
+    vp, _ = part.tessellate(0.3, 0.3)
+    seen = {}
+    for path, P in view_pts + [("printed part", np.array([[p.x, p.y, p.z] for p in vp]))] + \
+            [(n, np.array([[p.x, p.y, p.z] for p in s.tessellate(0.3, 0.3)[0]])) for n, s in mounted if n.startswith("Radar")]:
+        d = P - lens
+        depth = d @ fwd
+        ok = (depth > 1.0) & (depth < 1000)
+        if not ok.any():
+            continue
+        inside = (np.abs(np.arctan2(d[ok] @ right, depth[ok])) < H) & (np.abs(np.arctan2(d[ok] @ up, depth[ok])) < V)
+        if inside.any():
+            seen[path] = int(inside.sum())
+    return seen
+
+
 def check(D):
     out = {"option": D.key, "title": D.title}
     t0 = time.time()
@@ -65,16 +100,7 @@ def check(D):
         shanks.append(part.intersect(cq.Solid.makeCylinder(1.45, 12.0, Vector(x, y, D.Z_DECKTOP - 12.0), Vector(0, 0, 1))).Volume())
     out["screw_shank_in_part_mm3"] = round(max(shanks), 3)
     mounted = [(n, s.moved(SHIFT)) for n, s in D.camera_and_radar()]
-    hits = []
-    for name, s in [("printed part", part)] + mounted:
-        b = s.BoundingBox()
-        for path, o, ob in others:
-            if ob.xmin > b.xmax + 1 or b.xmin > ob.xmax + 1 or ob.ymin > b.ymax + 1 or b.ymin > ob.ymax + 1 or ob.zmin > b.zmax + 1 or b.zmin > ob.zmax + 1:
-                continue
-            v = s.intersect(o).Volume()
-            if v > 0.01:
-                hits.append((name, path, round(v, 2)))
-    out["overlaps_with_drone"] = hits
+    out["overlaps_with_drone"] = hits_with_drone([("printed part", part)] + mounted)
     out["camera_radar_inside_part"] = [(n, round(part.intersect(s).Volume(), 3)) for n, s in mounted if part.intersect(s).Volume() > 0.01]
     out["gap_to_camera_plates_mm"] = round(min(part.distance(o) for p, o, ob in others if "Camera plate" in p), 2)
     bb = part.BoundingBox()
@@ -85,23 +111,16 @@ def check(D):
         allp = allp.fuse(s)
     piece = allp.intersect(cq.Solid.makeBox(1000, 1000, zt - zb, Vector(-500, -500, zb)))
     out["prop_clearance_mm"] = min(round(piece.distance(cq.Edge.makeLine(Vector(*M.MOTORS[k], zb), Vector(*M.MOTORS[k], zt))) - M.PROP_R, 1) for k in ("FL", "FR"))
-    t = math.radians(D.TILT)
-    lens = np.array(D.to_drone(6.2, D.Y_CAM, D.LENS[2])) + np.array([DX, 0.0, 0.0])
-    fwd = np.array([math.cos(t), 0, -math.sin(t)]); up = np.array([math.sin(t), 0, math.cos(t)]); right = np.cross(fwd, up)
-    H, V = math.radians(62.1 / 2), math.radians(46.5 / 2)
-    vp, _ = part.tessellate(0.3, 0.3)
-    seen = {}
-    for path, P in view_pts + [("printed part", np.array([[p.x, p.y, p.z] for p in vp]))] + \
-            [(n, np.array([[p.x, p.y, p.z] for p in s.tessellate(0.3, 0.3)[0]])) for n, s in mounted if n.startswith("Radar")]:
-        d = P - lens
-        depth = d @ fwd
-        ok = (depth > 1.0) & (depth < 1000)
-        if not ok.any():
-            continue
-        inside = (np.abs(np.arctan2(d[ok] @ right, depth[ok])) < H) & (np.abs(np.arctan2(d[ok] @ up, depth[ok])) < V)
-        if inside.any():
-            seen[path] = int(inside.sum())
-    out["things_in_camera_view"] = seen
+    out["things_in_camera_view"] = in_view(D, part, mounted, DX)
+    if D.CAM_TURN:                                  # the camera fits either way up: check the other way too
+        turn = D.CAM_TURN
+        D.turn_camera(0)
+        flipped = [(n, s.moved(SHIFT)) for n, s in D.camera_and_radar() if n.startswith("Camera")]
+        out["camera_connector_on_top"] = {
+            "overlaps_with_drone": hits_with_drone(flipped),
+            "camera_inside_part": [(n, round(part.intersect(s).Volume(), 3)) for n, s in flipped if part.intersect(s).Volume() > 0.01],
+            "things_in_camera_view": in_view(D, part, mounted, DX)}
+        D.turn_camera(turn)
     flat = D.to_print(design)
     isl, leaks, occ = IC.islands(flat)
     out["mid_air_regions"] = len(isl)
@@ -114,13 +133,14 @@ def check(D):
     out["face_width_mm"] = round(D.Y_FACE[1] - D.Y_FACE[0], 1)
     out["deck_section_mm4_at_x20"] = round(section_stiffness(part, 20.0), 1)
     out["seconds"] = round(time.time() - t0)
-    cq.exporters.export(cq.Workplane().add(flat), f"stl/Option {D.key}.stl", tolerance=0.01, angularTolerance=0.1)
+    folder = "stl" if D.key == M.NOSE_OPTION else "stl/superseded"        # the nose on the model, and the ones it replaced
+    cq.exporters.export(cq.Workplane().add(flat), f"{folder}/Option {D.key}.stl", tolerance=0.01, angularTolerance=0.1)
     return out
 
 
 if __name__ == "__main__":
     import os
-    os.makedirs("stl", exist_ok=True)
+    os.makedirs("stl/superseded", exist_ok=True)
     keys = sys.argv[1:] or [d.key for d in NO.OPTIONS]
     res = {}
     try:

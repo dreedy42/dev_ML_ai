@@ -1,9 +1,11 @@
-"""Check the three bracket options against the drone model v5 and against the bracket David printed.
+"""Check the bracket options against the drone model and against the first bracket David printed.
 
-Everything below is measured from the built solids. Mass is scaled from the printed one
-(slicer: 9.09 g for 10.51 cm3 at 4 walls, 30 % cubic infill). Stiffness is the post's bending
-stiffness for a load at the platform, from its real cross-sections every 1 mm, relative to the
-printed bracket (same plastic, so E cancels).
+Usage: python check_v2.py [option ...], for example python check_v2.py D3 for the bracket on the drone.
+
+Everything below is measured from the built solids. Mass is scaled from the first print
+(slicer: 9.09 g for 10.51 cm3 at 4 walls, 30 % cubic infill), except for an option printed solid, which gives its
+own density (g_per_cm3). Stiffness is the post's bending stiffness for a load at the platform, from its real
+cross-sections every 1 mm, relative to the first print. It compares shapes only: plastic and infill are left out.
 """
 import pathlib as _pathlib  # noqa: E402
 import sys as _sys  # noqa: E402
@@ -78,11 +80,11 @@ def compliance(secs, z_load):
     return cs, cf
 
 
-def check(name, solid, plat_z, gps_xyz, rise):
+def check(name, solid, plat_z, gps_xyz, rise, density=G_PER_CM3):
     r = {"name": name, "rise_mm": rise}
     r["valid"] = solid.isValid()
     r["volume_cm3"] = round(solid.Volume() / 1000, 2)
-    r["mass_g"] = round(solid.Volume() / 1000 * G_PER_CM3, 1)
+    r["mass_g"] = round(solid.Volume() / 1000 * density, 1)
     b = solid.BoundingBox()
     r["size_mm"] = [round(b.xlen, 1), round(b.ylen, 1), round(b.zlen, 1)]
     foot = solid.intersect(cq.Solid.makeBox(400, 400, V.FOOT_T + 0.01, Vector(-300, -200, V.Z0 - 0.005)))
@@ -146,7 +148,7 @@ for k, p in V.VARIANTS.items():
     s = V.build(p).val()
     solids[k] = s
     g = V.Geo(p)
-    results[k] = check(p["name"], s, g.ZP, g.GPS, p["rise"])
+    results[k] = check(p["name"], s, g.ZP, g.GPS, p["rise"], p.get("g_per_cm3", G_PER_CM3))
 cs0, cf0 = results["printed"]["_compliance"]
 for k, r in results.items():
     cs, cf = r.pop("_compliance")
@@ -157,6 +159,10 @@ for k, r in results.items():
         if kk != "name":
             print(f"   {kk:34s} {vv}")
 json.dump(results, open("results/v2_checks" + ("_" + "_".join(sys.argv[1:]) if len(sys.argv) > 1 else "") + ".json", "w"), indent=1)
+# the bracket on the drone goes in stl/, everything it replaced in stl/superseded/
+STL = {"D3": "stl/GPS bracket D3 keyed.stl", "C2": "stl/superseded/GPS bracket C flush (printed).stl"}
 for k, s in solids.items():
-    cq.exporters.export(cq.Workplane().add(V.to_print(s)), "stl/GPS bracket " + ("C flush (printed)" if k == "C2" else "option " + k) + ".stl", tolerance=0.01, angularTolerance=0.1)
+    out = _pathlib.Path(STL.get(k, f"stl/superseded/GPS bracket option {k}.stl"))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    cq.exporters.export(cq.Workplane().add(V.to_print(s)), str(out), tolerance=0.01, angularTolerance=0.1)
 print("\nSTL written")

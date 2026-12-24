@@ -406,6 +406,11 @@
   "lowest_point_z": 4.9,
   "prop_clearance_mm": 8.7,
   "things_in_camera_view": {},
+  "camera_connector_on_top": {
+   "overlaps_with_drone": [],
+   "camera_inside_part": [],
+   "things_in_camera_view": {}
+  },
   "mid_air_regions": 0,
   "mesh_leaks": 0,
   "overhang_mm2": 109.2,
@@ -417,6 +422,6 @@
   ],
   "face_width_mm": 78.9,
   "deck_section_mm4_at_x20": 41.2,
-  "seconds": 14
+  "seconds": 25
  }
 }

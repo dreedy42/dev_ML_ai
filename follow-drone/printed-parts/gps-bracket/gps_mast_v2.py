@@ -6,6 +6,11 @@ What changes (David, 17 Dec, after test-fitting the printed one):
   * the foot stops 3.4 mm in front of the screw, so it clears the battery pad; no buttress in front of the screw
   * platform top 63.5 mm above the top plate (was 76.2)
   * thinner post and a smaller base
+
+Third round, D3 (23 Dec): the open-frame bracket David picked in the second round (C flush) cracked from a light tap,
+because its arm is two thin rails printed on their side. D3 keeps the foot, the screw and the height, and has a
+solid 6.5 mm arm, a 3.5 mm platform, and a rim on three sides so the GPS fits one way round only. This is the
+bracket on the drone. The others are kept for reference.
 Drone axes: x forward, y left, z up, mm.
 """
 import math
@@ -40,7 +45,15 @@ VARIANTS = {
     # so the post moves 1.8 mm inboard and gets a pocket where it now passes the screw head
     "C2": dict(name="C  Open frame, flush", rise=63.5, post_t=5.0, base_w=12.5, top_w=8.0, lean=9.0, plat=22.0, plat_t=2.0,
                ties=(), windows=True, rail=2.8, head_clear=19.5 - 5.0 - HOLE[1], head_pocket=True),
+    # C flush without the windows. The extra thickness goes on the outboard side, 1.5 mm past the top plate's edge, so the
+    # side facing the screw and the battery pad has not moved. Printed solid in ASA: 8.1 g in the slicer.
+    "D3": dict(name="D3  Solid arm, keyed rim", rise=63.5, post_t=6.5, base_w=12.5, top_w=8.0, lean=9.0, plat=24.0, plat_t=3.5,
+               ties=(), windows=False, head_clear=19.5 - 5.0 - HOLE[1], head_pocket=True, rim=True, g_per_cm3=1.04),
 }
+CURRENT = "D3"                    # the bracket on the drone: ../../cad/model.py draws this one
+
+RIM_T, RIM_H = 1.7, 3.0           # D3's rim round the GPS: wall thickness and height
+RIM_INNER = 20.6                  # between its side walls, for the 20 mm GPS
 
 
 class Geo:
@@ -77,6 +90,21 @@ def yz_prism(pts, x0, x1):
 
 def box(x0, x1, y0, y1, z0, z1):
     return cq.Workplane("XY").add(cq.Solid.makeBox(x1 - x0, y1 - y0, z1 - z0, Vector(x0, y0, z0)))
+
+
+def add_rim(body, g):
+    """Rim on the rear and both sides of the platform, open at the front for the cable, with an arrow towards the nose."""
+    zt, side = g.ZP + g.p["plat_t"], (g.p["plat"] - RIM_INNER) / 2
+    body = body.union(box(g.PX0, g.PX0 + RIM_T, g.PY0, g.Y_OUT, zt, zt + RIM_H))
+    body = body.union(box(g.PX0, g.PX1, g.PY0, g.PY0 + side, zt, zt + RIM_H))
+    body = body.union(box(g.PX0, g.PX1, g.Y_OUT - side, g.Y_OUT, zt, zt + RIM_H))
+    body = body.cut(box(g.PX0 - 1, g.PX0 + RIM_T + 0.01, g.TIE_Y - TIE_W / 2, g.TIE_Y + TIE_W / 2, g.ZP - 1, zt + RIM_H + 1))
+    xa, ya, z = g.PX1 - 3.0, g.Y_OUT - side / 2, zt + RIM_H - 0.6               # the arrow is 0.6 mm deep in the outboard wall
+    shaft = [(xa, ya - 0.6), (xa - 6, ya - 0.6), (xa - 6, ya + 0.6), (xa, ya + 0.6)]
+    head = [(xa + 2, ya), (xa, ya - side / 2 + 0.15), (xa, ya + side / 2 - 0.15)]
+    for pts in (shaft, head):
+        body = body.cut(cq.Workplane("XY").workplane(offset=z).polyline(pts).close().extrude(1))
+    return body
 
 
 def build(p):
@@ -118,6 +146,8 @@ def build(p):
     body = body.cut(box(gx0 - 1, g.XF1 + 1, g.TIE_Y - TIE_W / 2, g.TIE_Y + TIE_W / 2, ZP - TIE_T, ZP))
     body = body.cut(box(g.PX1 - 1.2, g.PX1 + 1, g.TIE_Y - TIE_W / 2, g.TIE_Y + TIE_W / 2, ZP - 1, ZP + p["plat_t"] + 1))
     body = body.cut(box(g.PX0 - 1, g.PX0 + 1.2, g.TIE_Y - TIE_W / 2, g.TIE_Y + TIE_W / 2, ZP - 1, ZP + p["plat_t"] + 1))
+    if p.get("rim"):
+        body = add_rim(body.clean(), g)
     return body.clean()
 
 

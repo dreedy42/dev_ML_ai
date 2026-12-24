@@ -8,18 +8,18 @@ A Raspberry Pi 5 on the drone reads the camera, finds the target in each frame, 
 
 ## Status
 
-**Nothing here has flown.** This is a project in progress, and the table says how far each part has got.
+**The drone flies by hand. It has not followed anyone yet.** The table says how far each part had got on 23 December 2026.
 
 | Part | State |
 |---|---|
 | Vision pipeline (camera, detector, tracker, controller, MAVLink output) | Runs on a PC with a webcam, a video file, a built-in test scene or a closed-loop simulation that follows a walking person. 73 tests pass. |
 | Target detectors | Printed ArUco marker and colour blob work. A YOLOv8 person detector runs on the CPU through OpenCV. It tracks several people at once and stays locked on one. |
-| Neural-network person detector on the AI HAT+ 2 | Not started. |
-| Running on the Raspberry Pi 5 | Code and settings written (picamera2 camera source, `config/pi5.yaml`), tested against a stand-in for the camera library. Not run on the Pi yet. |
+| Neural-network person detector on the AI HAT+ 2 | Written, and first run on the Pi's AI HAT+ 2 on 18 December. It is in [pull request 3](https://github.com/dreedy42/dev_ML_ai/pull/3), not merged here yet. |
+| Running on the Raspberry Pi 5 | Code and settings written (picamera2 camera source, `config/pi5.yaml`), tested against a stand-in for the camera library. The camera works on the Pi, but the full program has not been run with it there yet. |
 | Simulator (ArduPilot SITL) | Flown against ArduCopter SITL: follows a walking person, sends nothing outside GUIDED, picks the person up again on switching back, holds still on low battery. See [`vision/`](vision/README.md#results-against-ardupilot-sitl). |
-| Airframe CAD | Revision 6: the printed nose (option 4C, with the radar sliding in, open front, held by an M3 bolt and nut) and GPS bracket are in the model, and the front screws are where David's photos put them. Passes its dimension, photo and collision checks (see [`cad/`](cad/)). |
-| 3D-printed parts | GPS bracket and three versions of the Pi deck with camera and radar nose printed. Not fitted yet. See [`printed-parts/`](printed-parts/). |
-| Flight testing | Not started. |
+| Airframe CAD | Revision 6, updated on 23 December to match the drone: GPS bracket D3, camera and radar nose option 4G, and the regulator and USB-C cable that power the Pi. Passes its dimension, photo and collision checks (see [`cad/`](cad/)). |
+| 3D-printed parts | GPS bracket D3 is printed and on the drone. Nose option 4G was printed on 23 December; the camera has not been tried in it yet. See [`printed-parts/`](printed-parts/). |
+| Flight testing | Flown by hand in Stabilize and AltHold on 22 and 23 December, without the Pi on board. Loiter (GPS position hold) went wrong on the first try because the compass was mounted backwards. That is fixed and checked on the ground, and Loiter is the next flight. The follow code has not flown the drone. |
 
 ## How it works
 
@@ -53,13 +53,13 @@ The code never arms, takes off or changes flight mode.
 | Camera | Arducam 8 MP IMX219 autofocus (B0393), tilted 15° down on the nose |
 | GPS and compass | MicoAir M10G-5883 |
 | Receiver | RadioMaster XR1 |
-| Radar (optional) | Hi-Link HLK-LD2450 |
+| Radar (optional) | Hi-Link HLK-LD2450. Not wired yet. |
 | Battery | 6S 2000 mAh |
-| Also on board | Remote ID module, 5 V BEC for the Pi |
+| Also on board | Remote ID module; Matek BEC12S-PRO regulator, which feeds the Pi 5 V through its USB-C socket |
 
-Estimated weight from published part weights and the slicer weights of the printed parts: 864 g without the battery, 1,203 g with it (revision 6, from [`cad/facts.json`](cad/facts.json)).
+Estimated weight from published part weights and the slicer weights of the printed parts: 873 g without the battery, 1,212 g with it (from [`cad/facts.json`](cad/facts.json)).
 
-![Where each part sits (drawn for revision 4; the Pi deck and nose have changed since)](docs/images/layout.png)
+![Where each part sits](docs/images/layout.png)
 
 ## What is in this folder
 
@@ -87,33 +87,35 @@ The last command opens a window with a drawn target moving on a known path, the 
 
 ## The CAD model
 
-The airframe is written as code: one Python file builds 112 unique parts and places 182 of them, and scripts check the result before anything is exported.
+The airframe is written as code: one Python file builds 106 unique parts and places 170 of them, and scripts check the result before anything is exported.
 
 | Check | Result | Output |
 |---|---|---|
-| Published dimensions (frame, motors, boards, battery) | 24 of 24 within tolerance | [`cad/results/verify.txt`](cad/results/verify.txt) |
-| Frame outline against 8 product photos | Overlap 0.89 to 0.93 (1.00 would be a perfect match) | [`cad/results/match.txt`](cad/results/match.txt) |
-| Collisions | 182 placed parts, 367 neighbouring pairs tested, 44 pairs share more than 1 mm3 | [`cad/results/clash.txt`](cad/results/clash.txt) |
+| Published and measured dimensions (frame, motors, boards, battery, printed parts) | 31 of 31 within tolerance | [`cad/results/verify.txt`](cad/results/verify.txt) |
+| Frame outline against 8 product photos | Overlap 0.86 to 0.91 (1.00 would be a perfect match) | [`cad/results/match.txt`](cad/results/match.txt) |
+| Collisions | 170 placed parts, 332 neighbouring pairs tested, 29 pairs share more than 1 mm³ | [`cad/results/clash.txt`](cad/results/clash.txt) |
 
-None of the 44 is two rigid parts colliding. Each one is a wire, cable, strap, foam pad or surface marking drawn through its neighbour, or a screw inside the post it threads into.
+None of the 29 is two rigid parts colliding. Each one is a wire, cable, strap or the rubber battery pad drawn through its neighbour, or a screw inside the post it threads into.
 
 What the model says about the layout:
 
-- Overall size 340 x 417 x 94 mm.
+- Overall size 340 x 417 x 107 mm.
 - The flight stack is 17.4 mm tall in a 20 mm bay.
-- Smallest gap from any part to a propeller's swept circle: 12.4 mm. Propeller to propeller: 21.9 mm.
-- The centre of gravity is 13.7 mm ahead of the centre of thrust.
+- Smallest gap from any part to a propeller's swept circle: 8.7 mm, from the printed nose to the front-left propeller. Propeller to propeller: 21.9 mm.
+- The centre of gravity is 12.8 mm ahead of the centre of thrust.
+- About 8 minutes of hovering on the 6S 2000 mAh battery, worked out from the motor maker's thrust table.
 
 | | |
 |---|---|
 | ![Top view with propeller clearance](docs/images/top.png) | ![Side view with heights](docs/images/side.png) |
 | ![Computer stack and camera](docs/images/stack.png) | ![Battery and power connector](docs/images/battery.png) |
 
-**Still estimates, to be measured on the real frame before printing anything:**
+**Still estimates, to be checked on the real drone:**
 
-- The bay width at the ESC. The model leaves 0.2 mm of spare room (44.2 mm against a 44.0 mm board), and that figure comes from photos.
-- The rear battery-strap slot. It traces at 14 mm long and the strap is drawn 20 mm wide.
+- The gap between the nose and the front-left propeller. Turn the propeller by hand past the nose before the first flight with it on.
 - The gap between the battery and the Pi stack, 1.7 mm in the model.
+- Where the 5 V regulator sits in the rear bay. Its size is the maker's.
+- The heights inside the GPS, which decide how deep it sits in the bracket's 3 mm rim.
 - Side-panel detail, exact arm-bolt positions, bumper thickness, and the slots hidden under the battery pad.
 
 To look at the model:
@@ -138,21 +140,17 @@ The full list, with where each rule lives in the code, is in the [code guide](CO
 
 ## Known problems
 
-Found by running the controller against a simulated target. None is fixed yet.
+Running the controller against a simulated target turned up five problems. Four are fixed: turn commands that flickered at the edge of the dead zone, a forward speed limit below walking pace, a forward loop that ran past the target range, and every third command being dropped. One is left:
 
-1. **Turn commands flicker near the centre.** The PID takes its derivative after the dead zone is applied, so the derivative jumps each time the error crosses the edge of the dead zone.
-2. **The forward speed limit is 1 m/s.** That is slower than walking pace, so the drone would fall behind a person walking away.
-3. **The forward loop overshoots.** Its integral term carries it past the target range.
-4. **The GUIDED check is slow to update.** The flight mode is read from heartbeats, which arrive about once a second.
-5. **Commands are capped at 20 Hz on a 30 Hz loop.** Every third command is dropped, so their spacing is uneven.
+- **The GUIDED check is slow to update.** The flight mode is read from heartbeats, which arrive about once a second, so the code can go on sending for up to a second after the pilot switches away. ArduPilot ignores those commands outside GUIDED, so they do not move the drone.
 
 ## Next steps
 
-1. Fix the five problems above and tune the gains in SITL.
-2. Write the Raspberry Pi 5 camera pipeline and calibrate the camera.
-3. Add a neural-network person detector on the AI HAT+ 2 behind the existing `detect(frame)` interface.
-4. Measure the real frame against the model, then print the Pi deck and the nose mount.
-5. Bench tests with the propellers off, then first hover tests.
+1. Fly Loiter by hand.
+2. Fit nose option 4G with the Pi, camera and regulator. Check the front-left propeller clears it, then calibrate the compass again.
+3. Run the whole program on the Pi: calibrate the camera, then connect the flight controller, with the propellers off.
+4. Merge the AI HAT+ 2 person detector and test it on the bench.
+5. First follow flights behind a large marker board on a pole, which is what `config/pi5.yaml` is set up for.
 6. Later: radar and camera fusion, precision landing.
 
 ## Credits and notes

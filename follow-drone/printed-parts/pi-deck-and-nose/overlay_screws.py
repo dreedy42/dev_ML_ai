@@ -27,7 +27,7 @@ for f in sec.Faces():
             n = max(4, int(e.Length() / 0.5))
             pts += [e.positionAt(t).toTuple() for t in np.linspace(0, 1, n)]
         loops.append((w.isSame(f.outerWire()), np.array(pts)))
-font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 34)
+font = ImageFont.truetype(cadkit.font_path(bold=True), 34)
 tiles = []
 for name in ("top", "front_noprops"):
     rgb = Image.open(os.path.join(PHOTOS, f"{name}.jpg")).convert("RGB")

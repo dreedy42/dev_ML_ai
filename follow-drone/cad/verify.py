@@ -2,7 +2,8 @@
 import math
 import json
 import numpy as np
-from cadquery import Location
+import cadquery as cq
+from cadquery import Location, Vector
 import model
 
 PARTS, ASSY = model.build()
@@ -98,9 +99,11 @@ chk("Camera hole pattern, wide x tall", (2 * max(abs(y) for y, z in model.CAM_HO
 chk("Camera holes: far pair to board edge", (dim("Camera board")[2] / 2 + hz[0],), (2.0,), 0.1, "Pi Camera V2: 2 mm (assumed)")
 chk("M10G-5883 GPS", bbox_assy("MicoAir M10G-5883 GPS"), (20.0, 20.0, 7.8), src="MicoAir: 20 x 20 x 7.8")
 _bv = PARTS["GPS mast bracket (3D print)"][0]
-_c2 = json.load(open("../printed-parts/gps-bracket/results/v2_checks_C2.json"))["C2"]
-chk("GPS bracket (C flush) volume (cm3)", (round(_bv.Volume() / 1000, 2),), (_c2["volume_cm3"],), 0.005, "the printed option's check: v2_checks_C2.json")
-chk("GPS bracket platform top above top plate", (round(_bv.BoundingBox().zmax - model.Z_ROOF, 1),), (63.5,), 0.05, "David: 0.5 in lower than the first print")
+_gv = model.GB.VARIANT
+_gc = json.load(open(f"../printed-parts/gps-bracket/results/v2_checks_{_gv}.json"))[_gv]
+chk(f"GPS bracket ({_gv}) volume (cm3)", (round(_bv.Volume() / 1000, 2),), (_gc["volume_cm3"],), 0.005, f"the printed option's check: v2_checks_{_gv}.json")
+_plat = _bv.intersect(cq.Solid.makeBox(1, 1, 60, Vector(model.GPS_X - 0.5, model.GPS_Y - 0.5, model.Z_ROOF + 40))).BoundingBox().zmax     # measured in the middle: D3 has a rim
+chk("GPS bracket platform top above top plate", (round(_plat - model.Z_ROOF, 1),), (63.5,), 0.05, "David: 0.5 in lower than the first print")
 _nose = PARTS["Pi deck with camera and radar nose (3D print)"][0]
 _opts = json.load(open("../printed-parts/pi-deck-and-nose/results/options_checks.json"))
 chk(f"Printed nose, option {model.NOSE_OPTION}, volume (cm3)", (round(_nose.Volume() / 1000, 2),), (_opts[model.NOSE_OPTION]["volume_cm3"],), 0.005, "the printed option's check: options_checks.json")
@@ -114,6 +117,7 @@ chk("Front standoffs: x, half-spacing", model.FRONT_XY, (round(_fx, 1), round(_f
 chk("Nose standoffs: x, half-spacing", model.NOSE_XY, (round(_nx, 1), round(_ny, 1)), 0.05, "David's top and front photos")
 chk("LD2450 radar board", dim("Radar board")[1:], (44.0, 15.0), src="Hi-Link: 15 x 44")
 chk("XR1 receiver", bbox_assy("RadioMaster XR1 receiver"), (20.0, 13.0, 3.0), src="RadioMaster: 20 x 13 x 3")
+chk("Matek BEC12S-PRO", bbox_assy("Matek BEC 5V"), (35.0, 24.0, 5.5), src="shops' listing: 35 x 24 x 5.5")
 chk("Remote ID module", dim("Remote ID module"), (30.0, 39.0, 13.0), src="Holy Stone: 39 x 30 x 13")
 chk("Capacitor 1000 uF 35 V", (dim("Capacitor 1000uF 35V")[1], dim("Capacitor 1000uF 35V")[0]), (20.0, 12.5), src="Panasonic FR: 12.5 x 20")
 
@@ -150,7 +154,7 @@ out = {}
 is_prop = lambda p, t: t.startswith("Propeller")
 groups = {
     "Pi 5, cooler and AI HAT+ 2": lambda p, t: t == "Pi 5 computer stack",
-    "Pi deck with camera and radar nose": lambda p, t: t.startswith("Pi deck") or t in ("Camera", "Radar (optional)"),
+    "Pi deck with camera and radar nose": lambda p, t: t.startswith("Pi deck") or t in ("Camera", "Radar (optional)", "Radar bolt and nut"),
     "Pi wiring (power and serial leads)": lambda p, t: t in ("Pi power lead", "MAVLink serial lead"),
     "Battery and straps": lambda p, t: t in ("Battery", "Battery strap front", "Battery strap rear"),
     "GPS and its bracket": lambda p, t: t in ("GPS", "GPS mast bracket"),
@@ -201,7 +205,7 @@ facts = {
     "camera_x": round(float(cam[:, 0].max()), 1),
     "receiver_antenna_z": [round(float(ant[:, 2].min()), 1), round(float(ant[:, 2].max()), 1)],
     "camera_cable_used": round(cable_len, 0), "camera_cable_on_list": 200,
-    "camera_tilt_deg": model.NOSE["design"].TILT, "printed_nose_option": model.NOSE_OPTION,
+    "camera_tilt_deg": model.NOSE["design"].TILT, "printed_nose_option": model.NOSE_OPTION, "gps_bracket_option": model.GB.VARIANT,
     "printed_nose_x_range": [round(float(nose[:, 0].min()), 1), round(float(nose[:, 0].max()), 1)],
     "printed_nose_lowest_z": round(float(nose[:, 2].min()), 1),
     "part_dx_from_design": round(model.PART_DX, 1), "nose_dx_from_drawing": round(model.NOSE_DX, 1),

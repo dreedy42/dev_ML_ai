@@ -1,55 +1,86 @@
 # Printed parts
 
-Parts designed for this drone and printed in PLA on a Sovol SV08 MAX. Each is built as code (CadQuery) against the drone model in [`../cad`](../cad/), checked against that model, and checked layer by layer for printing before it goes to the printer.
+Parts designed for this drone and printed on a Sovol SV08 MAX: the first ones in PLA, the ones on the drone in ASA, which is tougher and stands more heat. Each is built as code (CadQuery) against the drone model in [`../cad`](../cad/), checked against that model, and checked layer by layer for printing before it goes to the printer.
 
 New to the printer? See [HOW_TO_PRINT.md](HOW_TO_PRINT.md).
 
 ## Status
 
-**None of these has flown.** "Printed" means the part exists. "Fitted" means it has been bolted on the real frame.
+"Printed" means the part exists. "Fitted" means it has been bolted on the real frame. Up to date on 23 December 2026.
 
 | Part | State | File to print | Fasteners |
 |---|---|---|---|
-| GPS bracket, C flush | Printed. Not fitted yet. Replaces the first 76 mm version, which fitted but pressed on the battery pad. | [`gps-bracket/stl/GPS bracket C flush (printed).stl`](gps-bracket/stl/) | The frame's rear-left top-plate screw. Zip ties for the GPS lead and the receiver antenna. |
-| Pi deck with camera and radar nose (solid) | Printed, for a first test fit | [`pi-deck-and-nose/stl/Pi deck with camera and radar nose (solid).stl`](pi-deck-and-nose/stl/) | 4 × M3×12 in place of the four front top-plate screws. 4 × M2×8 self-tapping for the camera. One 2.5 mm zip tie for the radar. |
-| X deck, option 4 (camera and radar) | Printed. Not fitted yet. | [`pi-deck-and-nose/stl/Option 4.stl`](pi-deck-and-nose/stl/) | As above |
-| X deck, option 4C (radar slides in, open front, held by an M3 bolt and nut) | Designed and checked; first print started 18 Dec. This is the nose now shown on the CAD model. | [`pi-deck-and-nose/stl/Option 4C.stl`](pi-deck-and-nose/stl/) | As above, with one M3×30 bolt and nut down through both rails past the radar's end in place of the zip tie |
-| X deck, option 9 (camera on the centre line, no radar) | Printed. Not fitted yet. | [`pi-deck-and-nose/stl/Option 9.stl`](pi-deck-and-nose/stl/) | As above, without the zip tie |
+| **GPS bracket D3, keyed** | Printed in ASA and fitted. On the CAD model. | [`gps-bracket/stl/GPS bracket D3 keyed.stl`](gps-bracket/stl/) | The frame's rear-left top-plate screw. Zip ties round the arm for the GPS lead and the receiver antenna. |
+| **Pi deck with camera and radar nose, option 4G** | Printed in ASA on 23 December. The camera has not been tried in it yet. On the CAD model. | [`pi-deck-and-nose/stl/Option 4G.stl`](pi-deck-and-nose/stl/) | 4 × M3×12 in place of the four front top-plate screws. One M3×30 bolt and nut for the radar. No camera screws. |
+| Camera fit test for 4G (grooves 25.9, 26.1 and 26.4 mm wide) | Drawn, not printed | [`pi-deck-and-nose/stl/Option 4G camera fit test x3.stl`](pi-deck-and-nose/stl/) | None |
+
+### Replaced parts
+
+Kept for reference in the `superseded/` folders ([GPS bracket](gps-bracket/stl/superseded/), [nose](pi-deck-and-nose/stl/superseded/)). Don't print these for the drone.
+
+| Part | Why it was replaced |
+|---|---|
+| GPS bracket, first print (76 mm) | Its foot pressed on the battery pad. |
+| GPS bracket, C flush | It cracked. Its arm was two rails of only about 2.8 × 5 mm. |
+| Nose, solid | Heavy (22.5 g) and bulky, and drawn before the real screw positions were measured. |
+| Nose options 4 and 9 | Lighter, but the radar needed a zip tie (4) or had no place (9), and the camera needed four tiny screws. |
+| Nose option 4C | The camera still needed its screws. |
+| Nose option 4D | The camera slid in without screws, but jammed in its grooves. |
+| Nose option 4E | The camera was loose, and its cable had to fold hard over the deck. |
+| Nose option 4F | The camera spread the grooves, and with the camera the right way up its cable hit the mount. |
+| GPS bracket options A, B and C, nose options 1 to 3, 5 to 8 and 10 | Drawn to compare, never printed. |
 
 ## GPS bracket
 
+![The D3 bracket on the drone](images/gps_bracket_d3_keyed.jpg)
+
+The GPS has to sit high and away from the motor wires and the Pi. The bracket stands on the rear-left top-plate screw and holds the 20 × 20 mm GPS on a small platform. It prints lying on its side.
+
+**D3 is the one on the drone.** Its arm is solid and 6.5 mm thick, and its platform is 3.5 mm thick. A 3 mm rim holds the GPS on three sides. The fourth side is open for the cable and points at the nose, and so does an arrow on the rim.
+
+**Fitting the GPS:** put it in with its own arrow towards the nose and its cable out of the open side, then zip-tie the cable down the arm. The compass is inside the GPS, so a GPS that is turned round makes the drone fly the wrong way in Loiter. Calibrate the compass again whenever the GPS or anything near it has moved.
+
+| | First print | C flush | D3 keyed |
+|---|---|---|---|
+| Platform height above the top plate | 76.2 mm | 63.5 mm | 63.5 mm |
+| Mass (slicer) | 9.1 g, PLA | 4.7 g, PLA | 8.1 g, ASA |
+| Gap to the battery pad | overlaps it by 24 mm³ | 2.4 mm | 2.4 mm |
+| Clearance to the rear-left propeller | 12.6 mm | 16.8 mm | 15.3 mm |
+| Stiffness of the shape, side to side / fore and aft | 100 % / 100 % | 21 % / 47 % | 88 % / 74 % |
+
+All three clear every other part of the drone (except the first one's foot on the battery pad) and leave room for the screw head and for a 5 mm hex driver straight down onto the screw. Numbers from [`v2_checks_D3.json`](gps-bracket/results/v2_checks_D3.json) and [`v2_checks_C2.json`](gps-bracket/results/v2_checks_C2.json).
+
+The three slimmer options that were drawn after the first print, before C flush and D3:
+
 ![The three slimmer options next to the first print](images/gps_bracket_options.jpg)
-
-The GPS has to sit high and away from the motor wires and the Pi. The bracket stands on the rear-left top-plate screw and holds the 20 × 20 mm GPS on a small platform, with zip-tie slots for its lead and for the receiver antenna. It prints lying on its side.
-
-The first version (76 mm tall) fitted, but its foot pressed on the battery pad and it was heavier than it needed to be. Three slimmer options came next, 12.7 mm shorter. The chosen one, **C flush**, has an open frame and an outer face flush with the edge of the top plate.
-
-| | First print | C flush |
-|---|---|---|
-| Platform height above the top plate | 76.2 mm | 63.5 mm |
-| Mass | 9.1 g (slicer) | 3.8 g (estimate) |
-| Gap to the battery pad | overlaps it by 24 mm³ | 2.4 mm |
-| Clearance to the rear-left propeller | 12.6 mm | 16.8 mm |
-| Stiffness, side to side / fore and aft | 100 % / 100 % | 21 % / 47 % |
-
-Every option passed: no overlap with any other part of the drone, room for the screw head and for a 5 mm hex driver straight down onto the screw. Numbers from [`gps-bracket/results/v2_checks_C2.json`](gps-bracket/results/v2_checks_C2.json).
-
-![C flush on the drone](images/gps_bracket_c_flush.jpg)
 
 ## Pi deck with camera and radar nose
 
-![The solid version on the drone](images/pi_deck_nose_solid.jpg)
+![Option 4G on the drone](images/slide_both_4G.jpg)
 
 One part carries the Raspberry Pi 5, the camera and the radar. It is held only by the four screws on the front of the top plate, which get 4 mm longer (M3×12) to go through it. It replaces the kit's camera mount and a separate Pi deck.
 
-- **Camera.** The Arducam IMX219 board screws onto the face with four M2×8 self-tapping screws, aimed **15° down**, which is what the follow code expects (`config/pi5.yaml`). Nothing on the drone is inside its 62 × 46° view.
-- **Radar.** The HLK-LD2450 (44 × 15 mm) slides in from the left end with its top edge in a groove and its bottom edge in a groove with a sloped front wall, until it meets the end stop by the camera. The front is open, so nothing covers the antennas. In option 4C the board stands 5 mm in front of the face, which leaves room for the parts and connector on its back (the cable leaves at the open end) and keeps both rails joined to the face along their length; an earlier cut of 4C left the face open behind the radar, and the bottom rail then hung in mid-air, which OrcaSlicer flagged as a floating cantilever. An M3×30 bolt runs down through both rails just past the board's end, with a nut underneath, so it can't slide out. Its mounting holes are not in the maker's drawing, so it slides in instead of being screwed on.
+- **Camera.** The Arducam IMX219 board slides down into two side grooves and needs no screws. It is aimed **15° down**, which is what the follow code expects (`config/pi5.yaml`). Nothing on the drone is inside its 62 × 46° view.
+- **Camera ribbon.** With the camera the right way up, its connector is at the bottom. The ribbon leaves through a slot under the camera and comes up behind the face to the Pi. Thread the ribbon through the slot first, then clip it into the camera, then slide the camera down. The camera also fits upside down.
+- **Radar.** The HLK-LD2450 (44 × 15 mm) slides in from the left end with its top edge in a groove and its bottom edge in a groove with a sloped front wall, until it meets the end stop by the camera. The front is open, so nothing covers the antennas. From option 4C on, the board stands 5 mm in front of the face, which leaves room for the parts and connector on its back (the cable leaves at the open end) and keeps both rails joined to the face along their length; an earlier cut of 4C left the face open behind the radar, and the bottom rail then hung in mid-air, which OrcaSlicer flagged as a floating cantilever. An M3×30 bolt runs down through both rails just past the board's end, with a nut underneath, so it can't slide out. Its mounting holes are not in the maker's drawing, so it slides in instead of being screwed on.
 - **Fixed 18 Dec:** until then the script that builds the options also cut away everything on the face's front, so the rails and lips that should hold the radar were missing from the printed options 1 to 5.
 - **Deck.** The Pi's four M2.5 holes, with the deck top at the same height as before. The rear of the deck rests on the battery pad.
 
+### From option 4 to 4G
+
+| Option | What changed | What the print showed |
+|---|---|---|
+| 4C | The radar slides in and an M3 bolt holds it, instead of a zip tie | The camera was still held by four tiny screws |
+| 4D | The camera slides in too, no camera screws | The camera jammed: the parts on its back were wider than the opening |
+| 4E | Face open behind the whole camera board, looser grooves | The camera was loose, and the ribbon had to fold hard over the deck |
+| 4F | Camera 5 mm lower, an opening for the ribbon, snugger grooves, a radar groove that prints cleaner | The board spread the grooves, and the ribbon hit the mount with the camera the right way up |
+| **4G** | Grooves 26.4 mm wide for the 25 mm board, a ribbon slot under the camera, and a 3 mm bar under the slot so the sides can't flex | Not tried with the camera yet |
+
+Option 4G weighs 20.6 g in the slicer. Its face is longer on the drone's left to hold the radar bolt, so it passes 8.7 mm from the front-left propeller in the model (13.5 mm for option 4). Turn that propeller by hand past the nose before the first flight with it on.
+
 ### Lighter versions
 
-The solid version weighs 22.5 g and looked bulky on the drone, so ten lighter ones were drawn. All ten use the same screws and passed the same checks.
+The first version was solid. It weighs 22.5 g and looked bulky on the drone, so ten lighter ones were drawn. All ten use the same screws and passed the same checks.
 
 ![Ten lighter options](images/pi_deck_nose_10_options.jpg)
 
@@ -66,7 +97,7 @@ The solid version weighs 22.5 g and looked bulky on the drone, so ten lighter on
 | **9** | **Camera centred, X deck** | **12.1 g (slicer)** | no | 40 mm |
 | 10 | Camera centred, thin ladder | 8.8 g | no | 40 mm |
 
-The estimates assume the same density as the solid version. The slicer weighs thin bars about 3 g heavier, because they are mostly outer wall. Options 4 and 9 were printed.
+The estimates assume the same density as the solid version. The slicer weighs thin bars about 3 g heavier, because they are mostly outer wall. Options 4 and 9 were printed, and option 4 grew into 4G.
 
 ### Matching the real screws
 
@@ -82,9 +113,9 @@ So the ten options have looser holes than the solid version. The front holes are
 
 ![Option 4 over David's photos, holes on his screws](images/option_4_on_the_real_screws.jpg)
 
-Revision 6 of the drone model uses the photo averages, so the printed parts sit 2.7 mm further back on it than they were drawn. All ten options were checked again there and all ten pass: no overlap with the drone, screw shanks clear of the part, nothing in the camera's view, nothing printed in mid-air. The nearest propeller is 13.5 mm away for the options with radar and 17.1 mm for the camera-centred ones.
+Revision 6 of the drone model uses the photo averages, so the printed parts sit 2.7 mm further back on it than they were drawn. All fifteen options (1 to 10 and 4C to 4G) are checked there and all pass: no overlap with the drone, screw shanks clear of the part, nothing in the camera's view, nothing printed in mid-air. The nearest propeller is 8.7 mm away for 4C to 4G, 17.1 mm for the camera-centred ones and 13.5 mm for the rest.
 
-Each printed version is also saved as its own STEP file, placed where it sits on the drone, in [`../cad/step/printed_parts_v6/`](../cad/step/printed_parts_v6/).
+The current parts and the main replaced ones are also saved as STEP files, placed where they sit on the drone, in [`../cad/step/printed_parts_v6/`](../cad/step/printed_parts_v6/).
 
 The solid version was printed before this check, with round front holes 20.4 mm apart. If both of its front screws will not go in, drill those two holes out to 4 mm.
 
@@ -106,9 +137,16 @@ They use the drone model in `../cad`, so install its requirements first (`pip in
 
 ```
 cd pi-deck-and-nose
-python check_deck_nose.py      # the solid version: checks, then writes its STL to stl/
-python check_opts.py           # all ten options (or: python check_opts.py 4 9)
-python figs_opts.py            # the sheet of options in ../images/
+python check_opts.py 4G        # the current nose: checks, then writes its STL to stl/ (no name: every option, the old ones to stl/superseded/)
+python figs_slide_both_4G.py   # its picture in ../images/
+python check_deck_nose.py      # the first, solid version
+python figs_opts.py            # the sheet of ten options in ../images/
+```
+
+```
+cd gps-bracket
+python check_v2.py D3          # the current GPS bracket: checks, then writes its STL to stl/
+python figs_d3.py              # its picture in ../images/
 ```
 
 `photo_measure.py`, `overlay_screws.py` and `../cad/match_own_photos.py` need David's photos of the frame, which are not kept here. Put them in `../cad/own_photos/` or set `OWN_PHOTOS` to their folder.

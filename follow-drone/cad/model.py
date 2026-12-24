@@ -24,6 +24,12 @@ David's photos put it.
     held by the four front top-plate screws (now M3x12). It is built as designed and placed where its
     holes land on the real screws: PART_DX behind its design position. The camera looks 15 deg down.
   * The camera's lens sits 9.46 mm from the board edge opposite the connector (was drawn 5 mm too high).
+
+Updated 23 Dec with the parts on the drone now:
+  * GPS bracket: D3 keyed (solid arm, rim round the GPS). C flush cracked. The GPS sits straight on the platform, in the rim.
+  * Pi deck, camera and radar: option 4G. The camera and the radar both slide in; the radar stands 5 mm in front of the
+    face behind an M3x30 bolt; the camera is the right way up and its cable leaves through the slot under it.
+  * The Pi gets its 5 V through its USB-C socket, not the header pins.
 Build frame: x = forward, y = left, z = up, origin at the stack bay centre on the
 underside of the bottom plate. Everything is in millimetres.
 PARTS maps a part name to (shape, rgb). ASSY maps an assembly name to a list
@@ -250,16 +256,16 @@ def mast_x(z):
 
 MAST = (mast_x(TAB_Z[1]), MAST_Y)             # v4 only: the kit mast is not fitted on David's frame
 
-# the printed GPS mast bracket: foot under the rear-left top screw, platform 76.2 mm above the top plate
+# the printed GPS mast bracket: foot under the rear-left top screw, platform 63.5 mm above the top plate
 import sys                                     # noqa: E402
 sys.path.insert(0, os.path.join(HERE, "..", "printed-parts", "gps-bracket"))
 import gps_mast_v2 as _G2                      # noqa: E402
 
 
 class _GpsBracket(_G2.Geo):
-    """The printed GPS bracket, option C flush (printed 17 Dec), under the names this model uses."""
+    """The printed GPS bracket on the drone, D3 keyed (printed 23 Dec), under the names this model uses."""
     HOLE, Z0, FOOT_T, XR0 = _G2.HOLE, _G2.Z0, _G2.FOOT_T, _G2.XR0
-    VARIANT = "C2"
+    VARIANT = _G2.CURRENT
 
     def __init__(self):
         super().__init__(_G2.VARIANTS[self.VARIANT])
@@ -272,10 +278,11 @@ class _GpsBracket(_G2.Geo):
 GB = _GpsBracket()
 assert GB.HOLE == (POSTS["Rear post"][0], POSTS["Rear post"][1]) and GB.Z0 == Z_ROOF
 GPS_X, GPS_Y = (GB.PX0 + GB.PX1) / 2, (GB.PY0 + GB.Y_OUT) / 2       # centre of the platform
-GPS_Z = GB.ZP + GB.PLAT_T                      # top of the platform: the foam pad goes here
+GPS_Z = GB.ZP + GB.PLAT_T                      # top of the platform
+GPS_PAD = 0.0 if GB.p.get("rim") else 2.0      # the flat platforms carried the GPS on a 2 mm foam pad; D3's rim holds the GPS itself
 ANT_LEAN = math.degrees(math.atan2(GB.XR0 - GB.XR1, GB.ZP - GB.Z0))  # the post's rear face leans back this far
-ANT_Z = GB.Z0 + 30.0                           # receiver antenna centre: the ties at 14, 34 and 54 mm hold it
-ANT_XY = (GB.xr(ANT_Z) - 3.8, 20.6)            # against the back of the post, the coax joint clear of it
+ANT_Z = GB.Z0 + 30.0                           # receiver antenna centre: zip-tied along the post
+ANT_XY = (GB.xr(ANT_Z) - 3.8, GB.Y_OUT + 1.6)  # against the back of the post, just outside the platform's flare
 DECK_ON_POST = {(n, s) for n in ("Front post", "Nose post") for s in ("L", "R")}     # the printed deck's M3x12 screws replace these
 
 
@@ -421,7 +428,7 @@ def build_frame():
     pad = prism(TRACE["top_plate"], Z_ROOF, Z_PAD).intersect(box(-35.0, 0, Z_ROOF + Z_PAD / 2, 170.0, 31.0, Z_PAD))
     for s in TRACE["top_slots"]:
         pad = pad.cut(prism(s, Z_ROOF - 1.0, Z_PAD + 2.0))
-    part("Anti-slip battery pad (kit)", PAD, pad)        # v6: the C flush bracket's foot stops 2.4 mm short of it
+    part("Anti-slip battery pad (kit)", PAD, pad)        # v6: the bracket's foot stops 2.4 mm short of it
 
     # arms: traced on the right-hand side and mirrored, each extended to its inner screw; a TPU bumper under each end
     arm_solids = []
@@ -784,8 +791,9 @@ def build_power():
     cap = (cq.Workplane("XZ").workplane(offset=-10.0).center(STACK_X - 30.0, Z_DECK + 12.5).circle(6.25).extrude(20.0))
     part("Capacitor 1000uF 35V", CAP, cap)
 
-    part("Matek BEC board", PCB_BLACK, box(0, 0, 0.6, 20, 14, 1.2))
-    part("Matek BEC parts", CHIP, box(-3, 0, 2.7, 8, 8, 3.0), box(6, 0, 2.0, 4, 6, 1.6))
+    # Matek BEC12S-PRO: 35 x 24 x 5.5 mm; where its parts sit on the board is an estimate
+    part("Matek BEC board", PCB_BLACK, box(0, 0, 0.6, 35, 24, 1.2))
+    part("Matek BEC parts", CHIP, box(-5, 0, 3.35, 13, 13, 4.3), box(9, 0, 2.2, 6, 10, 2.0))
     ASSY["Matek BEC 5V"] = [(n, n, L()) for n in ("Matek BEC board", "Matek BEC parts")]
 
 
@@ -896,7 +904,7 @@ CAM_CONN = (21.0, 5.5)                       # connector width and height
 CAM_BOARD = (1.0, 25.0, 24.0)                # board thickness, width, height (Arducam: 25 x 24)
 CAM_VCM = (8.5, 8.5, 5.2)                    # autofocus motor housing: width, height, depth (estimate; 2.8 + 1.0 + 5.2 = Arducam's 9 mm)
 CAM_LENS_Z = -(CAM_BOARD[2] / 2 - 9.46)      # lens centre: 9.46 mm from the edge opposite the connector (Pi Camera V2 layout)
-NOSE_OPTION = "4C"                           # the printed nose shown on the drone (../printed-parts/pi-deck-and-nose/nose_opts.py)
+NOSE_OPTION = "4G"                           # the printed nose shown on the drone (../printed-parts/pi-deck-and-nose/nose_opts.py)
 
 
 def build_nose():
@@ -939,28 +947,42 @@ def build_printed_nose():
     D = [d for d in nose_opts.OPTIONS if d.key == NOSE_OPTION][0]
     part("Pi deck with camera and radar nose (3D print)", PRINT, D.build())
     shift = Location(Vector(PART_DX, 0, 0))
-    cam = shift * D.face_loc() * Location(Vector(0, D.Y_CAM, DN.U_CAM))
+    turn = Location(Vector(0, 0, 0), Vector(1, 0, 0), D.CAM_TURN)
+    cam = shift * D.face_loc() * Location(Vector(0, D.Y_CAM, D.U_CAM)) * turn
     NOSE.update(design=D, camera=cam)
     if D.radar:
         yc = D.radar_yc()
-        NOSE["radar"] = shift * D.face_loc() * Location(Vector(0, yc, DN.U_RADAR))
+        NOSE["radar"] = shift * D.face_loc() * Location(Vector(getattr(D, "N_BACK", 0.0), yc, DN.U_RADAR))
+    if hasattr(D, "hardware"):               # the bolt that keeps the radar in, with its nut, in design positions
+        part("M3x30 radar bolt and nut", STEEL, *[cq.Workplane("XY").add(s) for _, s in D.hardware()])
+        NOSE["bolt"] = shift
 
-    # camera cable (22-way for the Pi 5): off the connector on the camera's top edge, up through the notch in the deck,
+    # camera cable (22-way for the Pi 5): off the camera's connector, up through the opening in the deck,
     # back along the deck beside the Pi, up its side and over to the camera socket nearest the USB end
     def at(n, y, u):
         q = D.to_drone(n, y, u)
         return (q[0] + PART_DX, q[1], q[2])
-    top = DN.U_CAM + CAM_BOARD[2] / 2
     sx, _ = pw_real(51.2, 12.0)                # the socket nearer the USB end; the cable comes in from the board edge
     zc = Z_DECKTOP + 1.0
     edge_y = PI_Y0 - 2.0
-    pts = [at(-1.6, D.Y_CAM, top - 1.0), at(-2.0, D.Y_CAM, 0.0), (at(-2.0, D.Y_CAM, 0.0)[0] - 6.0, D.Y_CAM, zc),
-           (sx + 8.0, edge_y, zc), (sx, edge_y, zc), (sx, edge_y, Z_PI + PI_T + 3.0), (sx, PI_Y0 + 2.0, Z_PI + PI_T + 3.0)]
+    if D.CAM_TURN:                           # connector at the bottom: down, back through the slot over the bar, up behind the face
+        low = D.U_CAM - CAM_BOARD[2] / 2
+        us = (low + D.U_BOT) / 2
+        xo = at(-D.t_face, 0.0, 0.0)[0] - D.CHUTE / 2         # middle of the opening in the deck
+        pts = [at(-1.6, D.Y_CAM, low + 1.5), at(-1.6, D.Y_CAM, us), at(-D.t_face - 2.0, D.Y_CAM, us),
+               (xo, D.Y_CAM, Z_DECK0 - 8.0), (xo - 2.0, D.Y_CAM, Z_DECK0), (xo - 8.0, D.Y_CAM, zc + 1.0)]
+    else:                                    # connector on top: straight up through the notch in the deck
+        top = D.U_CAM + CAM_BOARD[2] / 2
+        pts = [at(-1.6, D.Y_CAM, top - 1.0), at(-2.0, D.Y_CAM, 0.0), (at(-2.0, D.Y_CAM, 0.0)[0] - 6.0, D.Y_CAM, zc)]
+    pts += [(sx + 8.0, edge_y, zc), (sx, edge_y, zc), (sx, edge_y, Z_PI + PI_T + 3.0), (sx, PI_Y0 + 2.0, Z_PI + PI_T + 3.0)]
     CAMERA_CABLE_PTS[:] = pts
     part("Camera cable", RIBBON, *run(pts, 0.9))
 
 
 # ---------------------------------------------------------------- small electronics and wiring
+BEC_XY = (-71.0, 0.0)                        # the 5 V regulator, flat on the bottom plate of the rear bay (place is an estimate)
+
+
 def build_small():
     part("Foam tape pad", FOAM, box(0, 0, 1.0, 16, 16, 2.0))
     part("Thin foam tape", FOAM, box(0, 0, 0.5, 12, 10, 1.0))
@@ -985,20 +1007,24 @@ def build_small():
     part("Velcro pad", VELCRO, box(0, 0, 1.0, 26, 34, 2.0))
 
     # indicative wire runs
-    hx, hy = pw_real(10.0, 52.5)               # 5 V and ground pins sit at the SD-card end of the header
     zp = Z_HAT + HAT_T + 3.0
     yo = DECK_HW + 3.0
-    part("Pi power lead (5 V, ground)", RED, *run([(-66.0, 8.0, Z_ARM + 6.0), (-66.0, 21.5, 20.0), (-60.0, 25.0, 27.0),
-                                                    (hx - 4.0, 28.0, 27.0), (hx - 4.0, yo, 30.0), (hx - 4.0, yo, zp), (hx, hy, zp)], 1.1))
-    ux, uy = pw_real(18.0, 52.5)
+    # 5 V from the BEC through a USB-C pigtail: out on the right of the body, up beside the deck, into the Pi's USB-C socket
+    cx, cy = pw_real(11.2, -1.1)               # face of the USB-C socket, on the Pi's right edge
+    cz = Z_PI + PI_T + 1.6
+    part("Pi power cable (USB-C)", WHITE, *run([(-61.0, 6.0, Z_ARM + 6.5), (-60.0, -8.0, Z_ARM + 7.0), (-60.0, -21.5, 20.0), (-52.0, -26.0, 27.0),
+                                                 (cx - 9.0, -29.0, 27.0), (cx - 6.0, -yo - 1.0, 33.0), (cx - 3.0, -yo - 11.0, 44.0),
+                                                 (cx, cy - 22.0, cz)], 1.6),
+         box(cx, cy - 11.0, cz, 10.6, 18.0, 6.0), box(cx, cy - 1.0, cz, 8.3, 2.0, 2.5))
+    ux, uy = pw_real(18.0, 52.5)               # header pins 6, 8 and 10: ground, TX and RX of the link to the flight controller
     part("MAVLink serial lead (TX, RX, ground)", GREEN_WIRE, *run([(STACK_X + 8.0, 14.0, Z_DECK + 15.0), (33.0, SLOT_Y + 5.0, Z_DECK + 18.0),
                                                                      (33.0, SLOT_Y + 5.0, Z_DECKTOP + 3.0), (33.0, yo, Z_DECKTOP + 3.0),
                                                                      (33.0, yo, zp + 2.0), (ux, yo, zp + 2.0), (ux, uy, zp + 2.0)], 1.0))
-    # GPS lead: off the module's front edge, over the platform's front edge, down the bracket post's front face
-    # (held by the ties through its slots), out past the edge of the top plate, then forward through the rear bay,
-    # outboard of the neck post, to the flight controller
+    # GPS lead: off the module's front edge, out of the rim's open front, down the bracket post's front face (zip-tied
+    # to it), out past the edge of the top plate, then forward through the rear bay, outboard of the neck post, to the
+    # flight controller
     ym = (GB.Y_IN + GB.Y_OUT) / 2
-    part("GPS lead (6 wires)", BLUE, *run([(GPS_X + 10.6, GPS_Y - 4.0, GPS_Z + 5.0), (GB.PX1 + 1.6, GPS_Y - 4.0, GPS_Z + 3.0),
+    part("GPS lead (6 wires)", BLUE, *run([(GPS_X + 10.6, GPS_Y - 4.0, GPS_Z + GPS_PAD + 3.0), (GB.PX1 + 1.6, GPS_Y - 4.0, GPS_Z + GPS_PAD + 1.0),
                                             (GB.PX1 + 1.6, ym, GB.ZP - 8.0), (GB.xf(GB.Z0 + 54.0) + 1.4, ym, GB.Z0 + 54.0),
                                             (GB.xf(GB.Z0 + 14.0) + 1.4, ym, GB.Z0 + 14.0), (GB.XF0 + 3.0, 22.0, Z_ROOF + 2.0),
                                             (GB.XF0 + 6.0, 21.5, Z_MID + 6.0), (-90.0, 15.0, Z_MID + 8.0), (-30.0, 15.0, Z_DECK + 9.0),
@@ -1017,20 +1043,25 @@ def bracket_centre_x():
     return _BRACKET_X[0]
 
 
+def nose_centre_x():
+    """x of the printed nose's centre of volume on the drone, measured from its solid. build() has to run first."""
+    return PARTS["Pi deck with camera and radar nose (3D print)"][0].Center().x + PART_DX
+
+
 # name: (grams, x position). Published weights where given, otherwise estimates.
 def mass_table(batt_x):
     pi_x = PI_X0 + PART_DX + 36.0
     return {
         "Frame kit (published)": (357.0, TRACE["frame_centroid_x"]),
         "Less side panels and mast, not fitted (removed_mass.py)": (-26.5, -55.6),
-        "GPS mast bracket, C flush (slicer: 4.7 g PLA)": (4.7, bracket_centre_x()),
+        "GPS mast bracket, D3 keyed (slicer: 8.1 g ASA)": (8.1, bracket_centre_x()),
         "Motors x4 (published 54 g each)": (216.0, MOTOR_CX),
         "Propellers x4": (34.0, MOTOR_CX),
         "Flight stack": (30.0, STACK_X),
         "Pi 5, cooler, AI HAT+ 2, spacers": (127.0, pi_x),
-        "Pi deck with camera and radar nose, option 4 (slicer: 14.7 g PLA)": (14.7, 60.0 + PART_DX),
+        "Pi deck with camera and radar nose, option 4G (slicer: 20.6 g ASA)": (20.6, nose_centre_x()),
         "Camera and cable (estimate)": (6.0, 105.0 + PART_DX),
-        "LD2450 radar (estimate)": (4.0, 110.0 + PART_DX),
+        "LD2450 radar (estimate)": (4.0, NOSE["radar"].toTuple()[0][0]),
         "GPS": (9.0, GPS_X),
         "Remote ID module": (20.0, batt_x),
         "Receiver, BEC, capacitor": (13.0, -70.0),
@@ -1093,16 +1124,19 @@ def build():
     top.append(("Camera cable", "Camera cable", L()))
     if "radar" in NOSE:
         top.append(("Radar (optional)", "HLK-LD2450 radar (optional)", NOSE["radar"]))
+    if "bolt" in NOSE:
+        top.append(("Radar bolt and nut", "M3x30 radar bolt and nut", NOSE["bolt"]))
     top.append(("GPS mast bracket", "GPS mast bracket (3D print)", L()))
-    top.append(("GPS foam pad", "Foam tape pad", L(GPS_X, GPS_Y, GPS_Z)))
-    top.append(("GPS", "MicoAir M10G-5883 GPS", L(GPS_X, GPS_Y, GPS_Z + 2.0)))
+    if GPS_PAD:
+        top.append(("GPS foam pad", "Foam tape pad", L(GPS_X, GPS_Y, GPS_Z)))
+    top.append(("GPS", "MicoAir M10G-5883 GPS", L(GPS_X, GPS_Y, GPS_Z + GPS_PAD)))
     top.append(("GPS lead", "GPS lead (6 wires)", L()))
     top.append(("Receiver tape", "Thin foam tape", L(-100.0, -6.0, Z_ARM)))
     top.append(("Receiver", "RadioMaster XR1 receiver", L(-100.0, -6.0, Z_ARM + 1.0)))
     top.append(("Receiver antenna", "XR1 T antenna", L(ANT_XY[0], ANT_XY[1], ANT_Z, (0, 1, 0), -ANT_LEAN) * L(0, 0, 0, (1, 0, 0), 90)))
-    top.append(("BEC tape", "Thin foam tape", L(-72.0, 8.0, Z_ARM)))
-    top.append(("BEC", "Matek BEC 5V", L(-72.0, 8.0, Z_ARM + 1.0)))
-    top.append(("Pi power lead", "Pi power lead (5 V, ground)", L()))
+    top.append(("BEC tape", "Thin foam tape", L(BEC_XY[0], BEC_XY[1], Z_ARM)))
+    top.append(("BEC", "Matek BEC 5V", L(BEC_XY[0], BEC_XY[1], Z_ARM + 1.0)))
+    top.append(("Pi power lead", "Pi power cable (USB-C)", L()))
     top.append(("MAVLink serial lead", "MAVLink serial lead (TX, RX, ground)", L()))
     ASSY["Follow Drone 7-inch"] = top
     return PARTS, ASSY

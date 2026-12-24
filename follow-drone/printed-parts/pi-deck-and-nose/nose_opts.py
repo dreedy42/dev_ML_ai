@@ -27,6 +27,8 @@ def lcyl_n(y, u, r, n0, n1):
 
 
 class Design:
+    CAM_TURN = 0             # 180 where the camera goes in the right way up: its connector and ribbon at the bottom
+
     def __init__(self, key, title, radar=True, cam_y=None, deck="plate", t_deck=3.0, t_face=3.0,
                  trim=False, boss_l=2.0, half_w=30.0, rear_x=2.0, bar=7.0, xf=None):
         self.key, self.title = key, title
@@ -248,8 +250,9 @@ class Design:
 
     def camera_and_radar(self):
         out = []
+        turn = Location(Vector(0, 0, 0), Vector(1, 0, 0), self.CAM_TURN)
         for inst, ref, loc in M.ASSY["Arducam IMX219 autofocus camera"]:
-            out.append(("Camera/" + inst, M.PARTS[ref][0].moved(self.face_loc() * Location(Vector(0, self.Y_CAM, B.U_CAM)) * loc)))
+            out.append(("Camera/" + inst, M.PARTS[ref][0].moved(self.face_loc() * Location(Vector(0, self.Y_CAM, B.U_CAM)) * turn * loc)))
         if self.radar:
             for inst, ref, loc in M.ASSY["HLK-LD2450 radar (optional)"]:
                 yc = self.radar_yc()
@@ -530,11 +533,23 @@ class SlideBothRibbonDownDesign(SlideBothSnugDesign):
     """Option 4F after its print (23 Dec, David: "the camera when in it stretches it a bit its too skinny, also if the
     camera is the right way up the cable hits the mount", then "make the bottom have a bar so it doesn't flex").
     Grooves 26.4 mm wide (board 25 mm), the face open below the camera so the ribbon leaves downwards, and a 3 mm bar
-    under that slot tying both side rails together."""
+    under that slot tying both side rails together. The camera is drawn the right way up, connector and ribbon at the
+    bottom; it also fits the other way up (check_opts.py checks both)."""
     CAM_SIDE = 0.70
     CAM_LIP = 1.20
     CAM_SLOT = 1.70
     BAR_H = 3.0
+    CAM_TURN = 180
+
+    def turn_camera(self, turn):
+        """Which way up the camera goes: 180 the right way up, 0 with the connector on top. Moves the lens with it."""
+        self.CAM_TURN = turn
+        lens = B.CAM_BOARD[1] / 2 - 9.46                       # lens to board centre, away from the connector
+        self.LENS = (0.0, self.Y_CAM, self.U_CAM + (lens if turn else -lens))
+
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k)
+        self.turn_camera(self.CAM_TURN)
 
     def face_part(self):
         f = super().face_part()
