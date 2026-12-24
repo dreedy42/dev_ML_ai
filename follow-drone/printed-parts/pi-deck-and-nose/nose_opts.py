@@ -524,3 +524,25 @@ class SlideBothSnugDesign(SlideBothLooseDesign):
 
 OPTIONS.append(SlideBothSnugDesign("4F", "X deck, camera lower with a ribbon ramp, snugger camera grooves, peaked radar groove",
                                    deck="x", trim=True))
+
+
+class SlideBothRibbonDownDesign(SlideBothSnugDesign):
+    """Option 4F after its print (23 Dec, David: "the camera when in it stretches it a bit its too skinny, also if the
+    camera is the right way up the cable hits the mount", then "make the bottom have a bar so it doesn't flex").
+    Grooves 26.4 mm wide (board 25 mm), the face open below the camera so the ribbon leaves downwards, and a 3 mm bar
+    under that slot tying both side rails together."""
+    CAM_SIDE = 0.70
+    CAM_LIP = 1.20
+    CAM_SLOT = 1.70
+    BAR_H = 3.0
+
+    def face_part(self):
+        f = super().face_part()
+        hw, hh = B.CAM_BOARD[0] / 2, B.CAM_BOARD[1] / 2
+        w = hw - self.CAM_LEDGE
+        top = self.U_CAM - hh + self.CAM_FOOT + 0.01
+        y0, y1 = self.Y_CAM - hw - 2.0, self.Y_CAM + hw + 2.0
+        f = f.union(lbox(-self.t_face, self.CAM_SLOT + self.CAM_FR, y0, y1, self.U_BOT - self.BAR_H, self.U_BOT))
+        return f.cut(lbox(-self.t_face - self.boss_l - 6, 0.01, self.Y_CAM - w, self.Y_CAM + w, self.U_BOT, top))
+
+OPTIONS.append(SlideBothRibbonDownDesign("4G", "X deck, camera grooves widened, ribbon can leave downwards", deck="x", trim=True))
