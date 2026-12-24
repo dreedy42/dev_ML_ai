@@ -28,6 +28,7 @@ All 73 tests should pass, in about 25 seconds. They need no camera and no drone.
 | What | Command |
 |---|---|
 | Watch the code follow a simulated person | `python scripts/simulate.py --display` |
+| Watch a run live in a browser, from the Pi or a PC | add `--no-display --stream` to any run, then open the address it prints. Bench only: it is refused with `--live` |
 | The same, every walking pattern, scored | `python scripts/simulate.py --all` |
 | Plot a simulated run | `python scripts/simulate.py --plot sim.png` (needs matplotlib) |
 | Follow, mode switch and low battery against ArduPilot's own simulator | start ArduCopter SITL, then `python scripts/sitl_follow.py` |
