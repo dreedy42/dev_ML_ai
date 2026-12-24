@@ -16,6 +16,7 @@ What it reads back, for the rest of the code:
     alt_m        height above the take-off point
     velocity     north, east, down in m/s, as the flight controller estimates it
     battery_pct  remaining charge as the flight controller estimates it
+    battery_v    pack voltage
     link_ok      False when the heartbeat has stopped
 """
 from __future__ import annotations
@@ -47,6 +48,7 @@ class DryRunVehicle:
         self.alt_m: Optional[float] = None
         self.velocity: Optional[tuple] = None
         self.battery_pct: Optional[float] = None
+        self.battery_v: Optional[float] = None
         self.link_ok = True
         self.last: Optional[Command] = None
         self.sent = 0
@@ -75,6 +77,7 @@ class MavlinkVehicle:
         self.alt_m: Optional[float] = None
         self.velocity: Optional[tuple] = None
         self.battery_pct: Optional[float] = None
+        self.battery_v: Optional[float] = None
         self.t_heartbeat = time.monotonic()
         self.t_boot = time.monotonic()
         # a little under one period, so a camera frame that arrives a few ms early is not dropped
@@ -118,8 +121,11 @@ class MavlinkVehicle:
             elif kind == "GLOBAL_POSITION_INT":
                 self.alt_m = msg.relative_alt / 1000.0
                 self.velocity = (msg.vx / 100.0, msg.vy / 100.0, msg.vz / 100.0)
-            elif kind == "SYS_STATUS" and msg.battery_remaining >= 0:
-                self.battery_pct = float(msg.battery_remaining)
+            elif kind == "SYS_STATUS":
+                if msg.battery_remaining >= 0:
+                    self.battery_pct = float(msg.battery_remaining)
+                if 0 < msg.voltage_battery < 65535:             # millivolts; 65535 means not measured
+                    self.battery_v = msg.voltage_battery / 1000.0
 
     def send(self, cmd: Command) -> bool:
         """Send one velocity command. Returns True only if it actually went out."""

@@ -144,7 +144,9 @@ class BehaviourConfig:
     search_yaw_rate: float = 0.5        # rad/s while looking
     min_alt_m: float = 2.5              # never descend below this height above the take-off point
     max_alt_m: float = 30.0             # never climb above this
-    battery_min_pct: float = 20.0       # stop following below this; the pilot brings it home
+    battery_min_pct: float = 20.0       # stop following below this; the pilot brings it home. 0: off
+    battery_min_v: float = 0.0          # the same, by pack voltage. 0: off
+    battery_low_s: float = 5.0          # the voltage must stay low this long: hard throttle dips it briefly
     relock_on_guided: bool = True       # entering GUIDED picks the target afresh
 
 

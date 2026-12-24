@@ -74,3 +74,9 @@ def test_the_yolo_only_config_needs_no_clip_or_vlm_file():
     assert cfg.detector.type == "hailo_yolo" and cfg.camera.source == "picamera2" and cfg.follow.min_range_m == 4.0
     assert make_judge(cfg.selector.judge, cfg.hailo) is None
     assert isinstance(make_appearance(cfg.selector.appearance, cfg.hailo), HsvHistogram)
+
+
+def test_the_drone_stops_following_by_voltage_before_the_flight_controllers_failsafe():
+    for name in ("pi5.yaml", "pi5_yolo.yaml", "pi5_hailo.yaml"):
+        b = load_config(f"config/{name}").behaviour
+        assert b.battery_min_v == 21.4 and b.battery_min_pct == 0

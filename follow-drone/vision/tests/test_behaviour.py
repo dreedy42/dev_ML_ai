@@ -87,3 +87,28 @@ def test_low_battery_stays_latched_until_the_pilot_takes_over():
     # the pilot switches to LOITER and back: following is allowed again
     b.step(GO, True, False, 0.0, VehicleState(mode="LOITER", battery_pct=23.0), 0.3, 0.05)
     assert b.step(GO, True, False, 0.0, guided(battery_pct=23.0), 0.4, 0.05) == GO
+
+
+def test_low_voltage_holds_only_when_it_lasts():
+    cfg = BehaviourConfig(battery_min_pct=0, battery_min_v=21.4, battery_low_s=5.0)
+    b = Behaviour(cfg)
+
+    def step(t, volts, mode="GUIDED"):
+        return b.step(GO, True, False, 0.0, VehicleState(mode=mode, battery_v=volts, battery_pct=90.0), t, 0.05)
+
+    assert step(0.0, 22.5) == GO
+    assert step(1.0, 21.0) == GO                    # a dip under hard throttle
+    assert step(3.0, 22.0) == GO                    # it recovers, so the wait starts again
+    assert step(4.0, 21.3) == GO
+    assert step(8.9, 21.3) == GO
+    assert step(9.0, 21.3).is_zero and b.state == HOLD
+    assert step(10.0, 22.0).is_zero                 # latched, even though the reading recovers
+    step(11.0, 21.3, "LOITER")
+    step(17.0, 21.3, "LOITER")
+    assert step(17.1, 21.3).is_zero                 # handing over again with a low pack: no new wait
+
+
+def test_unknown_voltage_does_not_stop_the_follow():
+    b = Behaviour(BehaviourConfig(battery_min_v=21.4))
+    assert b.step(GO, True, False, 0.0, guided(), 0.0, 0.05) == GO
+    assert b.step(GO, True, False, 0.0, guided(), 60.0, 0.05) == GO
