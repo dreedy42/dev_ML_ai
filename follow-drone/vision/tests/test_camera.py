@@ -66,6 +66,8 @@ def test_picamera2_source_configures_the_camera_and_locks_focus(monkeypatch):
             calls["released"] = True
 
     class FakeCam:
+        camera_controls = {"AfMode": None, "LensPosition": None}
+
         def create_video_configuration(self, main, controls, buffer_count):
             calls["main"], calls["controls"] = main, controls
             return "config"

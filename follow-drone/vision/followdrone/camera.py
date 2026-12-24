@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import math
 import os
+import sys
 import time
 from dataclasses import dataclass, field
 
@@ -120,16 +121,32 @@ class Picamera2Source:
     live = True
 
     def __init__(self, cfg: CameraConfig):
+        if cfg.rotation not in (0, 180):
+            raise ValueError(f"camera.rotation must be 0 or 180, not {cfg.rotation}")
         from picamera2 import Picamera2          # imported here so the rest of the code runs without it
         self.cam = Picamera2()
+        extra = {}
+        if cfg.sensor_size:
+            # read the whole sensor and scale down; left alone, picamera2 picks the mode nearest the
+            # output size, and the IMX219's 640 x 480 mode only covers the middle 39 % of the width
+            extra["sensor"] = {"output_size": tuple(cfg.sensor_size)}
+        if cfg.rotation == 180:
+            from libcamera import Transform
+            extra["transform"] = Transform(hflip=1, vflip=1)
         config = self.cam.create_video_configuration(
             main={"size": (cfg.width, cfg.height), "format": "RGB888"},
-            controls={"FrameRate": float(cfg.fps)}, buffer_count=4)
+            controls={"FrameRate": float(cfg.fps)}, buffer_count=4, **extra)
         self.cam.configure(config)
         if cfg.focus_dioptres is not None:
             # a camera that refocuses mid-flight changes its own focal length: lock it for calibration and flight
-            from libcamera import controls
-            self.cam.set_controls({"AfMode": controls.AfModeEnum.Manual, "LensPosition": float(cfg.focus_dioptres)})
+            if "LensPosition" in self.cam.camera_controls:
+                from libcamera import controls
+                self.cam.set_controls({"AfMode": controls.AfModeEnum.Manual, "LensPosition": float(cfg.focus_dioptres)})
+            else:
+                # without its focus motor driver the lens cannot move, so there is nothing to lock
+                print("WARNING: the camera has no focus control, so camera.focus_dioptres is ignored. For the "
+                      "Arducam autofocus IMX219, add ',vcm' to its dtoverlay line in /boot/firmware/config.txt "
+                      "and reboot.", file=sys.stderr)
         self.cam.start()
 
     def read(self):

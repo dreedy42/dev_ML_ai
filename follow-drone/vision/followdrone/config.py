@@ -30,6 +30,9 @@ class CameraConfig:
     tilt_down_deg: float = 0.0      # how far the camera points below the drone's nose
     focus_dioptres: Optional[float] = None     # picamera2 only: lock the focus (1 / distance in metres,
                                                # 0 = infinity). None leaves autofocus alone
+    rotation: int = 0               # picamera2 only: 180 when the camera is mounted upside down, else 0
+    sensor_size: Optional[list] = None  # picamera2 only: the sensor mode to read, [width, height]. None lets
+                                        # picamera2 choose, which for 640 x 480 is a crop of the middle
     synthetic_target: str = "aruco"  # aruco | ball
     dropout_s: float = 1.0          # a live camera that sends no picture for this long ends the run;
                                     # shorter gaps are waited out with the drone told to hold still

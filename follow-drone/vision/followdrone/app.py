@@ -5,6 +5,8 @@ Run it with:  python -m followdrone.app --help
 from __future__ import annotations
 
 import argparse
+import signal
+import socket
 import sys
 import time
 from dataclasses import dataclass
@@ -13,7 +15,7 @@ from pathlib import Path
 import cv2
 
 from .appearance import make_appearance
-from .behaviour import FOLLOW, Behaviour, VehicleState
+from .behaviour import FOLLOW, IDLE, Behaviour, VehicleState
 from .camera import Intrinsics, open_source
 from .config import Config, load_config
 from .controller import Command, FollowController
@@ -44,12 +46,13 @@ class RunStats:
 
 
 def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: int = 0,
-        on_frame=None, source=None, vehicle=None) -> RunStats:
+        on_frame=None, source=None, vehicle=None, live_view=None) -> RunStats:
     """Run the loop until the source ends, max_frames is reached or the user presses q.
 
     on_frame, if given, is called with (source, detection, track, command) every frame;
     the tests use it to compare against the synthetic scene's ground truth.
     source and vehicle can be given directly; the simulation does that.
+    live_view, if given, is a stream.LiveView that shows the run in a browser.
     """
     source = source or open_source(cfg.camera)
     intr = Intrinsics.from_config(cfg.camera)
@@ -114,6 +117,7 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
             azimuth = controller.bearing.azimuth if controller.bearing is not None else None
             cmd = behaviour.step(follow_cmd, track is not None, selector.gave_up, azimuth,
                                  state, t, dt)             # follow, search or hold, inside the limits
+            want = behaviour.limit(follow_cmd, state)      # what following would ask for, in any flight mode
             sent = vehicle.send(cmd)                       # goes out only when live and in GUIDED
 
             # 4. Bookkeeping: statistics, the CSV log, the picture with its overlay.
@@ -128,13 +132,18 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
             stats.sent += bool(sent)
             det = dets[0] if dets else None
             log.write(t, det, track, cmd, sent, vehicle.mode, loop_ms, behaviour.state, selector.status,
-                      controller, vehicle.attitude, state.alt_m, len(tracks))
+                      controller, vehicle.attitude, state.alt_m, len(tracks), want)
             if on_frame is not None:
                 on_frame(source, det, track, cmd)
 
-            if display or cfg.log.video:
-                view = draw_overlay(frame, dets, tracks, track, cmd, fps, vehicle.mode, sent,
+            streaming = live_view is not None and live_view.wants_frame()
+            if display or cfg.log.video or streaming:
+                # while the pilot flies, the picture shows what following would ask for
+                shown = want if behaviour.state == IDLE else cmd
+                view = draw_overlay(frame, dets, tracks, track, shown, fps, vehicle.mode, sent,
                                     behaviour.state, controller.ground_range_m)
+                if streaming:
+                    live_view.show(view)
                 if cfg.log.video:
                     if writer is None and log.path is not None:
                         fourcc = cv2.VideoWriter_fourcc(*"mp4v")
@@ -153,6 +162,8 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
                             judge.reset()
             if max_frames and stats.frames >= max_frames:
                 break
+    except KeyboardInterrupt:
+        print("stopped by the user")            # the finally block below still closes the log and the video
     finally:
         if judge is not None:
             judge.close()
@@ -182,6 +193,8 @@ def main(argv=None) -> int:
                    "(only while the vehicle is in GUIDED mode)")
     p.add_argument("--no-display", action="store_true", help="run without a window")
     p.add_argument("--record", action="store_true", help="save the overlay video next to the log")
+    p.add_argument("--stream", metavar="PORT", type=int, nargs="?", const=8080, help="show the picture live in a "
+                   "browser on the same network (default port 8080); for the bench, not with --live")
     p.add_argument("--max-frames", type=int, default=0, help="stop after this many frames")
     args = p.parse_args(argv)
 
@@ -208,10 +221,26 @@ def main(argv=None) -> int:
     if cfg.mavlink.live and not args.mavlink:
         print("--live needs --mavlink URL", file=sys.stderr)
         return 2
+    if cfg.mavlink.live and args.stream:
+        print("--stream is for the bench: leave it out with --live", file=sys.stderr)
+        return 2
     if cfg.mavlink.live:
         print("LIVE: velocity commands will be sent whenever the vehicle is in GUIDED mode.")
 
-    stats = run(cfg, connect=bool(args.mavlink), display=not args.no_display, max_frames=args.max_frames)
+    # a plain kill (pkill -f followdrone.app) ends the run as cleanly as Ctrl+C, so that a run left
+    # in the background still finishes its video file
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
+    live_view = None
+    if args.stream:
+        from .stream import LiveView
+        live_view = LiveView(args.stream)
+        print(f"live view: http://{socket.gethostname()}.local:{live_view.port}", flush=True)
+    try:
+        stats = run(cfg, connect=bool(args.mavlink), display=not args.no_display, max_frames=args.max_frames,
+                    live_view=live_view)
+    finally:
+        if live_view is not None:
+            live_view.close()
     print(stats.summary())
     return 0
 

@@ -20,6 +20,9 @@ camera -> YOLO (chip) -> tracker -> selector -> controller -> ...
 `config/pi5_hailo.yaml` turns all three on. It starts from `pi5.yaml` (`extends: pi5.yaml`) and
 only lists what is different, so a change to `pi5.yaml` applies to both.
 
+`config/pi5_yolo.yaml` turns on YOLO alone. It needs only the model that `hailo-h10-all` installs,
+so start with it: `pi5_hailo.yaml` will not start until the CLIP and VLM files are downloaded.
+
 ## Why it is built this way
 
 - **CLIP is not a detector.** It cannot say where a person is, only how alike two pictures are.
