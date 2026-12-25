@@ -101,6 +101,16 @@ def project(point_level: np.ndarray, intr: Intrinsics, tilt_down_deg: float = 0.
     return intr.pixel(cam[0] / cam[2], cam[1] / cam[2])
 
 
+def ground_distance_to_height(depression: float, drop_m: float) -> Optional[float]:
+    """Distance along the ground to a point `drop_m` below the drone, seen `depression` radians below the horizon.
+
+    None when the point is too near the horizon, or too little below the drone, to say.
+    """
+    if drop_m < 0.3 or depression < math.radians(1.0):
+        return None
+    return drop_m / math.tan(min(depression, math.radians(89.0)))
+
+
 def ground_range(slant_m: float, bearing: Bearing) -> float:
     """Distance along the ground for a target `slant_m` away along the line of sight."""
     return slant_m * math.cos(bearing.elevation)

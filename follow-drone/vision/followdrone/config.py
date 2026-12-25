@@ -34,6 +34,8 @@ class CameraConfig:
     sensor_size: Optional[list] = None  # picamera2 only: the sensor mode to read, [width, height]. None lets
                                         # picamera2 choose, which for 640 x 480 is a crop of the middle
     synthetic_target: str = "aruco"  # aruco | ball
+    read_timeout_s: float = 0.2     # picamera2 only: wait this long for a picture before calling it missed
+    start_timeout_s: float = 10.0   # a live camera may take this long to send its first picture
     dropout_s: float = 1.0          # a live camera that sends no picture for this long ends the run;
                                     # shorter gaps are waited out with the drone told to hold still
 
@@ -122,6 +124,7 @@ class PidConfig:
 class FollowConfig:
     target_range_m: float = 8.0         # hold this distance along the ground when a range is available
     min_range_m: float = 4.0            # never move towards the target inside this distance
+    person_height_m: float = 1.7        # used with the drone's height to check a person's distance
     target_height_frac: float = 0.35    # with no range: hold the target at this fraction of frame height
     target_depression_deg: Optional[float] = None   # keep the target this far below the horizon;
                                                     # None means the camera's own tilt (image centre in level flight)
@@ -158,6 +161,7 @@ class MavlinkConfig:
     rate_hz: float = 30.0               # most commands per second; one per camera frame at 30 fps
     telemetry_hz: float = 20.0          # how often to ask the flight controller for attitude and height
     heartbeat_timeout_s: float = 2.5    # no heartbeat for this long: stop sending
+    height_timeout_s: float = 1.0       # a height or speed older than this counts as missing: hold still
 
 
 @dataclass

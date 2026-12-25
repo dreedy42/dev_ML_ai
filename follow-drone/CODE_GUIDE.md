@@ -104,6 +104,9 @@ ArduPilot only acts on these messages in GUIDED mode, and the code also refuses 
 | Never arms, takes off, lands or changes mode | `mavlink_io.py` (there is no code for it) |
 | Sends only with `--live`, only in GUIDED, only while ArduPilot's own heartbeat is arriving | `MavlinkVehicle.send`, `poll` |
 | Never moves towards the target inside 4 m (`follow.min_range_m`) | `FollowController.step` |
+| Does not close in on a person who is partly hidden or cut off by the picture edge | `FollowController._distance` |
+| Holds still when the height is missing or old | `MavlinkVehicle.alt_m`, `Behaviour.step` |
+| Never waits long for a frozen camera | `Picamera2Source.read` |
 | Never descends below `behaviour.min_alt_m` or climbs above `max_alt_m` | `Behaviour._limit` |
 | Battery below `battery_min_v` for `battery_low_s`, or below `battery_min_pct`: holds still until the pilot takes over, even if the reading recovers | `Behaviour.step` |
 | Target lost: turns to look for 8 s at most, never more than one full turn, then holds | `Behaviour.step` |

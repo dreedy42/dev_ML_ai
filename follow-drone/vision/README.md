@@ -123,7 +123,10 @@ The video is 1920 × 1080 and shows the drone's camera as the follow code sees i
 - It never moves towards the target inside `follow.min_range_m` and never descends below `behaviour.min_alt_m`.
 - When the pack stays below `behaviour.battery_min_v` for `battery_low_s`, or the charge falls below `battery_min_pct`, it holds still, and stays holding even if the battery reading recovers, until the pilot switches out of GUIDED.
 - It stops sending when the flight controller's own heartbeat stops. Heartbeats from other devices on the same link (a camera, a gimbal) do not count.
-- If a live camera stops sending pictures, the drone is told to hold still; after `camera.dropout_s` (1 s) the run ends.
+- If a live camera stops sending pictures, the drone is told to hold still; after `camera.dropout_s` (1 s) the run ends. The Pi camera is never waited for longer than `camera.read_timeout_s` (0.2 s) at a time, so a frozen camera cannot freeze the program.
+- If the flight controller's height is missing or older than `mavlink.height_timeout_s` (1 s), the drone holds still, because the height limits cannot work without it. The code keeps asking for the height, and following carries on when it returns.
+- If the low-voltage stop is switched on but no voltage arrives, the program prints a warning. It does not stop the follow.
+- A person's distance is worked out twice: from how tall they look, and from the angle down to their head and the drone's height. The nearer answer limits how far the drone closes in, so a person with hidden legs is not approached. With part of the person outside the picture, the drone does not move closer at all. This assumes level ground, and a height reading that is 0.5 m too low can leave the drone several metres farther back than wanted. Marker following does not use it.
 - Target lost: it turns towards where the target was last seen for a few seconds, without moving, then holds still.
 - Each time the pilot switches into GUIDED, the target is picked afresh.
 - **Before switching out of GUIDED, put the throttle stick in the middle.** GUIDED ignores the sticks, so it is easy to leave the throttle low, and LOITER or ALT_HOLD then reads a low stick as "descend". In SITL this landed the drone hard.

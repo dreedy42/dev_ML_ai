@@ -81,7 +81,10 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
             #    hold still meanwhile, because one bad read should not end a flight.
             frame, t = source.read()
             if frame is None:
-                if not live or time.monotonic() - t_last_frame > cfg.camera.dropout_s:
+                patience = cfg.camera.dropout_s if stats.frames else cfg.camera.start_timeout_s
+                if not live or time.monotonic() - t_last_frame > patience:
+                    if live:
+                        print(f"WARNING: no picture from the camera for {patience:.0f} s, stopping", file=sys.stderr)
                     break
                 stats.dropped += 1
                 vehicle.poll()
@@ -113,7 +116,7 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
             if judge is not None:
                 judge.observe(frame, track, selector.status, t)   # keep a clear picture of the target
             follow_cmd = controller.step(track, w, h, dt, vehicle.attitude, intr,
-                                         getattr(vehicle, "velocity", None))   # the speeds that would follow it
+                                         getattr(vehicle, "velocity", None), state.alt_m)   # the speeds that would follow it
             azimuth = controller.bearing.azimuth if controller.bearing is not None else None
             cmd = behaviour.step(follow_cmd, track is not None, selector.gave_up, azimuth,
                                  state, t, dt)             # follow, search or hold, inside the limits

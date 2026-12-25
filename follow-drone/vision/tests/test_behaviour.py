@@ -8,8 +8,8 @@ from followdrone.controller import Command
 GO = Command(1.0, 0.0, 0.3, 0.2)        # what the follow controller would like to do
 
 
-def guided(**kw):
-    return VehicleState(mode="GUIDED", **kw)
+def guided(alt_m=5.0, **kw):
+    return VehicleState(mode="GUIDED", alt_m=alt_m, **kw)
 
 
 def test_outside_guided_nothing_moves():
@@ -94,7 +94,7 @@ def test_low_voltage_holds_only_when_it_lasts():
     b = Behaviour(cfg)
 
     def step(t, volts, mode="GUIDED"):
-        return b.step(GO, True, False, 0.0, VehicleState(mode=mode, battery_v=volts, battery_pct=90.0), t, 0.05)
+        return b.step(GO, True, False, 0.0, VehicleState(mode=mode, alt_m=5.0, battery_v=volts, battery_pct=90.0), t, 0.05)
 
     assert step(0.0, 22.5) == GO
     assert step(1.0, 21.0) == GO                    # a dip under hard throttle
@@ -112,3 +112,24 @@ def test_unknown_voltage_does_not_stop_the_follow():
     b = Behaviour(BehaviourConfig(battery_min_v=21.4))
     assert b.step(GO, True, False, 0.0, guided(), 0.0, 0.05) == GO
     assert b.step(GO, True, False, 0.0, guided(), 60.0, 0.05) == GO
+
+
+def test_holds_still_when_the_height_is_unknown_and_carries_on_when_it_returns():
+    b = Behaviour(BehaviourConfig())
+    assert b.step(GO, True, False, 0.0, guided(alt_m=None), 0.0, 0.05).is_zero
+    assert b.state == HOLD and "height" in b.reason
+    assert b.step(GO, True, False, 0.0, guided(), 0.1, 0.05) == GO
+
+
+def test_warns_once_when_the_voltage_stop_is_on_but_no_voltage_arrives(capsys):
+    b = Behaviour(BehaviourConfig(battery_min_v=21.4, battery_low_s=5.0))
+    for t in (0.0, 4.0):
+        b.step(GO, True, False, 0.0, guided(), t, 0.05)
+    assert capsys.readouterr().err == ""
+    for t in (5.1, 6.0, 20.0):
+        b.step(GO, True, False, 0.0, guided(), t, 0.05)
+    assert capsys.readouterr().err.count("no battery voltage") == 1
+    quiet = Behaviour(BehaviourConfig(battery_min_v=21.4))
+    for t in (0.0, 60.0):
+        quiet.step(GO, True, False, 0.0, guided(battery_v=23.0), t, 0.05)
+    assert capsys.readouterr().err == ""

@@ -4,7 +4,7 @@
     WAITING   in GUIDED, no target locked yet: hold still
     FOLLOW    target locked: the follow controller drives
     SEARCH    target lost a moment ago: stay in place and turn towards where it was last seen
-    HOLD      gave up, battery low or the link is lost: hold still and leave it to the pilot
+    HOLD      gave up, battery low, link lost or height unknown: hold still and leave it to the pilot
 
 Limits applied to every command, whatever the state:
     never descend below behaviour.min_alt_m, never climb above behaviour.max_alt_m.
@@ -20,6 +20,7 @@ it sends zero velocity, and ArduPilot in GUIDED holds the position.
 from __future__ import annotations
 
 import math
+import sys
 from dataclasses import dataclass, replace
 from typing import Optional
 
@@ -55,6 +56,8 @@ class Behaviour:
         self.searched = 0.0              # how far the search has turned so far
         self.battery_low = False         # latched until the pilot leaves GUIDED
         self.volts_low_since: Optional[float] = None
+        self.no_volts_since: Optional[float] = None
+        self.warned_no_volts = False
 
     def entered_guided(self, vehicle: VehicleState) -> bool:
         """True on the first frame after the pilot switches into GUIDED (or at start in dry run)."""
@@ -74,6 +77,8 @@ class Behaviour:
         elif self.volts_low_since is None:
             self.volts_low_since = t
 
+        self._check_voltage_arrives(vehicle, t)
+
         # 1. Not in GUIDED: the pilot is flying. Nothing this code says is sent anyway.
         if vehicle.mode not in ("GUIDED", "DRY-RUN", "SIM"):
             self._set(IDLE, f"mode {vehicle.mode}")
@@ -90,6 +95,11 @@ class Behaviour:
             self.battery_low = True
         if self.battery_low:
             self._set(HOLD, "battery low, bring it home")
+            return Command()
+
+        if vehicle.mode == "GUIDED" and vehicle.alt_m is None:
+            # without a height the floor and ceiling below cannot work
+            self._set(HOLD, "no height from the flight controller")
             return Command()
 
         # 3. A target is locked: follow it, inside the height limits.
@@ -116,6 +126,19 @@ class Behaviour:
             return Command()
         self._set(WAITING, "no target locked")
         return Command()
+
+    def _check_voltage_arrives(self, vehicle: VehicleState, t: float):
+        """Say so, once, when the low-voltage stop is switched on but no voltage ever comes in."""
+        if (self.warned_no_volts or self.cfg.battery_min_v <= 0 or vehicle.battery_v is not None
+                or vehicle.mode in ("DRY-RUN", "SIM")):
+            self.no_volts_since = None
+            return
+        if self.no_volts_since is None:
+            self.no_volts_since = t
+        elif t - self.no_volts_since >= self.cfg.battery_low_s:
+            self.warned_no_volts = True
+            print("WARNING: no battery voltage from the flight controller, so following will NOT stop on a low "
+                  "battery. Check BATT_MONITOR, or watch the battery yourself.", file=sys.stderr, flush=True)
 
     def limit(self, cmd: Command, vehicle: VehicleState) -> Command:
         """Keep a command inside the height limits."""

@@ -16,6 +16,7 @@ import math
 import os
 import sys
 import time
+from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import dataclass, field
 
 import cv2
@@ -147,10 +148,21 @@ class Picamera2Source:
                 print("WARNING: the camera has no focus control, so camera.focus_dioptres is ignored. For the "
                       "Arducam autofocus IMX219, add ',vcm' to its dtoverlay line in /boot/firmware/config.txt "
                       "and reboot.", file=sys.stderr)
+        self.read_timeout_s = cfg.read_timeout_s
+        self.job = None                  # the picture being waited for
         self.cam.start()
 
     def read(self):
-        request = self.cam.capture_request()
+        # Never wait without a limit: a camera that has stopped would freeze the whole loop while the
+        # drone flies on at its last speed. After a miss the same job is waited for again; asking
+        # afresh each time would leave pictures nobody hands back, and the camera has only 4 buffers.
+        if self.job is None:
+            self.job = self.cam.capture_request(wait=False)
+        try:
+            request = self.job.get_result(timeout=self.read_timeout_s)
+        except (TimeoutError, FutureTimeout):      # two different classes before Python 3.11
+            return None, time.monotonic()
+        self.job = None
         try:
             frame = request.make_array("main")
             stamp_ns = request.get_metadata().get("SensorTimestamp")
