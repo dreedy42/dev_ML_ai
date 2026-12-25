@@ -3,7 +3,7 @@
     python scripts/benchmark.py            # 300 frames per detector
     python scripts/benchmark.py --frames 100 --width 1280 --height 720
 
-Run it on the PC now and on the Radxa later: the two columns of numbers are the
+Run it on the PC now and on the Pi 5 later: the two columns of numbers are the
 low-power vision benchmark.
 """
 import argparse

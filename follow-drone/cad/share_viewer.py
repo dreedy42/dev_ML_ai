@@ -14,8 +14,8 @@ PARTS, ASSY = model.build()
 TOP = "Follow Drone 7-inch"
 R = Location(Vector(0, 0, 0), Vector(1, 1, 1), -120)          # build axes -> viewer axes (X left, Y up, Z forward), as in the STEP file
 F = json.load(open("facts.json"))["facts"]
-REV = "v4"
-OUT = "viewer/FollowDrone_v4_3D_viewer.html"
+REV = "v6"
+OUT = "viewer/FollowDrone_v6_3D_viewer.html"
 TOL, ANG = 0.08, 0.25                                          # mesh accuracy: 0.08 mm chord error
 
 METAL = {model.STEEL, model.BELL, model.ALU, model.GOLD, model.DARK_STEEL, model.COPPER, model.ANODISED, model.TITANIUM}
@@ -30,7 +30,7 @@ def group_of(inst):                                            # the same five g
         return 1
     if inst.startswith(("Battery", "Strap buckle")):
         return 3
-    if inst.startswith(("Pi deck", "Deck spacers", "Deck screw", "Nose camera mount")):
+    if inst.startswith(("Pi deck", "Deck spacers", "Deck screw", "Nose camera mount", "GPS mast bracket")):
         return 4
     return 2
 
@@ -89,7 +89,7 @@ card = [
     ("Motors", "EMAX ECO II 2807 1300KV"),
     ("Flight stack", "MicoAir743 V2 + 55 A ESC"),
     ("Computer", "Raspberry Pi 5 + AI HAT+ 2"),
-    ("Camera", "Raspberry Pi Camera Module V2"),
+    ("Camera", "Arducam 8MP IMX219 autofocus"),
     ("Battery", "6S 2000 mAh"),
     ("Weight (estimate)", f"about {F['all_up_mass'] / 1000:.2f} kg with battery"),
     ("Orange parts", "3D-printed"),
