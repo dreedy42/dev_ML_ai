@@ -81,8 +81,9 @@ def test_picamera2_source_configures_the_camera_and_locks_focus(monkeypatch):
         def start(self):
             calls["started"] = True
 
-        def capture_request(self):
-            return FakeRequest()
+        def capture_request(self, wait=None):
+            assert wait is False                    # waiting without a limit could freeze the loop
+            return types.SimpleNamespace(get_result=lambda timeout: FakeRequest())
 
         def stop(self):
             calls["stopped"] = True

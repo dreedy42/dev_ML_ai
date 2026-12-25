@@ -26,6 +26,7 @@ class PretendVehicle:
         self.conn = mavutil.mavlink_connection(f"tcpin:127.0.0.1:{port}", source_system=1)
         self.custom_mode = LOITER
         self.beating = True
+        self.position = True        # False: height and speed stop, everything else goes on
         self.peripheral = False     # True: a camera on the same system id also sends heartbeats
         self.received = []
         self.commands = []      # the number of every COMMAND_LONG that arrived
@@ -48,7 +49,8 @@ class PretendVehicle:
                     self.conn.mav.heartbeat_send(m.MAV_TYPE_CAMERA, m.MAV_AUTOPILOT_INVALID, 0, 0, 0)
                     self.conn.mav.srcComponent = own
                 self.conn.mav.attitude_send(0, 0.1, -0.2, 1.5, 0, 0, 0)
-                self.conn.mav.global_position_int_send(0, 0, 0, 0, 4200, 120, -50, 10, 0)
+                if self.position:
+                    self.conn.mav.global_position_int_send(0, 0, 0, 0, 4200, 120, -50, 10, 0)
                 self.conn.mav.sys_status_send(0, 0, 0, 0, 22200, 0, 77, 0, 0, 0, 0, 0, 0)
                 end = time.monotonic() + 0.05
                 while time.monotonic() < end:
@@ -206,5 +208,22 @@ def test_without_live_the_only_thing_sent_is_the_request_for_telemetry():
         time.sleep(0.2)
         assert set(fake.seen) == {"COMMAND_LONG"}, fake.state(vehicle)
         assert fake.commands == [mavutil.mavlink.MAV_CMD_SET_MESSAGE_INTERVAL] * 3
+    finally:
+        fake.stop()
+
+
+def test_a_height_that_stops_arriving_is_reported_as_missing_and_asked_for_again():
+    port = free_port()
+    fake = PretendVehicle(port)
+    try:
+        vehicle = MavlinkVehicle(MavlinkConfig(url=f"tcp:127.0.0.1:{port}", height_timeout_s=0.3), heartbeat_timeout_s=3)
+        assert wait_for(lambda: (vehicle.poll(), vehicle.alt_m is not None)[1])
+        fake.position = False                                   # heartbeats go on, the height does not
+        assert wait_for(lambda: (vehicle.poll(), vehicle.alt_m is None)[1])
+        assert vehicle.velocity is None and vehicle.link_ok
+        assert wait_for(lambda: (vehicle.poll(), len(fake.commands) >= 6)[1], timeout=4.0), fake.state(vehicle)
+        fake.position = True
+        assert wait_for(lambda: (vehicle.poll(), vehicle.alt_m == pytest.approx(4.2))[1])
+        vehicle.close()
     finally:
         fake.stop()

@@ -13,7 +13,7 @@ Safety rules built into this file:
 What it reads back, for the rest of the code:
     mode         flight mode name, e.g. "GUIDED"
     attitude     roll and pitch, so the camera's lean can be taken out of the picture
-    alt_m        height above the take-off point
+    alt_m        height above the take-off point; None when it has stopped arriving
     velocity     north, east, down in m/s, as the flight controller estimates it
     battery_pct  remaining charge as the flight controller estimates it
     battery_v    pack voltage
@@ -74,8 +74,9 @@ class MavlinkVehicle:
             raise TimeoutError(f"no heartbeat from {cfg.url} within {heartbeat_timeout_s:.0f} s")
         self.mode = self.conn.flightmode
         self.attitude: Attitude = LEVEL
-        self.alt_m: Optional[float] = None
-        self.velocity: Optional[tuple] = None
+        self._alt_m: Optional[float] = None
+        self._velocity: Optional[tuple] = None
+        self.t_position = -1e9          # when height and speed last arrived
         self.battery_pct: Optional[float] = None
         self.battery_v: Optional[float] = None
         self.t_heartbeat = time.monotonic()
@@ -88,6 +89,7 @@ class MavlinkVehicle:
 
     def _request_streams(self):
         """Ask for attitude and height often enough to correct every camera frame."""
+        self.t_request = time.monotonic()
         if self.cfg.telemetry_hz <= 0:
             return
         interval_us = 1e6 / self.cfg.telemetry_hz
@@ -100,8 +102,26 @@ class MavlinkVehicle:
     def link_ok(self) -> bool:
         return time.monotonic() - self.t_heartbeat < self.cfg.heartbeat_timeout_s
 
+    @property
+    def _position_fresh(self) -> bool:
+        return time.monotonic() - self.t_position < self.cfg.height_timeout_s
+
+    @property
+    def alt_m(self) -> Optional[float]:
+        return self._alt_m if self._position_fresh else None
+
+    @property
+    def velocity(self) -> Optional[tuple]:
+        return self._velocity if self._position_fresh else None
+
     def poll(self):
         """Read every waiting message and keep the vehicle's state current."""
+        self._read_waiting()
+        # the request can get lost, and a flight controller that restarts forgets it: ask again
+        if not self._position_fresh and time.monotonic() - self.t_request > 2.0:
+            self._request_streams()
+
+    def _read_waiting(self):
         while True:
             msg = self.conn.recv_match(blocking=False)
             if msg is None:
@@ -119,8 +139,9 @@ class MavlinkVehicle:
             elif kind == "ATTITUDE":
                 self.attitude = Attitude(roll=float(msg.roll), pitch=float(msg.pitch), yaw=float(msg.yaw))
             elif kind == "GLOBAL_POSITION_INT":
-                self.alt_m = msg.relative_alt / 1000.0
-                self.velocity = (msg.vx / 100.0, msg.vy / 100.0, msg.vz / 100.0)
+                self.t_position = time.monotonic()
+                self._alt_m = msg.relative_alt / 1000.0
+                self._velocity = (msg.vx / 100.0, msg.vy / 100.0, msg.vz / 100.0)
             elif kind == "SYS_STATUS":
                 if msg.battery_remaining >= 0:
                     self.battery_pct = float(msg.battery_remaining)
