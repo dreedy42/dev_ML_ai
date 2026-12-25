@@ -1,0 +1,70 @@
+{
+ "printed": {
+  "name": "Printed (for reference)",
+  "rise_mm": 76.2,
+  "valid": true,
+  "volume_cm3": 10.51,
+  "mass_g": 9.1,
+  "size_mm": [
+   36.2,
+   24.0,
+   76.2
+  ],
+  "base_footprint_mm": [
+   16.3,
+   17.0
+  ],
+  "base_area_mm2": 230.0,
+  "battery_pad_overlap_mm3": 23.9,
+  "battery_pad_gap_mm": 0.0,
+  "overlaps_with_other_parts": [],
+  "prop_clearance_mm": 12.6,
+  "hex_key_5mm_shaft_clash_mm3": 0.0,
+  "screw_head_clash_mm3": 0.0,
+  "head_seat_area_mm2": 16.4,
+  "print_bed_contact_mm2": 1102.0,
+  "print_overhang_past_45deg_mm2": 26.7,
+  "print_height_mm": 24.0,
+  "gps_centre": [
+   -131.7,
+   11.8,
+   110.2
+  ],
+  "stiffness_side_pct": 100,
+  "stiffness_fore_aft_pct": 100
+ },
+ "C2": {
+  "name": "C  Open frame, flush",
+  "rise_mm": 63.5,
+  "valid": true,
+  "volume_cm3": 4.37,
+  "mass_g": 3.8,
+  "size_mm": [
+   30.7,
+   22.0,
+   63.5
+  ],
+  "base_footprint_mm": [
+   12.9,
+   12.2
+  ],
+  "base_area_mm2": 106.0,
+  "battery_pad_overlap_mm3": 0.0,
+  "battery_pad_gap_mm": 2.4,
+  "overlaps_with_other_parts": [],
+  "prop_clearance_mm": 16.8,
+  "hex_key_5mm_shaft_clash_mm3": 0.0,
+  "screw_head_clash_mm3": 0.0,
+  "head_seat_area_mm2": 16.4,
+  "print_bed_contact_mm2": 553.0,
+  "print_overhang_past_45deg_mm2": 36.7,
+  "print_height_mm": 22.0,
+  "gps_centre": [
+   -130.7,
+   8.5,
+   97.5
+  ],
+  "stiffness_side_pct": 21,
+  "stiffness_fore_aft_pct": 47
+ }
+}

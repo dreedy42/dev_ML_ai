@@ -1,4 +1,4 @@
-"""The follow loop: camera -> detector -> tracker -> controller -> flight controller.
+"""The follow loop: camera -> detector -> tracker -> target lock -> controller -> flight controller.
 
 Run it with:  python -m followdrone.app --help
 """
@@ -12,13 +12,16 @@ from pathlib import Path
 
 import cv2
 
+from .appearance import make_appearance
+from .behaviour import FOLLOW, Behaviour, VehicleState
 from .camera import Intrinsics, open_source
 from .config import Config, load_config
 from .controller import Command, FollowController
 from .detector import make_detector
 from .mavlink_io import open_vehicle
+from .selector import TargetSelector
 from .telemetry import RunLog, draw_overlay
-from .tracker import Tracker
+from .tracker import MultiTracker
 
 
 @dataclass
@@ -26,66 +29,106 @@ class RunStats:
     frames: int = 0
     detected: int = 0
     tracked: int = 0
+    following: int = 0
     sent: int = 0
+    dropped: int = 0             # times a live camera had no picture ready
     mean_loop_ms: float = 0.0
 
     def summary(self) -> str:
         n = max(self.frames, 1)
         return (f"{self.frames} frames, detected {100 * self.detected / n:.0f}%, "
-                f"tracked {100 * self.tracked / n:.0f}%, {self.sent} commands sent, "
-                f"{self.mean_loop_ms:.1f} ms per frame")
+                f"target locked {100 * self.tracked / n:.0f}%, following {100 * self.following / n:.0f}%, "
+                f"{self.sent} commands sent, {self.mean_loop_ms:.1f} ms per frame"
+                + (f", camera missed {self.dropped} pictures" if self.dropped else ""))
 
 
 def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: int = 0,
-        on_frame=None) -> RunStats:
+        on_frame=None, source=None, vehicle=None) -> RunStats:
     """Run the loop until the source ends, max_frames is reached or the user presses q.
 
     on_frame, if given, is called with (source, detection, track, command) every frame;
     the tests use it to compare against the synthetic scene's ground truth.
+    source and vehicle can be given directly; the simulation does that.
     """
-    source = open_source(cfg.camera)
-    intr = Intrinsics.from_fov(cfg.camera.width, cfg.camera.height, cfg.camera.hfov_deg)
+    source = source or open_source(cfg.camera)
+    intr = Intrinsics.from_config(cfg.camera)
     detector = make_detector(cfg.detector, intr)
-    tracker = Tracker(cfg.tracker)
-    controller = FollowController(cfg.follow)
-    vehicle = open_vehicle(cfg.mavlink, connect)
+    tracker = MultiTracker(cfg.tracker)
+    selector = TargetSelector(cfg.selector, make_appearance(cfg.selector.appearance))
+    controller = FollowController(cfg.follow, cfg.camera)
+    behaviour = Behaviour(cfg.behaviour)
+    vehicle = vehicle or open_vehicle(cfg.mavlink, connect)
     log = RunLog(cfg.log.dir, cfg.log.csv)
     writer = None
     stats = RunStats()
     t_prev = None
     loop_total = 0.0
     fps = 0.0
+    live = getattr(source, "live", False)   # a live camera can miss a picture; a file just ends
+    t_last_frame = time.monotonic()
 
     try:
         while True:
             tic = time.perf_counter()
+
+            # 1. Get a picture. A file or a test scene that runs out ends the run. A live camera
+            #    that misses a picture is given dropout_s to come back, with the drone told to
+            #    hold still meanwhile, because one bad read should not end a flight.
             frame, t = source.read()
             if frame is None:
-                break
+                if not live or time.monotonic() - t_last_frame > cfg.camera.dropout_s:
+                    break
+                stats.dropped += 1
+                vehicle.poll()
+                vehicle.send(Command())
+                time.sleep(0.005)
+                continue
+            t_last_frame = time.monotonic()
             h, w = frame.shape[:2]
+            if (w, h) != (cfg.camera.width, cfg.camera.height):
+                intr = Intrinsics.from_config(cfg.camera, w, h)      # the camera chose another size
             dt = 0.0 if t_prev is None else max(t - t_prev, 1e-3)
             t_prev = t
 
-            det = detector.detect(frame)
-            track = tracker.update(det, t)
-            cmd = controller.step(track, w, h, dt)
-
+            # 2. Read what the flight controller has sent since the last picture: mode, lean,
+            #    height, speed, battery. A fresh switch into GUIDED starts a new lock.
             vehicle.poll()
-            sent = vehicle.send(cmd)
+            state = VehicleState.of(vehicle)
+            if behaviour.entered_guided(state) and cfg.behaviour.relock_on_guided:
+                selector.release()                 # each time the pilot hands over, pick the target afresh
+                controller.reset()
+                behaviour.reset()
+
+            # 3. The pipeline, one stage after another:
+            dets = detector.detect_all(frame)              # everything that looks like a target
+            tracks = tracker.update(dets, t)               # smoothed, numbered, gaps bridged
+            track = selector.update(tracks, frame, t)      # the one target being followed, or None
+            follow_cmd = controller.step(track, w, h, dt, vehicle.attitude, intr,
+                                         getattr(vehicle, "velocity", None))   # the speeds that would follow it
+            azimuth = controller.bearing.azimuth if controller.bearing is not None else None
+            cmd = behaviour.step(follow_cmd, track is not None, selector.gave_up, azimuth,
+                                 state, t, dt)             # follow, search or hold, inside the limits
+            sent = vehicle.send(cmd)                       # goes out only when live and in GUIDED
+
+            # 4. Bookkeeping: statistics, the CSV log, the picture with its overlay.
 
             loop_ms = (time.perf_counter() - tic) * 1000.0
             loop_total += loop_ms
             fps = 0.9 * fps + 0.1 * (1000.0 / max(loop_ms, 0.01)) if fps else 1000.0 / max(loop_ms, 0.01)
             stats.frames += 1
-            stats.detected += det is not None
+            stats.detected += bool(dets)
             stats.tracked += track is not None
+            stats.following += behaviour.state == FOLLOW
             stats.sent += bool(sent)
-            log.write(t, det, track, cmd, sent, vehicle.mode, loop_ms)
+            det = dets[0] if dets else None
+            log.write(t, det, track, cmd, sent, vehicle.mode, loop_ms, behaviour.state, selector.status,
+                      controller, vehicle.attitude, state.alt_m, len(tracks))
             if on_frame is not None:
                 on_frame(source, det, track, cmd)
 
             if display or cfg.log.video:
-                view = draw_overlay(frame, det, track, cmd, fps, vehicle.mode, sent)
+                view = draw_overlay(frame, dets, tracks, track, cmd, fps, vehicle.mode, sent,
+                                    behaviour.state, controller.ground_range_m)
                 if cfg.log.video:
                     if writer is None and log.path is not None:
                         fourcc = cv2.VideoWriter_fourcc(*"mp4v")
@@ -95,8 +138,11 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
                         writer.write(view)
                 if display:
                     cv2.imshow("follow drone", view)
-                    if cv2.waitKey(1) & 0xFF in (ord("q"), 27):
+                    key = cv2.waitKey(1) & 0xFF
+                    if key in (ord("q"), 27):
                         break
+                    if key == ord("r"):            # pick the target again
+                        selector.release()
             if max_frames and stats.frames >= max_frames:
                 break
     finally:
@@ -115,11 +161,12 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description="Follow a target seen by the camera.")
     p.add_argument("--config", default="config/default.yaml", help="settings file")
-    p.add_argument("--source", choices=["webcam", "file", "synthetic", "gstreamer"], help="camera source")
+    p.add_argument("--source", choices=["webcam", "file", "synthetic", "gstreamer", "picamera2"], help="camera source")
     p.add_argument("--path", help="video file for --source file")
-    p.add_argument("--detector", choices=["aruco", "color", "person"], help="what to look for")
+    p.add_argument("--detector", choices=["aruco", "color", "person", "yolo"], help="what to look for")
+    p.add_argument("--model", help="YOLOv8 .onnx file for --detector yolo")
     p.add_argument("--mavlink", metavar="URL", help="connect to a flight controller or SITL, "
-                   "e.g. udp:127.0.0.1:14550 or COM7")
+                   "e.g. tcp:127.0.0.1:5760, udp:127.0.0.1:14550 or COM7")
     p.add_argument("--live", action="store_true", help="really send velocity commands "
                    "(only while the vehicle is in GUIDED mode)")
     p.add_argument("--no-display", action="store_true", help="run without a window")
@@ -134,6 +181,8 @@ def main(argv=None) -> int:
         overrides["camera"]["path"] = args.path
     if args.detector:
         overrides["detector"]["type"] = args.detector
+    if args.model:
+        overrides["detector"]["yolo"] = {"model": args.model}
     if args.mavlink:
         overrides["mavlink"]["url"] = args.mavlink
     if args.live:

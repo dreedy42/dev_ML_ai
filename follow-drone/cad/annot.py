@@ -2,9 +2,10 @@
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 import render as R
+from cadkit import font_path
 
-F = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
-FB = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+F = font_path()
+FB = font_path(bold=True)
 font = lambda s, b=False: ImageFont.truetype(FB if b else F, s)
 INK, EDGE = (25, 28, 35), (120, 126, 138)
 RED, ORANGE, BLUE, GREEN = (200, 45, 40), (225, 135, 20), (30, 100, 200), (20, 140, 90)

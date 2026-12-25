@@ -1,0 +1,107 @@
+{
+ "Pi deck nose option 4G - camera and radar slide in": {
+  "file": "Pi deck nose option 4G - camera and radar slide in.step",
+  "on_the_model": true,
+  "volume_cm3": 20.87,
+  "size_mm_xyz_build_axes": [
+   117.3,
+   78.9,
+   34.1
+  ],
+  "read_back_size_mm_solidworks_axes": [
+   78.9,
+   34.9,
+   117.3
+  ]
+ },
+ "GPS bracket D3 keyed": {
+  "file": "GPS bracket D3 keyed.step",
+  "on_the_model": true,
+  "volume_cm3": 7.8,
+  "size_mm_xyz_build_axes": [
+   32.7,
+   24.0,
+   66.5
+  ],
+  "read_back_size_mm_solidworks_axes": [
+   24.0,
+   66.5,
+   32.7
+  ]
+ },
+ "Pi deck nose option 4C - radar slides in, M3 bolt": {
+  "file": "superseded/Pi deck nose option 4C - radar slides in, M3 bolt.step",
+  "on_the_model": false,
+  "volume_cm3": 21.19,
+  "size_mm_xyz_build_axes": [
+   117.3,
+   78.9,
+   25.6
+  ],
+  "read_back_size_mm_solidworks_axes": [
+   78.9,
+   26.4,
+   117.3
+  ]
+ },
+ "Pi deck nose option 4 - X deck with radar, zip tie": {
+  "file": "superseded/Pi deck nose option 4 - X deck with radar, zip tie.step",
+  "on_the_model": false,
+  "volume_cm3": 13.98,
+  "size_mm_xyz_build_axes": [
+   110.6,
+   73.9,
+   25.6
+  ],
+  "read_back_size_mm_solidworks_axes": [
+   73.9,
+   26.4,
+   110.6
+  ]
+ },
+ "Pi deck nose option 9 - X deck camera centred no radar": {
+  "file": "superseded/Pi deck nose option 9 - X deck camera centred no radar.step",
+  "on_the_model": false,
+  "volume_cm3": 10.93,
+  "size_mm_xyz_build_axes": [
+   109.4,
+   58.2,
+   25.6
+  ],
+  "read_back_size_mm_solidworks_axes": [
+   58.2,
+   26.4,
+   109.4
+  ]
+ },
+ "Pi deck nose solid - first print": {
+  "file": "superseded/Pi deck nose solid - first print.step",
+  "on_the_model": false,
+  "volume_cm3": 23.61,
+  "size_mm_xyz_build_axes": [
+   112.5,
+   73.9,
+   25.6
+  ],
+  "read_back_size_mm_solidworks_axes": [
+   73.9,
+   26.4,
+   112.5
+  ]
+ },
+ "GPS bracket C flush": {
+  "file": "superseded/GPS bracket C flush.step",
+  "on_the_model": false,
+  "volume_cm3": 4.37,
+  "size_mm_xyz_build_axes": [
+   30.7,
+   22.0,
+   63.5
+  ],
+  "read_back_size_mm_solidworks_axes": [
+   22.0,
+   63.5,
+   30.7
+  ]
+ }
+}

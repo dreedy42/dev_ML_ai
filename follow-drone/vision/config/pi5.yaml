@@ -1,0 +1,42 @@
+# Settings for the drone: Raspberry Pi 5 with the Arducam IMX219 camera on the nose.
+# UNTESTED on the real drone: written before the Pi is wired in.
+# Run with:  python3 -m followdrone.app --config config/pi5.yaml --no-display --mavlink /dev/ttyAMA0
+
+camera:
+  source: picamera2
+  width: 640
+  height: 480
+  fps: 30
+  hfov_deg: 62.2          # the IMX219's standard lens; replace with the calibration below
+  # fx: ...               # paste the output of scripts/calibrate_camera.py here
+  tilt_down_deg: 15.0     # measure on the real mount
+  focus_dioptres: 0.1     # lock the autofocus at about 10 m (1 / 10); calibrate at the same setting
+
+detector:
+  type: aruco             # first flights follow a large marker board on a pole
+  aruco:
+    marker_size_m: 0.45   # the printed board's black square, measured
+
+follow:
+  target_range_m: 8.0     # start far: a 7-inch drone near a person is dangerous
+  min_range_m: 4.0
+  forward:
+    limit: 2.0            # m/s; raise only after the first flights
+
+behaviour:
+  min_alt_m: 3.0
+  max_alt_m: 20.0
+  battery_min_pct: 30.0
+
+mavlink:
+  # the flight controller's UART4 (TELEM2, MAVLink2) to the Pi's GPIO UART; check the port name on the Pi
+  url: /dev/ttyAMA0
+  baud: 921600
+  live: false             # use --live only once the bench and simulator tests pass
+  rate_hz: 30
+  telemetry_hz: 30
+
+log:
+  dir: logs
+  csv: true
+  video: false
