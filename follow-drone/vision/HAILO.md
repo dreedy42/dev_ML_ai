@@ -98,7 +98,7 @@ so start with it: `pi5_hailo.yaml` will not start until the CLIP and VLM files a
    python3 -m followdrone.app --config config/pi5_hailo.yaml --no-display
    ```
 
-   The CSV in `logs/` has `loop_ms` for every frame: it should stay under 33 ms. At the end the
+   The CSV in `logs/` has `work_ms` for every frame: it should stay under 33 ms (`loop_ms` also counts waiting for the camera). At the end the
    judge prints how often it was asked and used.
 
 ## Tuning
@@ -124,7 +124,7 @@ CLIP scores two *different* people much higher than the colour fingerprint does,
   checking on the Pi with `check_hailo.py`.
 - **The thresholds above need tuning** on real video.
 - **Running three networks on one chip** while the VLM is answering may slow YOLO down. Watch
-  `loop_ms` while the judge is busy.
+  `work_ms` while the judge is busy.
 - **YOLOv8m takes about 31 ms of the 33 ms frame.** With CLIP every 3rd frame on top, the loop
-  will run a little under 30 fps. A smaller YOLO for the Hailo-10H, or running YOLO on the next
-  frame while the CPU finishes this one, would win that time back.
+  will run a little under 30 fps. `config/pi5_yolo_small.yaml` uses YOLOv8s, which
+  Hailo rates at about 2.3 times the speed; it has not been tried on the Pi yet.

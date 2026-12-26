@@ -3,7 +3,9 @@
     IDLE      not in GUIDED: compute and log, nothing is sent anyway
     WAITING   in GUIDED, no target locked yet: hold still
     FOLLOW    target locked: the follow controller drives
-    SEARCH    target lost a moment ago: stay in place and turn towards where it was last seen
+    SEARCH    target lost a moment ago: stay in place and turn towards where it was last seen. If that
+              was nearly straight ahead, wait a moment first: a gust has probably tipped the camera
+              off it, and turning away would only make sure of losing it
     HOLD      gave up, battery low, link lost or height unknown: hold still and leave it to the pilot
 
 Limits applied to every command, whatever the state:
@@ -115,6 +117,9 @@ class Behaviour:
                 self.lost_at = t
             if t - self.lost_at <= self.cfg.search_s and self.searched < 2 * math.pi:
                 self._set(SEARCH, "target lost, looking")
+                ahead = abs(self.last_azimuth) < math.radians(self.cfg.search_ahead_deg)
+                if ahead and t - self.lost_at < self.cfg.search_wait_s:
+                    return Command()
                 rate = math.copysign(self.cfg.search_yaw_rate, self.last_azimuth or 1.0)
                 self.searched += abs(rate) * dt
                 return Command(0.0, 0.0, 0.0, rate)

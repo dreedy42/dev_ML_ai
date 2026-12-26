@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import List, Optional
+from typing import Callable, List, Optional
 
 import numpy as np
 
@@ -80,6 +80,16 @@ class _Filter:
         G = np.array([[dt * dt / 2, 0], [0, dt * dt / 2], [dt, 0], [0, dt]])
         self.x = F @ self.x                          # the predicted state
         self.P = F @ self.P @ F.T + G @ G.T * q      # the predicted uncertainty: always grows
+
+    def turn(self, moved: Callable[[float, float], Optional[tuple]]):
+        """Shift the prediction by how far the camera's own turning has moved the picture."""
+        new = moved(float(self.x[0]), float(self.x[1]))
+        if new is None:                              # now behind the lens: leave the prediction alone
+            return
+        shift = np.array(new) - self.x[:2]
+        self.x[:2] = new
+        # the attitude and the picture are never timed perfectly, so a big turn leaves some doubt
+        self.P[[0, 1], [0, 1]] += (0.1 * shift) ** 2
 
     def correct(self, det: Detection, t: float):
         H = np.zeros((2, 4))                         # the detector measures cx and cy, not the velocity
@@ -162,10 +172,16 @@ class MultiTracker:
             return None
         return distance + 0.5 * grow
 
-    def update(self, dets: List[Detection], t: float) -> List[Track]:
-        # 1. move every track on to this frame's time
+    def update(self, dets: List[Detection], t: float,
+               moved: Optional[Callable[[float, float], Optional[tuple]]] = None) -> List[Track]:
+        """moved, if given, says where a pixel of the last picture is in this one because the camera turned."""
+        # 1. move every track on to this frame's time, and by the camera's own turning. Without the
+        #    second part a gust that tips the drone throws the target several box sizes across the
+        #    picture, and the detection no longer matches its own track.
         for f in self.filters:
             f.predict(t)
+            if moved is not None:
+                f.turn(moved)
 
         # 2. pair detections with tracks, cheapest pairs first (closest, most similar size);
         #    a handful of targets does not need anything cleverer

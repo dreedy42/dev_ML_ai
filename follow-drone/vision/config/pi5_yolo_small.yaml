@@ -1,0 +1,13 @@
+# pi5_yolo.yaml with a smaller, faster network: YOLOv8s instead of YOLOv8m.
+# UNTESTED on the Pi. Hailo rates YOLOv8s at about 2.3 times the speed of YOLOv8m on this chip, and a
+# little less accurate (44 against 49 mAP on COCO). Compare the two with the same photo before flying:
+#   mkdir -p models
+#   wget -O models/yolov8s_h10.hef https://hailo-model-zoo.s3.eu-west-2.amazonaws.com/ModelZoo/Compiled/v5.1.0/hailo10h/yolov8s.hef
+#   python3 scripts/check_hailo.py --config config/pi5_yolo_small.yaml --image people.jpg
+#   python3 scripts/check_hailo.py --config config/pi5_yolo.yaml --image people.jpg
+
+extends: pi5_yolo.yaml
+
+detector:
+  yolo:
+    model: models/yolov8s_h10.hef

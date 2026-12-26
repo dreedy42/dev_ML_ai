@@ -145,6 +145,8 @@ class FollowConfig:
 class BehaviourConfig:
     search_s: float = 8.0               # after losing the target, turn and look for this long
     search_yaw_rate: float = 0.5        # rad/s while looking
+    search_ahead_deg: float = 20.0      # a target lost within this angle of straight ahead is waited for first,
+    search_wait_s: float = 1.5          # for this long, before turning to look elsewhere
     min_alt_m: float = 2.5              # never descend below this height above the take-off point
     max_alt_m: float = 30.0             # never climb above this
     battery_min_pct: float = 20.0       # stop following below this; the pilot brings it home. 0: off

@@ -149,19 +149,25 @@ class PersonDetector(_Base):
         return found
 
 
-def letterbox(frame, size: int):
+def letterbox(frame, size: int, rgb: bool = False):
     """Scale the frame to fit a size x size square, padding the rest. Returns (image, scale, pad_x, pad_y).
 
     YOLO was trained on square pictures. Squashing a 640 x 480 frame into a square would make
     people look fatter than they are, so the frame is shrunk whole and grey bars fill the rest.
     decode_yolov8 uses the scale and the bars to put the boxes back on the original frame.
+    rgb: also swap OpenCV's B, G, R to R, G, B, straight into the result, which saves a copy.
     """
     h, w = frame.shape[:2]
     scale = min(size / float(w), size / float(h))
     nw, nh = int(round(w * scale)), int(round(h * scale))
     pad_x, pad_y = (size - nw) // 2, (size - nh) // 2
     out = np.full((size, size, 3), 114, dtype=np.uint8)
-    out[pad_y:pad_y + nh, pad_x:pad_x + nw] = cv2.resize(frame, (nw, nh), interpolation=cv2.INTER_LINEAR)
+    small = frame if (nw, nh) == (w, h) else cv2.resize(frame, (nw, nh), interpolation=cv2.INTER_LINEAR)
+    inside = out[pad_y:pad_y + nh, pad_x:pad_x + nw]
+    if rgb:
+        cv2.cvtColor(small, cv2.COLOR_BGR2RGB, dst=inside)
+    else:
+        inside[:] = small
     return out, scale, pad_x, pad_y
 
 
@@ -285,8 +291,8 @@ class HailoYoloDetector(_Base):
         self.fy = intr.fy
 
     def detect_all(self, frame) -> List[Detection]:
-        img, scale, px, py = letterbox(frame, self.size)
-        out = self.net.run(np.ascontiguousarray(img[:, :, ::-1]))       # B, G, R -> R, G, B
+        img, scale, px, py = letterbox(frame, self.size, rgb=True)
+        out = self.net.run(img)
         boxes = decode_hailo_nms(out, self.class_id, self.conf, self.size, scale, px, py)
         return [Detection(cx, cy, w, h, score, self.fy * self.person_height_m / max(h, 1.0), "person")
                 for cx, cy, w, h, score in boxes]
@@ -296,7 +302,9 @@ DETECTORS = {"aruco": ArucoDetector, "color": ColorDetector, "person": PersonDet
              "hailo_yolo": HailoYoloDetector}
 
 
-def make_detector(cfg: DetectorConfig, intr: Intrinsics):
+def make_detector(cfg: DetectorConfig, intr: Intrinsics, hailo_timeout_ms: int = 1000):
     if cfg.type not in DETECTORS:
         raise ValueError(f"unknown detector '{cfg.type}', choose from {sorted(DETECTORS)}")
+    if cfg.type == "hailo_yolo":
+        return HailoYoloDetector(cfg, intr, timeout_ms=hailo_timeout_ms)
     return DETECTORS[cfg.type](cfg, intr)

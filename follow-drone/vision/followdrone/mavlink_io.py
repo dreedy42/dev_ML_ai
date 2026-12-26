@@ -22,11 +22,12 @@ What it reads back, for the rest of the code:
 from __future__ import annotations
 
 import time
+from collections import deque
 from typing import Optional
 
 from .config import MavlinkConfig
 from .controller import Command
-from .geometry import LEVEL, Attitude
+from .geometry import LEVEL, Attitude, AttitudeHistory
 
 # SET_POSITION_TARGET_LOCAL_NED type_mask: a set bit means "ignore this field".
 # Ignore position (1+2+4), acceleration (64+128+256) and yaw angle (1024);
@@ -56,6 +57,12 @@ class DryRunVehicle:
     def poll(self):
         pass
 
+    def attitude_at(self, t: float) -> Attitude:
+        return self.attitude
+
+    def picture_age(self, t: float) -> float:
+        return 0.0
+
     def send(self, cmd: Command) -> bool:
         self.last = cmd
         return False
@@ -64,7 +71,37 @@ class DryRunVehicle:
         pass
 
 
+class ClockMatch:
+    """Turns the flight controller's own time stamps into this computer's time.
+
+    Messages wait in the serial buffer until the loop reads them, so the time they are read says
+    little about when they were measured. The flight controller's stamp says it exactly, but on its
+    own clock. The smallest gap between the two clocks belongs to a message that hardly waited, so
+    that is the one to use. Only the last few seconds count, because the clocks drift apart and a gap
+    from long ago would pair pictures with the wrong lean.
+    """
+    WINDOW_S = 3.0
+
+    def __init__(self):
+        self.gaps = deque()             # (when, gap), gaps rising: the first is the smallest still in the window
+
+    def local(self, fc_s: float, now: float) -> tuple:
+        """(local time of the stamp, True when the flight controller's clock has just started over)."""
+        gap = now - fc_s
+        restarted = bool(self.gaps) and abs(gap - self.gaps[-1][1]) > 2.0
+        if restarted:
+            self.gaps.clear()
+        while self.gaps and self.gaps[-1][1] >= gap:
+            self.gaps.pop()
+        self.gaps.append((now, gap))
+        while now - self.gaps[0][0] > self.WINDOW_S:
+            self.gaps.popleft()
+        return fc_s + self.gaps[0][1], restarted
+
+
 class MavlinkVehicle:
+    MAX_PICTURE_AGE_S = 0.5             # an older stamp than this is not believed
+
     def __init__(self, cfg: MavlinkConfig, heartbeat_timeout_s: float = 10.0):
         from pymavlink import mavutil      # imported here so the vision code runs without it
         self.mavutil = mavutil
@@ -74,6 +111,8 @@ class MavlinkVehicle:
             raise TimeoutError(f"no heartbeat from {cfg.url} within {heartbeat_timeout_s:.0f} s")
         self.mode = self.conn.flightmode
         self.attitude: Attitude = LEVEL
+        self.history = AttitudeHistory()
+        self.clock = ClockMatch()
         self._alt_m: Optional[float] = None
         self._velocity: Optional[tuple] = None
         self.t_position = -1e9          # when height and speed last arrived
@@ -114,6 +153,19 @@ class MavlinkVehicle:
     def velocity(self) -> Optional[tuple]:
         return self._velocity if self._position_fresh else None
 
+    def attitude_at(self, t: float) -> Attitude:
+        """How the drone was leaning when the picture stamped t (time.monotonic seconds) was taken.
+
+        A stamp from the future or from long ago cannot be right (a video file, a camera on another
+        clock). Pairing by it would be worse than not pairing at all, so the newest attitude is used.
+        """
+        return (self.history.at(t) if self.picture_age(t) else None) or self.attitude
+
+    def picture_age(self, t: float) -> float:
+        """Seconds since the picture stamped t was taken; 0 when the stamp cannot be right."""
+        age = time.monotonic() - t
+        return age if 0.0 < age <= self.MAX_PICTURE_AGE_S else 0.0
+
     def poll(self):
         """Read every waiting message and keep the vehicle's state current."""
         self._read_waiting()
@@ -138,6 +190,10 @@ class MavlinkVehicle:
                 self.mode = self.conn.flightmode
             elif kind == "ATTITUDE":
                 self.attitude = Attitude(roll=float(msg.roll), pitch=float(msg.pitch), yaw=float(msg.yaw))
+                t, restarted = self.clock.local(msg.time_boot_ms / 1000.0, time.monotonic())
+                if restarted:
+                    self.history.clear()
+                self.history.add(t, self.attitude)
             elif kind == "GLOBAL_POSITION_INT":
                 self.t_position = time.monotonic()
                 self._alt_m = msg.relative_alt / 1000.0

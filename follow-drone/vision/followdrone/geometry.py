@@ -17,6 +17,7 @@ Conventions (the same as ArduPilot):
 from __future__ import annotations
 
 import math
+from collections import deque
 from dataclasses import dataclass
 from typing import Optional
 
@@ -33,6 +34,46 @@ class Attitude:
 
 
 LEVEL = Attitude()
+
+
+def wrap(angle: float) -> float:
+    """The same angle, between -pi and pi."""
+    return math.atan2(math.sin(angle), math.cos(angle))
+
+
+class AttitudeHistory:
+    """The last couple of seconds of attitude, so a picture can be paired with the lean it was taken at.
+
+    A picture is 50 to 100 ms old by the time the detector has finished with it. A drone in gusts can
+    lean several degrees in that time, and several degrees is more than the size of a far-off target.
+    """
+
+    def __init__(self, keep: int = 128):
+        self.samples = deque(maxlen=keep)       # (time, Attitude), oldest first
+
+    def add(self, t: float, att: Attitude):
+        if self.samples and t <= self.samples[-1][0]:
+            return                              # late or repeated: the newer one is already here
+        self.samples.append((t, att))
+
+    def clear(self):
+        self.samples.clear()
+
+    def at(self, t: float) -> Optional[Attitude]:
+        """The attitude at time t, or the newest one when t is not covered (a video file has its own clock)."""
+        if not self.samples:
+            return None
+        newer = self.samples[-1]
+        if t >= newer[0] or t < self.samples[0][0]:
+            return newer[1]
+        for older in reversed(self.samples):
+            if older[0] <= t:
+                break
+            newer = older
+        (t0, a), (t1, b) = older, newer
+        k = (t - t0) / (t1 - t0) if t1 > t0 else 0.0
+        return Attitude(a.roll + k * (b.roll - a.roll), a.pitch + k * (b.pitch - a.pitch),
+                        wrap(a.yaw + k * wrap(b.yaw - a.yaw)))
 
 
 @dataclass(frozen=True)
@@ -99,6 +140,17 @@ def project(point_level: np.ndarray, intr: Intrinsics, tilt_down_deg: float = 0.
     if cam[2] <= 0.05:
         return None
     return intr.pixel(cam[0] / cam[2], cam[1] / cam[2])
+
+
+def pixel_after_turn(u: float, v: float, intr: Intrinsics, tilt_down_deg: float,
+                     before: Attitude, after: Attitude) -> Optional[tuple]:
+    """Where something seen at pixel (u, v) shows up once the drone has turned and leaned from `before` to `after`.
+
+    Only the turning is accounted for, not the drone's movement, which shifts a target metres away far less.
+    """
+    nx, ny = intr.normalize(u, v)
+    ray = level_from_body(before) @ body_from_camera(tilt_down_deg) @ np.array([nx, ny, 1.0])
+    return project(rot_z(before.yaw - after.yaw) @ ray, intr, tilt_down_deg, after)
 
 
 def ground_distance_to_height(depression: float, drop_m: float) -> Optional[float]:

@@ -10,6 +10,7 @@ import socket
 import sys
 import time
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 
 import cv2
@@ -20,6 +21,7 @@ from .camera import Intrinsics, open_source
 from .config import Config, load_config
 from .controller import Command, FollowController
 from .detector import make_detector
+from .geometry import pixel_after_turn
 from .judge import make_judge
 from .mavlink_io import open_vehicle
 from .selector import TargetSelector
@@ -35,13 +37,17 @@ class RunStats:
     following: int = 0
     sent: int = 0
     dropped: int = 0             # times a live camera had no picture ready
-    mean_loop_ms: float = 0.0
+    mean_loop_ms: float = 0.0    # one time round the loop, waiting for the camera included
+    mean_work_ms: float = 0.0    # the part after the picture has arrived: the detector and everything else
+    mean_age_ms: float = 0.0     # from the picture being taken to its command; 0 when the source has no real clock
 
     def summary(self) -> str:
         n = max(self.frames, 1)
         return (f"{self.frames} frames, detected {100 * self.detected / n:.0f}%, "
                 f"target locked {100 * self.tracked / n:.0f}%, following {100 * self.following / n:.0f}%, "
-                f"{self.sent} commands sent, {self.mean_loop_ms:.1f} ms per frame"
+                f"{self.sent} commands sent, {self.mean_loop_ms:.1f} ms per frame "
+                f"({self.mean_work_ms:.1f} ms of it work)"
+                + (f", commands {self.mean_age_ms:.0f} ms behind the picture" if self.mean_age_ms else "")
                 + (f", camera missed {self.dropped} pictures" if self.dropped else ""))
 
 
@@ -56,7 +62,7 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
     """
     source = source or open_source(cfg.camera)
     intr = Intrinsics.from_config(cfg.camera)
-    detector = make_detector(cfg.detector, intr)
+    detector = make_detector(cfg.detector, intr, cfg.hailo.timeout_ms)
     tracker = MultiTracker(cfg.tracker)
     judge = make_judge(cfg.selector.judge, cfg.hailo)        # None unless a VLM settles look-alike ties
     selector = TargetSelector(cfg.selector, make_appearance(cfg.selector.appearance, cfg.hailo), resolve=judge)
@@ -67,7 +73,8 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
     writer = None
     stats = RunStats()
     t_prev = None
-    loop_total = 0.0
+    lean_prev = None                        # how the drone was leaning in the last picture
+    loop_total = work_total = age_total = 0.0
     fps = 0.0
     live = getattr(source, "live", False)   # a live camera can miss a picture; a file just ends
     t_last_frame = time.monotonic()
@@ -92,6 +99,7 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
                 time.sleep(0.005)
                 continue
             t_last_frame = time.monotonic()
+            got = time.perf_counter()
             h, w = frame.shape[:2]
             if (w, h) != (cfg.camera.width, cfg.camera.height):
                 intr = Intrinsics.from_config(cfg.camera, w, h)      # the camera chose another size
@@ -111,12 +119,21 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
 
             # 3. The pipeline, one stage after another:
             dets = detector.detect_all(frame)              # everything that looks like a target
-            tracks = tracker.update(dets, t)               # smoothed, numbered, gaps bridged
+            # the lean when this picture was taken, not the lean now: the picture is already old
+            lean = vehicle.attitude_at(t) if hasattr(vehicle, "attitude_at") else vehicle.attitude
+            age_s = vehicle.picture_age(t) if hasattr(vehicle, "picture_age") else 0.0
+            moved = None
+            if lean_prev is not None and lean != lean_prev:
+                moved = partial(pixel_after_turn, intr=intr, tilt_down_deg=cfg.camera.tilt_down_deg,
+                                before=lean_prev, after=lean)
+            lean_prev = lean
+            tracks = tracker.update(dets, t, moved)        # smoothed, numbered, gaps bridged
             track = selector.update(tracks, frame, t)      # the one target being followed, or None
             if judge is not None:
                 judge.observe(frame, track, selector.status, t)   # keep a clear picture of the target
-            follow_cmd = controller.step(track, w, h, dt, vehicle.attitude, intr,
-                                         getattr(vehicle, "velocity", None), state.alt_m)   # the speeds that would follow it
+            follow_cmd = controller.step(track, w, h, dt, lean, intr,
+                                         getattr(vehicle, "velocity", None), state.alt_m,
+                                         vehicle.attitude.yaw, age_s)       # the speeds that would follow it
             azimuth = controller.bearing.azimuth if controller.bearing is not None else None
             cmd = behaviour.step(follow_cmd, track is not None, selector.gave_up, azimuth,
                                  state, t, dt)             # follow, search or hold, inside the limits
@@ -125,8 +142,12 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
 
             # 4. Bookkeeping: statistics, the CSV log, the picture with its overlay.
 
-            loop_ms = (time.perf_counter() - tic) * 1000.0
+            done = time.perf_counter()
+            loop_ms, work_ms = (done - tic) * 1000.0, (done - got) * 1000.0
+            age_ms = (time.monotonic() - t) * 1000.0 if live else None
             loop_total += loop_ms
+            work_total += work_ms
+            age_total += age_ms or 0.0
             fps = 0.9 * fps + 0.1 * (1000.0 / max(loop_ms, 0.01)) if fps else 1000.0 / max(loop_ms, 0.01)
             stats.frames += 1
             stats.detected += bool(dets)
@@ -135,7 +156,8 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
             stats.sent += bool(sent)
             det = dets[0] if dets else None
             log.write(t, det, track, cmd, sent, vehicle.mode, loop_ms, behaviour.state, selector.status,
-                      controller, vehicle.attitude, state.alt_m, len(tracks), want, state.battery_v)
+                      controller, lean, state.alt_m, len(tracks), want, state.battery_v,
+                      work_ms, age_ms)
             if on_frame is not None:
                 on_frame(source, det, track, cmd)
 
@@ -179,7 +201,8 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
         if display:
             cv2.destroyAllWindows()
 
-    stats.mean_loop_ms = loop_total / max(stats.frames, 1)
+    n = max(stats.frames, 1)
+    stats.mean_loop_ms, stats.mean_work_ms, stats.mean_age_ms = loop_total / n, work_total / n, age_total / n
     return stats
 
 

@@ -27,7 +27,7 @@ import numpy as np
 from .camera import Intrinsics
 from .config import Config
 from .controller import Command
-from .geometry import Attitude, project, rot_z
+from .geometry import Attitude, AttitudeHistory, project, rot_z
 
 G = 9.81
 
@@ -97,6 +97,11 @@ class World:
         self.gust = np.zeros(3)
         self.cmd = Command()
         self.t_cmd = -1e9
+        self.history = AttitudeHistory()
+
+    def clock(self) -> float:
+        """The time stamped on a picture taken now."""
+        return self.t
 
     @property
     def attitude(self) -> Attitude:
@@ -128,6 +133,7 @@ class World:
         self.yaw_rate += (cmd.yaw_rate - self.yaw_rate) * min(dt / s.yaw_tau_s, 1.0)
         self.psi += self.yaw_rate * dt
         self.t += dt
+        self.history.add(self.t, self.attitude)
 
     def to_level(self, p_world: np.ndarray) -> np.ndarray:
         return rot_z(self.psi).T @ (np.asarray(p_world) - self.pos)
@@ -209,12 +215,13 @@ class SimCamera:
     def read(self):
         wd = self.world
         wd.step(self.dt)
-        self.frames.append((self._draw(), wd.t))
+        stamp = wd.clock()
+        self.frames.append((self._draw(), stamp))
         while len(self.frames) > wd.sim.latency_frames + 1:
             self.frames.popleft()
-        frame, _t_drawn = self.frames[0]
+        frame, t_drawn = self.frames[0]
         self.truth = (wd.ground_distance(), wd.bearing_error())
-        return frame, wd.t
+        return frame, t_drawn            # stamped when it was taken, as the Pi camera does
 
     def release(self):
         pass
@@ -233,6 +240,12 @@ class SimVehicle:
     @property
     def attitude(self) -> Attitude:
         return self.world.attitude
+
+    def attitude_at(self, t: float) -> Attitude:
+        return self.world.history.at(t) or self.world.attitude
+
+    def picture_age(self, t: float) -> float:
+        return self.world.t - t
 
     @property
     def alt_m(self) -> float:

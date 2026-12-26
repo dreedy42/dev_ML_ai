@@ -186,6 +186,9 @@ class SitlWorld:
         self.events = []
         self.done = set()
 
+    def clock(self):
+        return time.monotonic()                # as the Pi camera stamps its pictures, even if this PC falls behind
+
     # the drone, as ArduPilot has it
     @property
     def pos(self):

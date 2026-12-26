@@ -21,7 +21,7 @@ pip install -r requirements.txt
 pytest
 ```
 
-All 73 tests should pass, in about 25 seconds. They need no camera and no drone. `pytest -m "not slow"` skips the 15-second simulation test.
+All 143 tests should pass, in about 40 seconds. They need no camera and no drone. `pytest -m "not slow"` skips the 15-second simulation test.
 
 ## Try it
 
@@ -71,9 +71,11 @@ The simulated person walks for 70 seconds: 12 s north, a 90° turn, 12 s east, a
 
 | Run | Target in view | Distance error, median | Distance error, 95 % | Closest | Pointing error, 95 % |
 |---|---|---|---|---|---|
-| Calm | 100 % | 0.66 m | 1.79 m | 5.3 m | 2.1° |
-| Windy (gusts twice as strong) | 98 % | 0.74 m | 2.99 m | 4.2 m | 2.6° |
-| Calm, without the feed-forward | 100 % | 2.24 m | 3.86 m | 4.1 m | 9.5° |
+| Calm | 100 % | 0.68 m | 1.80 m | 5.3 m | 2.5° |
+| Windy (gusts twice as strong) | 100 % | 0.74 m | 3.47 m | 3.7 m | 2.7° |
+| Calm, without the feed-forward (measured before December 26) | 100 % | 2.24 m | 3.86 m | 4.1 m | 9.5° |
+
+In six windy runs with different gusts, one came inside 4 m (3.7 m). The code never flies closer than 4 m by itself, but a gust or a person walking at the drone can close the gap.
 
 What the runs showed:
 
@@ -102,6 +104,18 @@ What the first SITL run showed: the pilot's link switched to LOITER with the sim
 
 The camera picture and the person are still simulated, and SITL's quad is not this airframe. The gains need checking again in flight.
 
+### Strong wind, December 26, 2026
+
+The same SITL run with an 11 m/s wind and turbulence 8 (`SIM_WIND_SPD`, `SIM_WIND_TURB`), from three directions, with the code before and after each picture was paired with the lean it was taken at:
+
+| Wind from | Before: person in view, 36–55 s | After: person in view, 36–55 s |
+|---|---|---|
+| 200° | 87 %, lost at the end | 93 % |
+| 90° | 100 % | 100 % |
+| 320° | 0 %, lost early on | 97 % |
+
+Three runs each is a small sample. In calm air the two came out about the same. In both versions gusts pushed the drone below the 3 m floor (2.0 m at worst): the floor stops the code from asking for a descent, but it does not ask for a climb.
+
 ### Watch a run
 
 ![A frame from the SITL video: the drone's camera, the view from above, and the status bar](../docs/images/sitl_video_still.png)
@@ -115,6 +129,12 @@ python scripts/make_video.py runs/sitl1 --out follow_sitl.mp4
 
 The video is 1920 × 1080 and shows the drone's camera as the follow code sees it, the drone and the person from above with the camera's view, and ArduPilot's mode, the follow state, distance, height, speed and battery. Captions mark the pilot's switches and the battery drop, and the last card gives the run's numbers. It needs ffmpeg.
 
+## How old is the picture?
+
+By the time a command goes out, its picture is 50 to 100 ms old, and the drone has leaned and turned since. The code pairs each picture with the attitude from the moment it was taken (`geometry.AttitudeHistory`, `mavlink_io.ClockMatch`). It uses that to shift the tracks by the camera's own turning, so a gust does not throw the target off its track, and to avoid turning by an angle the drone has already turned.
+
+The summary at the end of a run and the CSV give the numbers to watch: `work_ms` is the time spent after the picture arrives, `age_ms` is how old the picture was when its command was ready. `loop_ms` includes waiting for the camera, so it sits near 33 ms however fast the code is. A picture stamped more than 0.5 s ago, or in the future, is paired with the newest attitude instead.
+
 ## Safety rules in the code
 
 - Nothing is sent without `--live`.
@@ -127,7 +147,7 @@ The video is 1920 × 1080 and shows the drone's camera as the follow code sees i
 - If the flight controller's height is missing or older than `mavlink.height_timeout_s` (1 s), the drone holds still, because the height limits cannot work without it. The code keeps asking for the height, and following carries on when it returns.
 - If the low-voltage stop is switched on but no voltage arrives, the program prints a warning. It does not stop the follow.
 - A person's distance is worked out twice: from how tall they look, and from the angle down to their head and the drone's height. The nearer answer limits how far the drone closes in, so a person with hidden legs is not approached. With part of the person outside the picture, the drone does not move closer at all. This assumes level ground, and a height reading that is 0.5 m too low can leave the drone several metres farther back than wanted. Marker following does not use it.
-- Target lost: it turns towards where the target was last seen for a few seconds, without moving, then holds still.
+- Target lost: it turns towards where the target was last seen for a few seconds, without moving, then holds still. If the target was nearly straight ahead it waits 1.5 s before turning, because a gust has probably just tipped the camera off it.
 - Each time the pilot switches into GUIDED, the target is picked afresh.
 - **Before switching out of GUIDED, put the throttle stick in the middle.** GUIDED ignores the sticks, so it is easy to leave the throttle low, and LOITER or ALT_HOLD then reads a low stick as "descend". In SITL this landed the drone hard.
 - First tests on the real drone: propellers off.
