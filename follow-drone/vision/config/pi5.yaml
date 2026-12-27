@@ -7,7 +7,8 @@ camera:
   width: 640
   height: 480
   sensor_size: [1640, 1232]   # read the full view and scale it down; the 640 x 480 sensor mode is a crop
-  rotation: 0             # set to 180 if the camera sits upside down on the mount: check a test picture
+  rotation: 180           # the camera sits upside down on the mount
+  lens_shading: false     # the wide lens is not the one the stock colour correction was made for
   fps: 30
   hfov_deg: 62.2          # the IMX219's standard lens; replace with the calibration below
   # fx: ...               # paste the output of scripts/calibrate_camera.py here

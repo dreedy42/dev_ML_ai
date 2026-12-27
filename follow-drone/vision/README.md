@@ -21,7 +21,7 @@ pip install -r requirements.txt
 pytest
 ```
 
-All 152 tests should pass, in about 40 seconds. They need no camera and no drone. `pytest -m "not slow"` skips the 15-second simulation test.
+All 157 tests should pass, in about 40 seconds. They need no camera and no drone. `pytest -m "not slow"` skips the 15-second simulation test.
 
 ## Try it
 
@@ -55,12 +55,22 @@ To get the YOLO model: `pip install ultralytics`, then `yolo export model=yolov8
 | Box | Meaning |
 |---|---|
 | Green | A confirmed person: found in at least three pictures. The thick one with a filled label is the one being followed |
-| Yellow, "Person?" | Might be a person: the network's score is between 20 and 40 %, or they have only just appeared |
+| Yellow, "Person? 29 %" | Might be a person: the network's score is between 20 and 40 %, or they have only just appeared. The number is that score, smoothed. It says how sure the network is, not how often it is right. It goes when the object does |
 | Yellow, no question mark | A known person who is hidden at the moment, drawn where they should be |
 
-The panel beside it has the distance and its last minute, the turn and speed following would ask for, the flight controller's readings when one is connected, and the camera and detector speed. It says so plainly when the picture is black, has stopped or the connection is lost. `M` hides the marks, `S` saves the picture, `F` is full screen. Until the camera is calibrated (`camera.fx` in the settings) the lens is a guess: distances are then marked with ~, and angles, the degree scale and the horizon are left out. The page can only watch: nothing on it changes what the code does.
+Everybody in view is tracked and numbered from 1, and listed in the panel; the drone still follows only one of them. Somebody who leaves and comes back within 30 s keeps their number if their clothes look the same (`people.py`). A number can still change when two people are dressed alike, when somebody comes back in very different light, or after more than 30 s away. Then the lowest free number is used again, possibly for somebody else.
 
-On the Pi camera the page gets a picture of 1280 x 960 while the follow code keeps its own 640 x 480; the camera delivers both. The browser draws the marks. The follow loop only copies the picture and collects the numbers, and only while somebody has the page open. When the network cannot keep up, the pictures get smaller before they get fewer. "Pictures shown" on the page is what reaches the browser, "Pictures searched" is how many the detector gets through. `config/pi5_yolo_fast.yaml` aims for 40 a second with the smaller network. `/stream` on the same port is the bare picture as MJPEG.
+The panel beside it also has the distance and its last minute, the turn and speed following would ask for, the flight controller's readings when one is connected, and the camera and detector speed. It says so plainly when the picture is black, has stopped or the connection is lost. `M` hides the marks, `S` saves the picture, `F` is full screen. Until the camera is calibrated (`camera.fx` in the settings) the lens is a guess: distances are then marked with ~, and angles, the degree scale and the horizon are left out. The page can only watch: nothing on it changes what the code does.
+
+On the Pi camera the page gets a picture of 1640 x 1232 while the follow code keeps its own 640 x 480; the camera delivers both, and the big one is copied outside the follow loop. The camera's choices:
+
+| Camera mode | Up to | Why, or why not |
+|---|---|---|
+| 1640 x 1232 (used) | 81 a second in 8 bits | The whole view, at a speed that tracking can use |
+| 1920 x 1080 | 47 a second | A crop: 59 % of the width and 44 % of the height. People at the sides are lost, and a lens calibration made on the whole view no longer fits |
+| 3280 x 2464 | 21 a second | The whole view and four times the pixels, but the follow code would get 21 pictures a second too, and each one is 24 MB to copy |
+
+`camera.view_size` sets another size for the page. The browser draws the marks. The follow loop only collects the numbers, and only while somebody has the page open. When the network cannot keep up, the pictures get smaller before they get fewer. "Pictures shown" on the page is what reaches the browser, "Pictures searched" is how many the detector gets through. `config/pi5_yolo_fast.yaml` aims for 40 a second with the smaller network. `/stream` on the same port is the bare picture as MJPEG.
 
 With no flight controller connected, a person who stays away for longer than `selector.reacquire_s` is forgotten, and the next one is followed. In flight the code still waits for the pilot to switch into GUIDED again.
 

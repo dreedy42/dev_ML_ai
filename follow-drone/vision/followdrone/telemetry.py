@@ -28,7 +28,8 @@ def unsure(dets: List[Detection], tracks: List[Track]) -> List[Detection]:
 
 
 def draw_overlay(frame, dets: List[Detection], tracks: List[Track], target: Optional[Track], cmd: Command,
-                 fps: float, mode: str, sending: bool, state: str = "", ground_range_m: Optional[float] = None):
+                 fps: float, mode: str, sending: bool, state: str = "", ground_range_m: Optional[float] = None,
+                 numbers: Optional[dict] = None):
     """Draw on the picture what the code is doing. What each mark means:
         white cross     the middle of the picture, where the drone is pointing
         green box       a confirmed target, with its number; the locked one is thicker and has its distance
@@ -36,6 +37,7 @@ def draw_overlay(frame, dets: List[Detection], tracks: List[Track], target: Opti
         top strip       behaviour state, frames per second, flight mode, whether commands go out,
                         and the command: forward and down speed, turn rate
     """
+    name = lambda k: (numbers or {}).get(k.id, k.id)       # the person's number (people.py), else the track's
     h, w = frame.shape[:2]
     cv2.drawMarker(frame, (w // 2, h // 2), WHITE, cv2.MARKER_CROSS, 18, 1)
     for d in unsure(dets, tracks):
@@ -48,7 +50,7 @@ def draw_overlay(frame, dets: List[Detection], tracks: List[Track], target: Opti
         colour = YELLOW if k.coasting else GREEN
         x0, y0, x1, y1 = (int(v) for v in k.box)
         cv2.rectangle(frame, (x0, y0), (x1, y1), colour, 1)
-        cv2.putText(frame, f"#{k.id}", (int(k.cx) - 10, int(k.cy - k.h / 2) - 4),
+        cv2.putText(frame, f"#{name(k)}", (int(k.cx) - 10, int(k.cy - k.h / 2) - 4),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.45, colour, 1, cv2.LINE_AA)
     if target is not None:
         colour = YELLOW if target.coasting else GREEN
@@ -57,7 +59,7 @@ def draw_overlay(frame, dets: List[Detection], tracks: List[Track], target: Opti
         centre = (int(target.cx), int(target.cy))
         cv2.circle(frame, centre, 5, colour, -1)
         cv2.line(frame, (w // 2, h // 2), centre, colour, 1)
-        label = f"#{target.id}"
+        label = f"#{name(target)}"
         if ground_range_m is not None:
             label += f"  {ground_range_m:.1f} m"
         cv2.putText(frame, label, (x0, max(y0 - 6, 12)), cv2.FONT_HERSHEY_SIMPLEX, 0.5, colour, 1, cv2.LINE_AA)
@@ -74,7 +76,7 @@ def draw_overlay(frame, dets: List[Detection], tracks: List[Track], target: Opti
 
 def live_state(frame, intr, dets: List[Detection], tracks: List[Track], target: Optional[Track], cmd: Command,
                vehicle, behaviour, lock: str, controller, lean, sent: bool, fps: float, work_ms: float,
-               age_ms: Optional[float], cfg) -> dict:
+               age_ms: Optional[float], cfg, numbers: dict) -> dict:
     """The numbers the live page shows with one picture (web/live.html reads them by these names)."""
     r = lambda v, n=2: None if v is None or not math.isfinite(v) else round(float(v), n)
     deg = lambda v: r(math.degrees(v), 1)
@@ -85,10 +87,11 @@ def live_state(frame, intr, dets: List[Detection], tracks: List[Track], target: 
     return {
         "w": w, "h": h, "fx": r(intr.fx), "fy": r(intr.fy), "cx": r(intr.cx), "cy": r(intr.cy),
         "found": len(dets),
-        "tracks": [{"id": k.id, "box": box(k), "seen": not k.coasting} for k in tracks if k.confirmed],
+        "tracks": [{"id": k.id, "n": numbers[k.id], "box": box(k), "seen": not k.coasting, "range_m": r(k.range_m)}
+                   for k in tracks if k.id in numbers],
         "maybe": [{"box": box(d), "score": r(d.confidence)} for d in unsure(dets, tracks)],
         "target": None if target is None else {
-            "id": target.id, "box": box(target), "seen": not target.coasting, "age_s": r(target.age_s, 1),
+            "id": target.id, "n": numbers.get(target.id, target.id), "box": box(target), "seen": not target.coasting, "age_s": r(target.age_s, 1),
             "range_m": r(controller.ground_range_m), "bearing_deg": deg(bearing.azimuth) if bearing else None},
         "lock": lock, "state": behaviour.state, "reason": behaviour.reason,
         "forward": r(cmd.vx), "down": r(cmd.vz), "turn_deg": deg(cmd.yaw_rate), "sent": bool(sent),

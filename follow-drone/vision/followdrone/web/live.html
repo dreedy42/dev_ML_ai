@@ -60,6 +60,7 @@ h2 { margin: 0 0 10px; font-size: 13px; font-weight: 600; color: var(--soft); di
 dl { margin: 0; display: grid; grid-template-columns: auto auto; row-gap: 7px; }
 dt { color: var(--soft); } dd { margin: 0; overflow-wrap: anywhere; }
 .none { color: var(--soft); margin: 0; }
+#scores { margin-top: 8px; font-size: 13px; }
 #rough { margin-top: 12px; color: var(--yellow); }
 @media (max-width: 880px) {
   html, body { height: auto; }
@@ -102,6 +103,12 @@ dt { color: var(--soft); } dd { margin: 0; overflow-wrap: anywhere; }
       <div><b id="bearing">–</b><span id="side">Bearing</span></div>
     </div>
     <p class="none" id="rough" hidden>Lens not calibrated yet, so distances are rough and angles are not shown.</p>
+  </section>
+  <section>
+    <h2>In view now</h2>
+    <p class="none" id="nobody">Nobody</p>
+    <dl id="people"></dl>
+    <p class="none" id="scores" hidden>% is how sure the detector is, not a measured chance.</p>
   </section>
   <section>
     <h2><span>Distance, last 60 seconds</span></h2>
@@ -169,12 +176,36 @@ async function watch() {
   setTimeout(watch, 1000);
 }
 
+// The detector's score jumps from picture to picture, and at 40 a second nobody can read that. So each
+// possible person keeps a smoothed score, and goes away once not found for a moment.
+let maybes = [];             // {box, score, t}
+const HOLD_MS = 300;
+function shared(a, b) {      // shared area of two boxes divided by their combined area
+  const w = Math.min(a[0] + a[2] / 2, b[0] + b[2] / 2) - Math.max(a[0] - a[2] / 2, b[0] - b[2] / 2);
+  const h = Math.min(a[1] + a[3] / 2, b[1] + b[3] / 2) - Math.max(a[1] - a[3] / 2, b[1] - b[3] / 2);
+  const both = Math.max(w, 0) * Math.max(h, 0);
+  return both / (a[2] * a[3] + b[2] * b[3] - both || 1);
+}
+function followMaybes(s) {
+  const before = maybes;
+  maybes = s.maybe.map(d => {
+    const old = before.find(m => !m.used && shared(m.box, d.box) > .3);
+    if (old) old.used = true;
+    return { box: d.box, score: old ? old.score + .15 * (d.score - old.score) : d.score, t: arrived };
+  });
+  const people = s.tracks.map(k => k.box);
+  for (const m of before)    // hidden for a moment; but not once it has turned into a confirmed person
+    if (!m.used && arrived - m.t < HOLD_MS && !people.some(b => shared(b, m.box) > .3)) maybes.push(m);
+}
+const percent = v => Math.round(v * 100) + " %";
+
 async function take(numbers, jpeg) {
   const s = JSON.parse(new TextDecoder().decode(numbers));
   const image = await createImageBitmap(new Blob([jpeg], { type: "image/jpeg" }));
   if (now) now.image.close();
   now = { image, s };
   arrived = performance.now();
+  followMaybes(s);
   came = came.filter(t => arrived - t < 2000).concat(arrived);
   trail.push({ t: arrived, m: s.target ? s.target.range_m : null, seen: !!(s.target && s.target.seen) });
   while (arrived - trail[0].t > HISTORY_MS) trail.shift();
@@ -211,22 +242,22 @@ function drawPicture() {
   if (s.vehicle && s.vehicle.link && s.set.calibrated) horizon(g, s, k, w, h);
   aim(g, s.cx * k, s.cy * k);
   const who = w < 600 ? "" : s.set.person ? "Person " : "Target ", plate = "rgb(11 13 14 / .78)";
-  for (const d of s.maybe) {
+  for (const d of maybes) {
     const [x, y, bw, bh] = place(d.box);
     outline(g, x, y, bw, bh, C.yellow, 1.5);
-    label(g, w, x, y, `${who.trim()}? ${Math.round(d.score * 100)} %`, plate, C.yellow);
+    label(g, w, x, y, `${who.trim()}? ${percent(d.score)}`, plate, C.yellow);
   }
   for (const t of s.tracks) if (!s.target || t.id !== s.target.id) {
     const [x, y, bw, bh] = place(t.box), colour = t.seen ? C.green : C.yellow;
     outline(g, x, y, bw, bh, colour, 1.5);
-    label(g, w, x, y, who + t.id, plate, colour);
+    label(g, w, x, y, who + t.n, plate, colour);
   }
   tape(g, s, k, w, h);
   if (s.target) {
     const [x, y, bw, bh] = place(s.target.box), colour = s.target.seen ? C.green : C.yellow;
     outline(g, x, y, bw, bh, colour, 3);
     const m = s.target.range_m;
-    label(g, w, x, y, who + s.target.id + (m === null ? "" : "   " + metres(m, s) + " m"), colour, "#0b0d0e");
+    label(g, w, x, y, who + s.target.n + (m === null ? "" : "   " + metres(m, s) + " m"), colour, "#0b0d0e");
   }
   g.restore();
 }
@@ -325,7 +356,7 @@ const unit = (v, digits, end) => v === null ? null : v.toFixed(digits) + end;
 const time = s => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
 
 function verdict(s) {                              // [words, colour, explanation]
-  const who = s.set.person ? "person" : "target", held = s.target && s.target.id;
+  const who = s.set.person ? "person" : "target", held = s.target && s.target.n;
   if (dark) return ["Picture is black", "red", "Frames arrive, but with no light in them"];
   if (s.state === "HOLD" && s.reason && !/^target/.test(s.reason)) return ["Holding still", "red", s.reason[0].toUpperCase() + s.reason.slice(1)];
   if (s.target && s.target.seen) return ["Locked on", "green", `${who[0].toUpperCase() + who.slice(1)} ${held}, tracked for ${time(s.target.age_s)}`];
@@ -333,7 +364,7 @@ function verdict(s) {                              // [words, colour, explanatio
   if (s.lock === "looking") return ["Looking again", "yellow", `Lost the ${who}, waiting for the same one`];
   if (s.lock === "gave up") return ["Lost", "yellow", `The ${who} did not come back`];
   if (s.tracks.length) return ["Picking a target", "", s.tracks.length + " in view"];
-  if (s.maybe.length) return [s.set.person ? "Maybe a person" : "Maybe a target", "yellow", "Not sure enough to follow"];
+  if (maybes.length) return [s.set.person ? "Maybe a person" : "Maybe a target", "yellow", "Not sure enough to follow"];
   return [s.set.person ? "Nobody in view" : "No target in view", "", "The detector finds nothing in this picture"];
 }
 
@@ -399,8 +430,13 @@ function panel() {
       lim.battery_min_v && v.battery_v < lim.battery_min_v ? "red" : ""],
     ["Heading", unit(v.heading, 0, "°")],
     ["Roll, pitch", `${v.roll.toFixed(0)}°, ${v.pitch.toFixed(0)}°`]]);
+  const who = lim.person ? "Person " : "Target ", list = old ? [] : [...s.tracks].sort((a, b) => a.n - b.n);
+  const seen = list.map(k => [who + k.n + (t && k.id === t.id ? ", followed" : ""),
+    !k.seen ? "hidden" : k.range_m === null ? "in view" : metres(k.range_m, s) + " m", k.seen ? "green" : "yellow"]);
+  if (!old) for (const m of [...maybes].sort((a, b) => b.score - a.score)) seen.push(["Maybe a " + who.trim().toLowerCase(), percent(m.score), "yellow"]);
+  $("nobody").hidden = seen.length > 0; $("scores").hidden = !maybes.length || old;
+  rows("people", seen.length > 8 ? [...seen.slice(0, 7), [`and ${seen.length - 7} more`, ""]] : seen);
   rows("system", [
-    [lim.person ? "People found" : "Targets found", old ? "–" : "" + s.found],
     ["Pictures shown", old ? "–" : (came.filter(t => performance.now() - t < 2000).length / 2).toFixed(0) + " per second"],
     ["Pictures searched", old ? "–" : s.fps.toFixed(0) + " per second"],
     ["Work per picture", old ? "–" : s.work_ms.toFixed(0) + " ms"],

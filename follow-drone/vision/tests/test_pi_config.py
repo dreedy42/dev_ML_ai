@@ -19,6 +19,13 @@ def fake_pi(monkeypatch):
     calls = {"controls": {"AfMode": None, "LensPosition": None}}
 
     class FakeCam:
+        def __init__(self, tuning=None):
+            calls["tuning"] = tuning
+
+        @staticmethod
+        def load_tuning_file(name):
+            return {"version": 2.0, "algorithms": [{"rpi.awb": {}}, {"rpi.alsc": {}}]}
+
         @property
         def camera_controls(self):
             return calls["controls"]
@@ -51,7 +58,8 @@ def test_pi5_settings_read_the_full_sensor_and_lock_the_focus(fake_pi):
     open_source(load_config(CONFIG / "pi5.yaml").camera)
     assert fake_pi["config"]["main"]["size"] == (640, 480)
     assert fake_pi["config"]["sensor"] == {"output_size": (1640, 1232)}
-    assert "transform" not in fake_pi["config"]
+    assert fake_pi["config"]["transform"] == ("transform", 1, 1)          # mounted upside down
+    assert fake_pi["tuning"]["algorithms"] == [{"rpi.awb": {}}]           # not the stock lens
     assert fake_pi["set"] == {"AfMode": "manual", "LensPosition": 0.1}
 
 

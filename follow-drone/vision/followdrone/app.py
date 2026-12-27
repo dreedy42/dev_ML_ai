@@ -24,6 +24,7 @@ from .detector import make_detector
 from .geometry import pixel_after_turn
 from .judge import make_judge
 from .mavlink_io import open_vehicle
+from .people import People
 from .selector import TargetSelector
 from .telemetry import RunLog, draw_overlay, live_state
 from .tracker import MultiTracker
@@ -68,6 +69,7 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
     selector = TargetSelector(cfg.selector, make_appearance(cfg.selector.appearance, cfg.hailo), resolve=judge)
     controller = FollowController(cfg.follow, cfg.camera)
     behaviour = Behaviour(cfg.behaviour)
+    people = People() if live_view is not None or display or cfg.log.video else None     # numbers for people to read
     vehicle = vehicle or open_vehicle(cfg.mavlink, connect)
     log = RunLog(cfg.log.dir, cfg.log.csv)
     writer = None
@@ -171,14 +173,17 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
 
             # while the pilot flies, the picture shows what following would ask for
             shown = want if behaviour.state == IDLE else cmd
+            numbers = {}
+            if people is not None:
+                numbers = people.update(tracks, track, selector.status in ("locked", "coasting", "looking"), frame, t)
             if streaming:                                  # before the overlay: the browser draws its own
                 bigger = getattr(source, "view", None)
                 live_view.show(frame.copy() if bigger is None else bigger, live_state(
                     frame, intr, dets, tracks, track, shown, vehicle, behaviour,
-                    selector.status, controller, lean, sent, fps, work_ms, age_ms, cfg))
+                    selector.status, controller, lean, sent, fps, work_ms, age_ms, cfg, numbers))
             if display or cfg.log.video:
                 view = draw_overlay(frame, dets, tracks, track, shown, fps, vehicle.mode, sent,
-                                    behaviour.state, controller.ground_range_m)
+                                    behaviour.state, controller.ground_range_m, numbers)
                 if cfg.log.video:
                     if writer is None and log.path is not None:
                         fourcc = cv2.VideoWriter_fourcc(*"mp4v")
@@ -204,6 +209,8 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
             judge.close()
             print(judge.summary())
         vehicle.close()
+        if live_view is not None:
+            live_view.let_go()                  # a picture nobody took is still in the camera's memory
         source.release()
         log.close()
         if writer is not None:
@@ -270,7 +277,8 @@ def main(argv=None) -> int:
     if args.stream:
         from .stream import LiveView
         live_view = LiveView(args.stream, fps=cfg.camera.fps)
-        cfg.camera.view_size = cfg.camera.view_size or [2 * cfg.camera.width, 2 * cfg.camera.height]
+        cfg.camera.view_size = (cfg.camera.view_size or cfg.camera.sensor_size
+                                or [2 * cfg.camera.width, 2 * cfg.camera.height])
         print(f"live view: http://{socket.gethostname()}.local:{live_view.port}", flush=True)
     try:
         stats = run(cfg, connect=bool(args.mavlink), display=not args.no_display, max_frames=args.max_frames,

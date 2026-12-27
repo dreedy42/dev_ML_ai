@@ -15,6 +15,7 @@ from __future__ import annotations
 import math
 import os
 import sys
+import threading
 import time
 from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import dataclass, field
@@ -112,6 +113,41 @@ class OpenCVSource:
         self.cap.release()
 
 
+class BigPicture:
+    """The camera's big picture, still in the camera's own memory.
+
+    Copying it out takes a few milliseconds that the follow loop does not have, so that is left to the thread
+    that shows it. The camera has only a few of these buffers: each one is handed back by take() or drop().
+    """
+
+    def __init__(self, request):
+        request.acquire()                       # keep the buffer after the loop has let go of it
+        self.request = request
+        self.lock = threading.Lock()
+
+    def take(self):
+        """The picture as an array, or None when it was already taken or dropped."""
+        with self.lock:
+            request, self.request = self.request, None
+            if request is None:
+                return None
+            try:
+                return request.make_array("main")
+            finally:
+                request.release()
+
+    def drop(self, wait: bool = False):
+        """Hand the buffer back unseen. While it is being taken there is nothing to do; wait: until that is over."""
+        if not self.lock.acquire(blocking=wait):
+            return
+        try:
+            request, self.request = self.request, None
+            if request is not None:
+                request.release()
+        finally:
+            self.lock.release()
+
+
 class Picamera2Source:
     """The Pi camera on a Raspberry Pi 5. Needs the picamera2 library (sudo apt install python3-picamera2).
 
@@ -119,8 +155,8 @@ class Picamera2Source:
     The time stamp is the sensor's own, so frame-to-frame times are exact even when Python is busy.
 
     With camera.view_size the camera delivers two sizes of the same picture: the follow code's own and a
-    bigger one for people to look at. Both are made by the Pi's camera hardware; only copying the big one
-    costs time, so that happens only for pictures where want_view is set. It is then in view.
+    bigger one for people to look at. Both are made by the Pi's camera hardware. For pictures where
+    want_view is set the big one is then in view, as a BigPicture that whoever shows it has to take or drop.
     """
 
     live = True
@@ -129,7 +165,13 @@ class Picamera2Source:
         if cfg.rotation not in (0, 180):
             raise ValueError(f"camera.rotation must be 0 or 180, not {cfg.rotation}")
         from picamera2 import Picamera2          # imported here so the rest of the code runs without it
-        self.cam = Picamera2()
+        if cfg.lens_shading:
+            self.cam = Picamera2()
+        else:
+            # the tuning file that belongs to the installed camera software, without its lens part
+            tuning = Picamera2.load_tuning_file("imx219.json")
+            tuning["algorithms"] = [a for a in tuning["algorithms"] if "rpi.alsc" not in a]
+            self.cam = Picamera2(tuning=tuning)
         extra = {}
         if cfg.sensor_size:
             # read the whole sensor and scale down; left alone, picamera2 picks the mode nearest the
@@ -148,7 +190,7 @@ class Picamera2Source:
             self.stream, extra["lores"] = "lores", small
         config = self.cam.create_video_configuration(
             main={"size": tuple(cfg.view_size), "format": "RGB888"} if cfg.view_size else small,
-            controls={"FrameRate": float(cfg.fps)}, buffer_count=4, **extra)
+            controls={"FrameRate": float(cfg.fps)}, buffer_count=6 if cfg.view_size else 4, **extra)
         self.cam.configure(config)
         if cfg.focus_dioptres is not None:
             # a camera that refocuses mid-flight changes its own focal length: lock it for calibration and flight
@@ -167,7 +209,7 @@ class Picamera2Source:
     def read(self):
         # Never wait without a limit: a camera that has stopped would freeze the whole loop while the
         # drone flies on at its last speed. After a miss the same job is waited for again; asking
-        # afresh each time would leave pictures nobody hands back, and the camera has only 4 buffers.
+        # afresh each time would leave pictures nobody hands back, and the camera has only a few buffers.
         self.view = None
         if self.job is None:
             self.job = self.cam.capture_request(wait=False)
@@ -179,7 +221,7 @@ class Picamera2Source:
         try:
             frame = request.make_array(self.stream)
             if self.want_view and self.stream == "lores":
-                self.view = request.make_array("main")
+                self.view = BigPicture(request)
             stamp_ns = request.get_metadata().get("SensorTimestamp")
         finally:
             request.release()

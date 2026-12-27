@@ -35,8 +35,10 @@ class CameraConfig:
                                         # picamera2 choose, which for 640 x 480 is a crop of the middle
     sensor_bit_depth: int = 0       # picamera2 only: 8 reads the IMX219's binned mode about twice as fast; 0: automatic
     view_size: Optional[list] = None    # picamera2 only: also deliver a bigger picture, [width, height], for the live page.
-                                        # The follow code keeps using width x height. --stream asks for twice that
+                                        # The follow code keeps using width x height. --stream asks for sensor_size
     synthetic_target: str = "aruco"  # aruco | ball
+    lens_shading: bool = True       # picamera2 only: the stock correction for the Raspberry Pi's own lens. With another
+                                    # lens it tints the picture pink towards the edges: then false
     read_timeout_s: float = 0.2     # picamera2 only: wait this long for a picture before calling it missed
     start_timeout_s: float = 10.0   # a live camera may take this long to send its first picture
     dropout_s: float = 1.0          # a live camera that sends no picture for this long ends the run;

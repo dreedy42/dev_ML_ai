@@ -69,7 +69,7 @@ class LiveView:
         self.t_asked = -1e9
         self.new = threading.Condition()
         self.encoding = threading.Lock()
-        self.encoded = (0, {})                      # the newest picture's number and its JPEG at each level in use
+        self.encoded = (0, None, {})                # the newest picture: number, picture, its JPEG at each level in use
         view = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -115,11 +115,23 @@ class LiveView:
         return True
 
     def show(self, frame, state: dict = None):
-        """Leave a picture and its numbers (telemetry.live_state) for the viewers. The picture must not change afterwards."""
+        """Leave a picture and its numbers (telemetry.live_state) for the viewers.
+
+        The picture is an array that must not change afterwards, or a camera.BigPicture still to be taken."""
         with self.new:
+            self._drop()
             self.frame, self.state = frame, state or {}
             self.number += 1
             self.new.notify_all()
+
+    def _drop(self, wait: bool = False):
+        if hasattr(self.frame, "drop"):
+            self.frame.drop(wait)                   # does nothing when a viewer has already taken it
+
+    def let_go(self):
+        """Hand back the camera's memory before the camera is closed."""
+        with self.new:
+            self._drop(wait=True)
 
     @staticmethod
     def _with_numbers(jpeg: bytes, state: dict) -> bytes:
@@ -131,11 +143,16 @@ class LiveView:
         return b"--picture\r\nContent-Type: image/jpeg\r\nContent-Length: %d\r\n\r\n%s\r\n" % (len(jpeg), jpeg)
 
     def _jpeg(self, frame, number: int, level: int = 0) -> bytes:
-        """The picture as JPEG. A second viewer gets the one already made for the first."""
+        """The picture as JPEG, empty when a newer one has replaced it. Viewers share the work."""
         with self.encoding:
-            if self.encoded[0] != number:
-                self.encoded = (number, {})
-            made = self.encoded[1]
+            if self.encoded[0] < number:
+                picture = frame.take() if hasattr(frame, "drop") else frame     # arrays have a take() too
+                if picture is None:
+                    return b""
+                self.encoded = (number, picture, {})
+            newest, frame, made = self.encoded
+            if newest != number:
+                return b""
             if level not in made:
                 scale, quality = LEVELS[level]
                 if scale < 1.0:

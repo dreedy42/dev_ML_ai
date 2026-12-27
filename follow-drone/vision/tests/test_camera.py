@@ -64,10 +64,21 @@ def test_picamera2_source_configures_the_camera_and_locks_focus(monkeypatch):
         def get_metadata(self):
             return {"SensorTimestamp": 2_500_000_000}
 
+        def acquire(self):
+            calls["held"] = calls.get("held", 1) + 1
+
         def release(self):
             calls["released"] = True
+            calls["held"] = calls.get("held", 1) - 1
 
     class FakeCam:
+        def __init__(self, tuning=None):
+            calls["tuning"] = tuning
+
+        @staticmethod
+        def load_tuning_file(name):
+            return {"version": 2.0, "algorithms": [{"rpi.awb": {}}, {"rpi.alsc": {}}, {"rpi.ccm": {}}]}
+
         camera_controls = {"AfMode": None, "LensPosition": None}
 
         def create_video_configuration(self, main, controls, buffer_count, sensor=None, lores=None):
@@ -103,9 +114,13 @@ def test_picamera2_source_configures_the_camera_and_locks_focus(monkeypatch):
     assert calls["controls"] == {"FrameRate": 30.0}
     assert calls["set"] == {"AfMode": "manual", "LensPosition": 0.1}
     assert frame.shape == (480, 640, 3) and t == pytest.approx(2.5) and calls["released"] and calls["stopped"]
+    assert calls["tuning"] is None                 # the stock colours
     assert calls["sensor"] is None                 # nothing asked for: picamera2 picks the mode
     open_source(CameraConfig(source="picamera2", sensor_size=[1640, 1232], sensor_bit_depth=8)).release()
     assert calls["sensor"] == {"output_size": (1640, 1232), "bit_depth": 8}
+
+    open_source(CameraConfig(source="picamera2", lens_shading=False)).release()
+    assert calls["tuning"]["algorithms"] == [{"rpi.awb": {}}, {"rpi.ccm": {}}]
 
     # with a bigger picture for the live page: the follow code's own stays the same size, and the big
     # one is only copied when somebody wants it
@@ -114,7 +129,18 @@ def test_picamera2_source_configures_the_camera_and_locks_focus(monkeypatch):
     calls["copied"] = []
     assert src.read()[0].shape == (480, 640, 3) and src.view is None and calls["copied"] == ["lores"]
     src.want_view = True
-    assert src.read()[0].shape == (480, 640, 3) and src.view.shape == (960, 1280, 3)
+    calls["held"] = 1                              # the camera hands a request over with one hold on it
+    assert src.read()[0].shape == (480, 640, 3) and calls["copied"] == ["lores", "lores"]
+    assert calls["held"] == 1                      # the loop has let go, the big picture has not
+    big = src.view
+    assert big.take().shape == (960, 1280, 3) and calls["held"] == 0
+    assert big.take() is None
+    big.drop()
+    assert calls["held"] == 0                      # handed back once, not twice
+    calls["held"] = 1
+    src.read()
+    src.view.drop()
+    assert calls["held"] == 0 and src.view.take() is None
 
 
 def test_calibration_recovers_a_known_camera_from_chessboard_pictures():

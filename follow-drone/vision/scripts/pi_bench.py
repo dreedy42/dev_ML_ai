@@ -60,7 +60,7 @@ def child(job):
     if job.get("port"):
         from followdrone.stream import LiveView
         view = LiveView(job["port"], fps=cfg.camera.fps)
-        cfg.camera.view_size = [2 * cfg.camera.width, 2 * cfg.camera.height]
+        cfg.camera.view_size = cfg.camera.view_size or cfg.camera.sensor_size
     source = open_source(cfg.camera)
     stopped = []
     if job.get("stop_after_s"):

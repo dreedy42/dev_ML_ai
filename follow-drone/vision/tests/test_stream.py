@@ -64,7 +64,8 @@ def test_a_browser_sees_the_run_and_nothing_is_drawn_without_a_viewer(tmp_path):
         worker.join(timeout=10)
         assert all(p.shape == (480, 640, 3) for p in pictures + [picture for picture, _ in live])
         numbers = next(n for _, n in reversed(live) if n["target"])
-        assert (numbers["w"], numbers["h"], numbers["found"]) == (640, 480, 1)
+        assert (numbers["w"], numbers["h"], len(numbers["tracks"])) == (640, 480, 1)
+        assert numbers["target"]["n"] == numbers["tracks"][0]["n"] == 1
         assert numbers["target"]["id"] == numbers["tracks"][0]["id"] and numbers["target"]["range_m"] > 0
         assert numbers["vehicle"] is None and numbers["sent"] is False      # nothing connected, nothing sent
         end = time.monotonic() + 3
@@ -88,6 +89,25 @@ def test_two_viewers_share_one_jpeg():
         first = view._jpeg(picture, 1)
         assert view._jpeg(picture, 1) is first
         assert view._jpeg(picture + 200, 2) != first
+        assert view._jpeg(picture, 1) == b""                    # too late: a newer one is out
+
+        class Big:
+            taken = dropped = 0
+
+            def take(self):
+                self.taken += 1
+                return picture + 100
+
+            def drop(self, wait=False):
+                self.dropped += 1
+
+        a, b = Big(), Big()
+        view.show(a)
+        view.show(b)
+        assert a.dropped == 1 and b.dropped == 0                # nobody took it, so the camera gets it back
+        assert view._jpeg(b, 3) == view._jpeg(b, 3) and view._jpeg(b, 3, 3) and b.taken == 1
+        view.let_go()
+        assert b.dropped == 1
     finally:
         view.close()
 
