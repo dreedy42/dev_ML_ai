@@ -136,7 +136,7 @@ Every setting and its default is in `followdrone/config.py`. `config/default.yam
 
 - **On the drone.** The picamera2 source is written and tested against a stand-in for the library, not against the real camera.
 - **Camera calibration.** The script is tested on synthetic chessboard pictures. Run it on the real camera, with the focus locked, and paste the numbers into `config/pi5.yaml`.
-- **Person detector on the AI HAT+ 2.** YOLO runs on the CPU through OpenCV now. On the drone the same network should run on the HAT's accelerator behind the same `detect_all(frame)` interface.
+- **Person detector on the AI HAT+ 2.** Written (`detector.type: hailo_yolo`), with CLIP for recognising the target and a VLM for look-alike ties; not yet run on the real chip. See [HAILO.md](HAILO.md) and `config/pi5_hailo.yaml`.
 - **ArduPilot SITL with the real camera.** The loop has been flown against SITL with a drawn camera picture (above). Next is the same run with the Pi and the real camera pointed at a screen or a person.
 - **Radar.** The parser matches the manual's frame format; it has not seen a real module yet.
 - **Gains.** Tuned in the simulation and checked in SITL. They will need checking again in flight.
