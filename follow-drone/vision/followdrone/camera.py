@@ -131,6 +131,8 @@ class Picamera2Source:
             # read the whole sensor and scale down; left alone, picamera2 picks the mode nearest the
             # output size, and the IMX219's 640 x 480 mode only covers the middle 39 % of the width
             extra["sensor"] = {"output_size": tuple(cfg.sensor_size)}
+            if cfg.sensor_bit_depth:
+                extra["sensor"]["bit_depth"] = cfg.sensor_bit_depth
         if cfg.rotation == 180:
             from libcamera import Transform
             extra["transform"] = Transform(hflip=1, vflip=1)

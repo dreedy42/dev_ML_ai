@@ -52,6 +52,7 @@ class Detection:
     confidence: float = 1.0
     range_m: Optional[float] = None  # distance to the target when the detector can estimate it
     label: str = ""
+    weak: bool = False               # too unsure to start a track, good enough to continue one
 
 
 class _Base:
@@ -209,15 +210,16 @@ class YoloDetector(_Base):
             raise ValueError("detector.yolo.model must point at a YOLOv8 .onnx file")
         self.net = cv2.dnn.readNetFromONNX(y.model)
         self.size, self.conf, self.iou, self.class_id = y.input_size, y.conf, y.iou, y.class_id
+        self.low_conf = min(y.low_conf, y.conf)
         self.person_height_m = cfg.person.person_height_m
         self.fy = intr.fy
 
     def detect_all(self, frame) -> List[Detection]:
         img, scale, px, py = letterbox(frame, self.size)
         self.net.setInput(cv2.dnn.blobFromImage(img, 1 / 255.0, (self.size, self.size), swapRB=True))
-        boxes = decode_yolov8(self.net.forward(), self.conf, self.iou, self.class_id, scale, px, py)
-        return [Detection(cx, cy, w, h, score, self.fy * self.person_height_m / max(h, 1.0), "person")
-                for cx, cy, w, h, score in boxes]
+        boxes = decode_yolov8(self.net.forward(), self.low_conf, self.iou, self.class_id, scale, px, py)
+        return [Detection(cx, cy, w, h, score, self.fy * self.person_height_m / max(h, 1.0), "person",
+                          score < self.conf) for cx, cy, w, h, score in boxes]
 
 
 def decode_hailo_nms(output, class_id: int, conf: float, size: int, scale: float, pad_x: float, pad_y: float):
@@ -287,15 +289,16 @@ class HailoYoloDetector(_Base):
             raise ValueError(f"expected a square network input, got {self.net.input_shape}")
         self.size = int(h)
         self.conf, self.class_id = y.conf, y.class_id
+        self.low_conf = min(y.low_conf, y.conf)
         self.person_height_m = cfg.person.person_height_m
         self.fy = intr.fy
 
     def detect_all(self, frame) -> List[Detection]:
         img, scale, px, py = letterbox(frame, self.size, rgb=True)
         out = self.net.run(img)
-        boxes = decode_hailo_nms(out, self.class_id, self.conf, self.size, scale, px, py)
-        return [Detection(cx, cy, w, h, score, self.fy * self.person_height_m / max(h, 1.0), "person")
-                for cx, cy, w, h, score in boxes]
+        boxes = decode_hailo_nms(out, self.class_id, self.low_conf, self.size, scale, px, py)
+        return [Detection(cx, cy, w, h, score, self.fy * self.person_height_m / max(h, 1.0), "person",
+                          score < self.conf) for cx, cy, w, h, score in boxes]
 
 
 DETECTORS = {"aruco": ArucoDetector, "color": ColorDetector, "person": PersonDetector, "yolo": YoloDetector,

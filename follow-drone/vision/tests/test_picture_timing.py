@@ -121,8 +121,10 @@ def test_the_hailo_timeout_setting_reaches_the_person_detector(monkeypatch):
     assert seen["ms"] == 250
 
 
-def test_the_small_network_config_only_changes_the_model():
+def test_the_small_network_config_only_changes_the_model_and_the_sensor_speed():
     small, medium = load_config("config/pi5_yolo_small.yaml"), load_config("config/pi5_yolo.yaml")
     assert small.detector.yolo.model.endswith("yolov8s_h10.hef")
+    assert small.camera.sensor_bit_depth == 8 and small.camera.sensor_size == medium.camera.sensor_size
     small.detector.yolo.model = medium.detector.yolo.model
+    small.camera.sensor_bit_depth = medium.camera.sensor_bit_depth
     assert small == medium

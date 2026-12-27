@@ -127,4 +127,4 @@ CLIP scores two *different* people much higher than the colour fingerprint does,
   `work_ms` while the judge is busy.
 - **YOLOv8m takes about 31 ms of the 33 ms frame.** With CLIP every 3rd frame on top, the loop
   will run a little under 30 fps. `config/pi5_yolo_small.yaml` uses YOLOv8s, which
-  Hailo rates at about 2.3 times the speed; it has not been tried on the Pi yet.
+  Hailo rates at about 2.1 times the speed; it has not been tried on the Pi yet.

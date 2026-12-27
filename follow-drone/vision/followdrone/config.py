@@ -33,6 +33,7 @@ class CameraConfig:
     rotation: int = 0               # picamera2 only: 180 when the camera is mounted upside down, else 0
     sensor_size: Optional[list] = None  # picamera2 only: the sensor mode to read, [width, height]. None lets
                                         # picamera2 choose, which for 640 x 480 is a crop of the middle
+    sensor_bit_depth: int = 0       # picamera2 only: 8 reads the IMX219's binned mode about twice as fast; 0: automatic
     synthetic_target: str = "aruco"  # aruco | ball
     read_timeout_s: float = 0.2     # picamera2 only: wait this long for a picture before calling it missed
     start_timeout_s: float = 10.0   # a live camera may take this long to send its first picture
@@ -67,6 +68,8 @@ class YoloConfig:
     model: str = ""                 # path to a YOLOv8 .onnx file
     input_size: int = 640           # the size the model was exported at
     conf: float = 0.4               # lowest score kept
+    low_conf: float = 0.2           # boxes between this and conf only keep an existing track alive (ByteTrack's idea).
+                                    # Hailo's own models drop everything under 0.2 on the chip
     iou: float = 0.5                # boxes overlapping more than this are one target
     class_id: int = 0               # 0 is "person" in the COCO classes YOLOv8 is trained on
 
@@ -88,6 +91,7 @@ class TrackerConfig:
     max_coast_s: float = 0.7        # keep predicting this long after losing the target
     size_smoothing: float = 0.4     # 0..1, higher follows size changes faster
     gate: float = 1.5               # a detection can join a track this many box sizes from its prediction
+    weak_overlap: float = 0.5       # an unsure detection must overlap its track's prediction by this much
     confirm_hits: int = 3           # detections needed before a new track counts as real
     max_tracks: int = 16
 
@@ -102,6 +106,7 @@ class SelectorConfig:
     judge: str = "none"             # none | vlm: who settles a tie between two look-alikes
                                     # (vlm asks a vision-language model on the AI HAT+ 2, in the background)
     min_similarity: float = 0.6     # appearance match needed to take a target back (0..1)
+    reacquire_checks: int = 3       # it must look right this many times running
     margin: float = 0.08            # the best candidate must beat the next one by this much
     template_rate: float = 0.05     # how fast the stored appearance follows the target
     reacquire_gate: float = 2.0     # with no appearance model: box sizes from where it was last seen

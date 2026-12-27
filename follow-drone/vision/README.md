@@ -116,6 +116,14 @@ The same SITL run with an 11 m/s wind and turbulence 8 (`SIM_WIND_SPD`, `SIM_WIN
 
 Three runs each is a small sample. In calm air the two came out about the same. In both versions gusts pushed the drone below the 3 m floor (2.0 m at worst): the floor stops the code from asking for a descent, but it does not ask for a climb.
 
+Later the same day, three ideas from other follow drones were tried on this version and left out:
+
+- **Climbing back above the floor** (ArduPilot's avoidance code and PX4's follow mode do this). Starting 0.3 m above the floor, it kept all 10 runs at 3.0 m or higher while following, where the code without it dips to 2.6–2.9 m. But the higher drone points less well at a person close by, and came slightly closer to them (nearest point 4.6 m on average against 4.9 m in 12 runs, which may be chance). Starting at the floor itself, it made no difference that could be measured.
+- **Braking harder than speeding up.** No clear benefit, and more lean.
+- **Tilting the camera down more than 15°.** At 20° and 25° the person was lost more often.
+
+One of those 12 runs without the changes came within 3.4 m of the person, inside the 4 m limit. In a wind this strong, do not count on the limit.
+
 ### Watch a run
 
 ![A frame from the SITL video: the drone's camera, the view from above, and the status bar](../docs/images/sitl_video_still.png)
@@ -128,6 +136,28 @@ python scripts/make_video.py runs/sitl1 --out follow_sitl.mp4
 ```
 
 The video is 1920 × 1080 and shows the drone's camera as the follow code sees it, the drone and the person from above with the camera's view, and ArduPilot's mode, the follow state, distance, height, speed and battery. Captions mark the pilot's switches and the battery drop, and the last card gives the run's numbers. It needs ffmpeg.
+
+## People crossing and hiding
+
+`tracker.py` and `selector.py` were compared before and after borrowing from other projects, with made-up detections (200 runs of 10 s for each case, 30 pictures a second). No camera picture or network is involved, so this shows how the logic copes, not how often a real camera will see these cases. The figure is the share of the time the code was following the right person; in brackets, the wrong one.
+
+| What happens | Recognises by look? | Before | After |
+|---|---|---|---|
+| The network is unsure of the person for 1 s | no | 84 % | 89 % |
+| | yes | 95 % | 97 % |
+| Somebody crosses in front while it is unsure | no | 62 % (30 %) | 91 % (3 %) |
+| The person is hidden for 1.5 s, somebody stands beside them | no | 41 % (50 %) | 78 % (6 %) |
+| The same, and the other person is dressed alike | yes | 75 % (16 %) | 89 % (0 %) |
+| Somebody dressed alike crosses in front | yes | 98.5 % (1.0 %) | 97.9 % (1.3 %) |
+| The person is hidden for 1.5 s, nobody near | yes | 89 % | 89 % |
+
+What changed:
+
+- **Unsure detections keep a track alive.** A box scoring between `yolo.low_conf` and `yolo.conf` can continue a steady track it overlaps, but never starts one. The idea is from [ByteTrack](https://github.com/FoundationVision/ByteTrack) (Zhang et al., MIT).
+- **Somebody seen next to the target is not the target**, and a returning person has to look right three times running. Both ideas are from [capstone-robot-follow](https://github.com/HellWalker-hub/capstone-robot-follow) (MIT).
+- **The first look is kept.** The stored look follows the light, but the one from the moment of the lock never drifts.
+
+The code here is our own; only the ideas are borrowed. One cost: when a person is half hidden, an unsure box is short too, so the distance from their height is off by more (5.8 m instead of 5.0 m, 95 % of the time). The check against the angle to the head (see the safety rules) is there for this.
 
 ## How old is the picture?
 

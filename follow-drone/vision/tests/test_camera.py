@@ -68,8 +68,8 @@ def test_picamera2_source_configures_the_camera_and_locks_focus(monkeypatch):
     class FakeCam:
         camera_controls = {"AfMode": None, "LensPosition": None}
 
-        def create_video_configuration(self, main, controls, buffer_count):
-            calls["main"], calls["controls"] = main, controls
+        def create_video_configuration(self, main, controls, buffer_count, sensor=None):
+            calls["main"], calls["controls"], calls["sensor"] = main, controls, sensor
             return "config"
 
         def configure(self, c):
@@ -101,6 +101,9 @@ def test_picamera2_source_configures_the_camera_and_locks_focus(monkeypatch):
     assert calls["controls"] == {"FrameRate": 30.0}
     assert calls["set"] == {"AfMode": "manual", "LensPosition": 0.1}
     assert frame.shape == (480, 640, 3) and t == pytest.approx(2.5) and calls["released"] and calls["stopped"]
+    assert calls["sensor"] is None                 # nothing asked for: picamera2 picks the mode
+    open_source(CameraConfig(source="picamera2", sensor_size=[1640, 1232], sensor_bit_depth=8)).release()
+    assert calls["sensor"] == {"output_size": (1640, 1232), "bit_depth": 8}
 
 
 def test_calibration_recovers_a_known_camera_from_chessboard_pictures():
