@@ -10,8 +10,14 @@ camera:
   rotation: 180           # the camera sits upside down on the mount
   lens_shading: false     # the wide lens is not the one the stock colour correction was made for
   fps: 30
-  hfov_deg: 62.2          # the IMX219's standard lens; replace with the calibration below
-  # fx: ...               # paste the output of scripts/calibrate_camera.py here
+  hfov_deg: 103           # what the calibration below works out to (75 up and down). Not used while fx is set
+  # scripts/calibrate_camera.py, 25 chessboard views on 2026-12-27, error 0.26 px. For this picture size and
+  # sensor mode with rotation 180: a camera turned on its side needs its own numbers
+  fx: 379.470
+  fy: 378.971
+  cx: 315.243
+  cy: 246.423
+  dist: [-0.371091, 0.134798, 0.000670, 0.002610, -0.021322]
   tilt_down_deg: 15.0     # measure on the real mount
   focus_dioptres: 0.1     # lock the autofocus at about 10 m (1 / 10); calibrate at the same setting.
                           # needs dtoverlay=imx219,vcm,... in /boot/firmware/config.txt

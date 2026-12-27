@@ -168,3 +168,19 @@ def test_calibration_recovers_a_known_camera_from_chessboard_pictures():
     assert result.cx == pytest.approx(330.0, abs=8) and result.cy == pytest.approx(235.0, abs=8)
     assert result.rms_px < 0.5
     assert "fx:" in result.yaml()
+
+
+def test_the_wide_lens_gives_sensible_directions_right_into_the_corners():
+    """Without a limit, OpenCV put the picture's corners 40 degrees out: nearer the middle than the edge beside them."""
+    from pathlib import Path
+    from followdrone.config import load_config
+    intr = Intrinsics.from_config(load_config(Path(__file__).resolve().parents[1] / "config" / "pi5.yaml").camera)
+    away = lambda u, v: math.degrees(math.atan(math.hypot(*intr.normalize(u, v))))
+    assert away(0, intr.cy) + away(639, intr.cy) == pytest.approx(103, abs=2)
+    assert away(intr.cx, 0) + away(intr.cx, 479) == pytest.approx(75, abs=2)
+    for corner in ((0, 0), (639, 0), (0, 479), (639, 479)):
+        assert away(*corner) > 50
+    for u, v in ((40, 60), (320, 20), (600, 100), (560, 440)):
+        assert intr.pixel(*intr.normalize(u, v)) == pytest.approx((u, v), abs=4)
+    # far outside the picture stays outside it, instead of coming back in on the way to the middle
+    assert intr.pixel(3.0, 0.0)[0] > 639

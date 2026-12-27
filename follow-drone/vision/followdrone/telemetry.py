@@ -86,6 +86,7 @@ def live_state(frame, intr, dets: List[Detection], tracks: List[Track], target: 
     speed = getattr(vehicle, "velocity", None)
     return {
         "w": w, "h": h, "fx": r(intr.fx), "fy": r(intr.fy), "cx": r(intr.cx), "cy": r(intr.cy),
+        "dist": [r(d, 6) for d in intr.dist],
         "found": len(dets),
         "tracks": [{"id": k.id, "n": numbers[k.id], "box": box(k), "seen": not k.coasting, "range_m": r(k.range_m)}
                    for k in tracks if k.id in numbers],

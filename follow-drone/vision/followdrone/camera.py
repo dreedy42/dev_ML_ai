@@ -19,11 +19,30 @@ import threading
 import time
 from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 import cv2
 import numpy as np
 
 from .config import CameraConfig
+
+
+@lru_cache(maxsize=8)
+def lens_limit(dist: tuple) -> tuple:
+    """How far from the middle the distortion formula can be used: (undistorted, distorted) distance, focal length 1.
+
+    The formula is a polynomial fitted to the pictures of the chessboard. For a wide lens it turns round
+    somewhere outside them: further out would then land nearer the middle, and something beyond the edge
+    of the picture would seem to be inside it.
+    """
+    k1, k2, k3 = dist[0], dist[1], dist[4] if len(dist) > 4 else 0.0
+    r = np.linspace(0.0, 5.0, 5001)
+    bent = r * (1 + k1 * r ** 2 + k2 * r ** 4 + k3 * r ** 6)
+    turns = np.flatnonzero(np.diff(bent) <= 0)
+    if not len(turns):
+        return math.inf, math.inf
+    end = int(0.95 * turns[0])                  # a little before it, where the formula is still well behaved
+    return float(r[end]), float(bent[end])
 
 
 @dataclass
@@ -42,6 +61,10 @@ class Intrinsics:
     def normalize(self, u: float, v: float) -> tuple:
         """Pixel to the point on the plane one unit in front of the lens, with distortion removed."""
         if self.dist:
+            # past the lens formula's limit there is no answer, and OpenCV returns a wrong one: use the limit
+            x, y = (u - self.cx) / self.fx, (v - self.cy) / self.fy
+            k = min(1.0, lens_limit(self.dist)[1] / max(math.hypot(x, y), 1e-9))
+            u, v = self.cx + k * x * self.fx, self.cy + k * y * self.fy
             pt = cv2.undistortPoints(np.array([[[u, v]]], dtype=np.float64), self.K, np.array(self.dist, dtype=np.float64))
             return float(pt[0, 0, 0]), float(pt[0, 0, 1])
         return (u - self.cx) / self.fx, (v - self.cy) / self.fy
@@ -49,6 +72,8 @@ class Intrinsics:
     def pixel(self, x: float, y: float) -> tuple:
         """The opposite of normalize: a point on that plane to its pixel, distortion added."""
         if self.dist:
+            k = min(1.0, lens_limit(self.dist)[0] / max(math.hypot(x, y), 1e-9))
+            x, y = k * x, k * y
             pts, _ = cv2.projectPoints(np.array([[x, y, 1.0]]), np.zeros(3), np.zeros(3), self.K,
                                        np.array(self.dist, dtype=np.float64))
             return float(pts[0, 0, 0]), float(pts[0, 0, 1])

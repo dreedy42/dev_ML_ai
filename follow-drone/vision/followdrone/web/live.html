@@ -283,15 +283,22 @@ function aim(g, x, y) {                            // where the camera points
   });
 }
 function horizon(g, s, k, w, h) {                  // drawn where the flight controller says it is
-  const rad = Math.PI / 180, v = s.vehicle, x = s.cx * k, y = s.cy * k;
-  g.save();
-  g.translate(x, y); g.rotate(-v.roll * rad);
-  const up = s.fy * k * Math.tan((v.pitch - s.set.tilt) * rad), a = w * .16, b = w * .3;
-  stroke(g, "rgb(236 238 237 / .8)", 1.25, () => { g.moveTo(-b, up); g.lineTo(-a, up); g.moveTo(a, up); g.lineTo(b, up); });
-  g.restore();
+  const rad = Math.PI / 180, v = s.vehicle, up = Math.tan((v.pitch - s.set.tilt) * rad);
+  const sin = Math.sin(v.roll * rad), cos = Math.cos(v.roll * rad), wide = s.w / s.fx;
+  stroke(g, "rgb(236 238 237 / .8)", 1.25, () => {
+    for (const side of [-1, 1]) for (let i = 0; i <= 8; i++) {
+      const t = side * wide * (.16 + .14 * i / 8), [x, y] = pixel(s, t * cos + up * sin, up * cos - t * sin);
+      i ? g.lineTo(x * k, y * k) : g.moveTo(x * k, y * k);
+    }
+  });
+}
+function pixel(s, x, y) {                          // a direction to its place in the picture, bent as the lens bends it
+  const [k1, k2, p1, p2, k3 = 0] = s.dist.length ? s.dist : [0, 0, 0, 0], r = x * x + y * y;
+  const f = 1 + r * (k1 + r * (k2 + r * k3));
+  return [s.cx + s.fx * (x * f + 2 * p1 * x * y + p2 * (r + 2 * x * x)), s.cy + s.fy * (y * f + p1 * (r + 2 * y * y) + 2 * p2 * x * y)];
 }
 function tape(g, s, k, w, h) {                     // degrees left and right of the camera's centre line
-  const rad = Math.PI / 180, at = d => (s.cx + s.fx * Math.tan(d * rad)) * k, base = h - 12;
+  const rad = Math.PI / 180, at = d => pixel(s, Math.tan(d * rad), 0)[0] * k, base = h - 12;
   const shade = g.createLinearGradient(0, h - 64, 0, h);
   shade.addColorStop(0, "rgb(0 0 0 / 0)"); shade.addColorStop(1, "rgb(0 0 0 / .7)");
   g.fillStyle = shade; g.fillRect(0, h - 64, w, 64);
@@ -300,8 +307,9 @@ function tape(g, s, k, w, h) {                     // degrees left and right of 
   if (s.set.calibrated) {                          // a guessed lens gets no degrees, only the pointer
     const wide = at(10) - at(0) < 40 ? 20 : 10;
     g.beginPath();
-    for (let d = -80; d <= 80; d += 5) {
+    for (const way of [1, -1]) for (let d = way > 0 ? 0 : -5; Math.abs(d) <= 80; d += 5 * way) {
       const x = at(d);
+      if ((x - at(d - way)) * way <= 0) break;     // past the end of what the lens formula describes
       if (x < 14 || x > w - 14) continue;
       const big = d % wide === 0;
       g.moveTo(x, base); g.lineTo(x, base - (big ? 9 : 5));
@@ -310,7 +318,8 @@ function tape(g, s, k, w, h) {                     // degrees left and right of 
     g.stroke();
   }
   if (s.target) {
-    const x = Math.max(6, Math.min(w - 6, s.target.box[0] * k));
+    const b = s.set.calibrated ? s.target.bearing_deg : null;     // on the scale it points at the bearing in the panel
+    const x = Math.max(6, Math.min(w - 6, b === null ? s.target.box[0] * k : at(Math.max(-50, Math.min(50, b)))));
     g.fillStyle = s.target.seen ? C.green : C.yellow;
     g.beginPath(); g.moveTo(x, base + 1); g.lineTo(x - 6, base + 10); g.lineTo(x + 6, base + 10); g.fill();
   }

@@ -21,7 +21,7 @@ pip install -r requirements.txt
 pytest
 ```
 
-All 157 tests should pass, in about 40 seconds. They need no camera and no drone. `pytest -m "not slow"` skips the 15-second simulation test.
+All 158 tests should pass, in about 40 seconds. They need no camera and no drone. `pytest -m "not slow"` skips the 15-second simulation test.
 
 ## Try it
 
@@ -215,7 +215,7 @@ Every setting and its default is in `followdrone/config.py`. `config/default.yam
 ## Not done yet
 
 - **On the drone.** The picamera2 source is written and tested against a stand-in for the library, not against the real camera.
-- **Camera calibration.** The script is tested on synthetic chessboard pictures. Run it on the real camera, with the focus locked, and paste the numbers into `config/pi5.yaml`.
+- **Check the distances with a tape.** The camera was calibrated on December 27, 2026 (`config/pi5.yaml`): the lens sees about 103° across and 75° up and down, not the 62° assumed before, which made people read about 1.4 times too far. Still assumed and not measured: the camera's 15° downward tilt and the person's height of 1.70 m. Do not fly a follow before people standing at taped marks read right. The numbers are for this picture size, sensor mode and rotation; calibrate again if any of them changes.
 - **Person detector on the AI HAT+ 2.** Written (`detector.type: hailo_yolo`), with CLIP for recognising the target and a VLM for look-alike ties; not yet run on the real chip. See [HAILO.md](HAILO.md) and `config/pi5_hailo.yaml`.
 - **ArduPilot SITL with the real camera.** The loop has been flown against SITL with a drawn camera picture (above). Next is the same run with the Pi and the real camera pointed at a screen or a person.
 - **Radar.** The parser matches the manual's frame format; it has not seen a real module yet.
