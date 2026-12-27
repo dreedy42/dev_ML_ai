@@ -25,5 +25,12 @@ follow-drone/cad/photos/
 follow-drone/cad/cmp/
 follow-drone/cad/ref/*.png
 
+# CAD: David's own photos of the frame, and the comparison sheets drawn over them
+follow-drone/cad/own_photos/
+follow-drone/cad/own_photo_match/
+
 # CAD: third-party library used only to build the viewer
 follow-drone/cad/vendor/
+
+# SITL recordings
+follow-drone/vision/runs/

@@ -1,7 +1,7 @@
 """Check that this machine can run the follow code. Run it first on any new machine.
 
     python scripts/check_setup.py                                   # libraries only
-    python scripts/check_setup.py --config config/radxa.yaml        # also open that camera
+    python scripts/check_setup.py --config config/pi5.yaml          # also open that camera
     python scripts/check_setup.py --radar /dev/ttyS4                # also listen to the radar
 
 Each line ends in OK, WARN or FAIL. The exit code is 1 if anything failed.
@@ -46,23 +46,18 @@ try:
         report("OK", "ArUco marker module", api)
     else:
         report("FAIL", "ArUco marker module", "missing: install opencv-contrib or python3-opencv")
-    info = cv2.getBuildInformation()
-    line = next((x.strip() for x in info.splitlines() if x.strip().startswith("GStreamer")), "")
-    if "YES" in line:
-        report("OK", "OpenCV GStreamer support", "needed for the Radxa camera")
-    else:
-        report("WARN", "OpenCV GStreamer support", "not built in: fine on a PC webcam, "
-               "but the Radxa camera needs it (use apt's python3-opencv there)")
+    if hasattr(cv2, "dnn"):
+        report("OK", "OpenCV DNN module", "runs the YOLO person detector on the CPU")
 except ImportError as e:
     report("FAIL", "OpenCV", str(e))
 
 try:
-    import yaml  # noqa: F401
-    report("OK", "pyyaml")
+    import yaml
+    report("OK", "pyyaml", yaml.__version__)
 except ImportError as e:
     report("FAIL", "pyyaml", str(e))
 
-for module, need in (("serial", "radar"), ("pymavlink", "flight controller link")):
+for module, need in (("serial", "radar"), ("pymavlink", "flight controller link"), ("picamera2", "Pi camera on the drone")):
     try:
         __import__(module)
         report("OK", module, f"for the {need}")
@@ -106,7 +101,7 @@ if args.radar:
         elif seen:
             report("FAIL", "radar", f"{seen} bytes arrived but no valid frames: check the baud rate and wiring")
         else:
-            report("FAIL", "radar", "no data: check power, that radar Tx goes to the Radxa RX pin, and the overlay")
+            report("FAIL", "radar", "no data: check power, that radar Tx goes to the Pi's RX pin, and the UART overlay")
     except Exception as e:
         report("FAIL", "radar", str(e))
 

@@ -1,0 +1,5 @@
+triangles 50192
+front_noprops  azimuth   15.4 elevation  31.0 roll   0.1 distance    413 mm  overlap 0.772
+top            azimuth    2.1 elevation  66.4 roll   0.2 distance    435 mm  overlap 0.723
+side_front     azimuth   36.7 elevation   4.4 roll   0.6 distance    337 mm  overlap 0.578
+side_rear      azimuth  -39.2 elevation  18.5 roll  14.3 distance    407 mm  overlap 0.670

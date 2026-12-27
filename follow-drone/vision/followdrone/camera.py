@@ -1,5 +1,11 @@
 """Where frames come from: a webcam, a video file, the drone camera, or a synthetic scene.
 
+    webcam      cv2.VideoCapture on a camera number
+    file        a recorded video
+    gstreamer   any GStreamer pipeline (needs OpenCV built with GStreamer)
+    picamera2   the Raspberry Pi camera on the Pi 5, through the picamera2 library
+    synthetic   a drawn scene with a target on a known path, for tests
+
 Every source has the same two methods, so the rest of the code does not care which is used:
     read()    -> (frame, timestamp_s) or (None, timestamp_s) when no frame is available
     release()
@@ -9,7 +15,7 @@ from __future__ import annotations
 import math
 import os
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import cv2
 import numpy as np
@@ -19,16 +25,51 @@ from .config import CameraConfig
 
 @dataclass
 class Intrinsics:
-    """Pinhole camera model in pixels."""
+    """Pinhole camera model in pixels, with the lens distortion when it has been calibrated."""
     fx: float
     fy: float
     cx: float
     cy: float
+    dist: tuple = field(default_factory=tuple)
+
+    @property
+    def K(self) -> np.ndarray:
+        return np.array([[self.fx, 0.0, self.cx], [0.0, self.fy, self.cy], [0.0, 0.0, 1.0]])
+
+    def normalize(self, u: float, v: float) -> tuple:
+        """Pixel to the point on the plane one unit in front of the lens, with distortion removed."""
+        if self.dist:
+            pt = cv2.undistortPoints(np.array([[[u, v]]], dtype=np.float64), self.K, np.array(self.dist, dtype=np.float64))
+            return float(pt[0, 0, 0]), float(pt[0, 0, 1])
+        return (u - self.cx) / self.fx, (v - self.cy) / self.fy
+
+    def pixel(self, x: float, y: float) -> tuple:
+        """The opposite of normalize: a point on that plane to its pixel, distortion added."""
+        if self.dist:
+            pts, _ = cv2.projectPoints(np.array([[x, y, 1.0]]), np.zeros(3), np.zeros(3), self.K,
+                                       np.array(self.dist, dtype=np.float64))
+            return float(pts[0, 0, 0]), float(pts[0, 0, 1])
+        return self.fx * x + self.cx, self.fy * y + self.cy
 
     @staticmethod
     def from_fov(width: int, height: int, hfov_deg: float) -> "Intrinsics":
         fx = (width / 2.0) / math.tan(math.radians(hfov_deg) / 2.0)
         return Intrinsics(fx=fx, fy=fx, cx=width / 2.0, cy=height / 2.0)
+
+    @staticmethod
+    def from_config(cfg: CameraConfig, width: int = 0, height: int = 0) -> "Intrinsics":
+        """Calibrated numbers when the settings have them, otherwise the field-of-view guess.
+
+        width and height are the size of the frames actually arriving; a calibration made at
+        the configured size is scaled to them.
+        """
+        w, h = width or cfg.width, height or cfg.height
+        if cfg.fx > 0:
+            sx, sy = w / float(cfg.width), h / float(cfg.height)
+            return Intrinsics(fx=cfg.fx * sx, fy=(cfg.fy or cfg.fx) * sy,
+                              cx=(cfg.cx or cfg.width / 2.0) * sx, cy=(cfg.cy or cfg.height / 2.0) * sy,
+                              dist=tuple(float(d) for d in cfg.dist))
+        return Intrinsics.from_fov(w, h, cfg.hfov_deg)
 
 
 class OpenCVSource:
@@ -51,6 +92,7 @@ class OpenCVSource:
         if not self.cap.isOpened():
             raise RuntimeError(f"could not open camera source '{cfg.source}'")
         self.is_file = cfg.source == "file"
+        self.live = not self.is_file            # a live camera can miss a frame and carry on
         self.file_dt = 1.0 / max(cfg.fps, 1.0)
         self.frame_no = 0
 
@@ -66,6 +108,43 @@ class OpenCVSource:
 
     def release(self):
         self.cap.release()
+
+
+class Picamera2Source:
+    """The Pi camera on a Raspberry Pi 5. Needs the picamera2 library (sudo apt install python3-picamera2).
+
+    Frames come in BGR order, as OpenCV expects: picamera2's "RGB888" format is stored B, G, R.
+    The time stamp is the sensor's own, so frame-to-frame times are exact even when Python is busy.
+    """
+
+    live = True
+
+    def __init__(self, cfg: CameraConfig):
+        from picamera2 import Picamera2          # imported here so the rest of the code runs without it
+        self.cam = Picamera2()
+        config = self.cam.create_video_configuration(
+            main={"size": (cfg.width, cfg.height), "format": "RGB888"},
+            controls={"FrameRate": float(cfg.fps)}, buffer_count=4)
+        self.cam.configure(config)
+        if cfg.focus_dioptres is not None:
+            # a camera that refocuses mid-flight changes its own focal length: lock it for calibration and flight
+            from libcamera import controls
+            self.cam.set_controls({"AfMode": controls.AfModeEnum.Manual, "LensPosition": float(cfg.focus_dioptres)})
+        self.cam.start()
+
+    def read(self):
+        request = self.cam.capture_request()
+        try:
+            frame = request.make_array("main")
+            stamp_ns = request.get_metadata().get("SensorTimestamp")
+        finally:
+            request.release()
+        t = stamp_ns / 1e9 if stamp_ns else time.monotonic()
+        return frame, t
+
+    def release(self):
+        self.cam.stop()
+        self.cam.close()
 
 
 class SyntheticSource:
@@ -120,4 +199,6 @@ class SyntheticSource:
 def open_source(cfg: CameraConfig):
     if cfg.source == "synthetic":
         return SyntheticSource(cfg)
+    if cfg.source == "picamera2":
+        return Picamera2Source(cfg)
     return OpenCVSource(cfg)

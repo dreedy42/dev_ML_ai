@@ -1,0 +1,89 @@
+"""The layer above the controller: when to follow, search, hold, and the hard limits."""
+import math
+
+from followdrone.behaviour import FOLLOW, HOLD, IDLE, SEARCH, WAITING, Behaviour, VehicleState
+from followdrone.config import BehaviourConfig
+from followdrone.controller import Command
+
+GO = Command(1.0, 0.0, 0.3, 0.2)        # what the follow controller would like to do
+
+
+def guided(**kw):
+    return VehicleState(mode="GUIDED", **kw)
+
+
+def test_outside_guided_nothing_moves():
+    b = Behaviour(BehaviourConfig())
+    assert b.step(GO, True, False, 0.1, VehicleState(mode="LOITER"), 0.0, 0.05).is_zero
+    assert b.state == IDLE
+
+
+def test_follows_while_the_target_is_locked():
+    b = Behaviour(BehaviourConfig())
+    assert b.step(GO, True, False, 0.1, guided(), 0.0, 0.05) == GO
+    assert b.state == FOLLOW
+
+
+def test_without_a_lock_it_waits():
+    b = Behaviour(BehaviourConfig())
+    assert b.step(GO, False, False, None, guided(), 0.0, 0.05).is_zero
+    assert b.state == WAITING
+
+
+def test_lost_target_turns_towards_where_it_was_then_holds():
+    cfg = BehaviourConfig(search_s=2.0, search_yaw_rate=0.5)
+    b = Behaviour(cfg)
+    b.step(GO, True, False, -0.4, guided(), 0.0, 0.05)              # last seen to the left
+    cmd = b.step(GO, False, False, None, guided(), 0.1, 0.05)
+    assert b.state == SEARCH and cmd.yaw_rate == -0.5 and cmd.vx == 0 and cmd.vz == 0
+    cmd = b.step(GO, False, False, None, guided(), 2.5, 0.05)
+    assert b.state == HOLD and cmd.is_zero
+
+
+def test_search_never_turns_more_than_once_round():
+    b = Behaviour(BehaviourConfig(search_s=100.0, search_yaw_rate=1.0))
+    b.step(GO, True, False, 0.2, guided(), 0.0, 0.05)
+    t, turned = 0.0, 0.0
+    for _ in range(400):
+        t += 0.05
+        turned += abs(b.step(GO, False, False, None, guided(), t, 0.05).yaw_rate) * 0.05
+    assert turned <= 2 * math.pi + 0.06 and b.state == HOLD
+
+
+def test_never_descends_below_the_floor_or_climbs_above_the_ceiling():
+    cfg = BehaviourConfig(min_alt_m=2.5, max_alt_m=30.0)
+    b = Behaviour(cfg)
+    down = Command(0.0, 0.0, 0.5, 0.0)               # z is down
+    up = Command(0.0, 0.0, -0.5, 0.0)
+    assert b.step(down, True, False, 0.0, guided(alt_m=2.4), 0.0, 0.05).vz == 0.0
+    assert b.step(up, True, False, 0.0, guided(alt_m=2.4), 0.0, 0.05).vz == -0.5   # climbing away is fine
+    assert b.step(up, True, False, 0.0, guided(alt_m=31.0), 0.0, 0.05).vz == 0.0
+    assert b.step(down, True, False, 0.0, guided(alt_m=10.0), 0.0, 0.05).vz == 0.5
+
+
+def test_low_battery_and_lost_link_hold():
+    b = Behaviour(BehaviourConfig(battery_min_pct=20))
+    assert b.step(GO, True, False, 0.0, guided(battery_pct=15.0), 0.0, 0.05).is_zero and b.state == HOLD
+    b = Behaviour(BehaviourConfig())
+    assert b.step(GO, True, False, 0.0, guided(link_ok=False), 0.0, 0.05).is_zero and b.state == HOLD
+
+
+def test_entering_guided_is_noticed_once():
+    b = Behaviour(BehaviourConfig())
+    assert not b.entered_guided(VehicleState(mode="LOITER"))
+    assert b.entered_guided(guided())
+    assert not b.entered_guided(guided())
+    b.entered_guided(VehicleState(mode="LOITER"))
+    assert b.entered_guided(guided())
+
+
+def test_low_battery_stays_latched_until_the_pilot_takes_over():
+    b = Behaviour(BehaviourConfig(battery_min_pct=20))
+    b.step(GO, True, False, 0.0, guided(battery_pct=19.0), 0.0, 0.05)
+    # the reading recovers a little once the load drops: still holding
+    assert b.step(GO, True, False, 0.0, guided(battery_pct=23.0), 0.1, 0.05).is_zero and b.state == HOLD
+    b.reset()                                                  # even a fresh lock does not clear it
+    assert b.step(GO, True, False, 0.0, guided(battery_pct=23.0), 0.2, 0.05).is_zero and b.state == HOLD
+    # the pilot switches to LOITER and back: following is allowed again
+    b.step(GO, True, False, 0.0, VehicleState(mode="LOITER", battery_pct=23.0), 0.3, 0.05)
+    assert b.step(GO, True, False, 0.0, guided(battery_pct=23.0), 0.4, 0.05) == GO

@@ -2,9 +2,10 @@
 from __future__ import annotations
 
 import csv
+import math
 import time
 from pathlib import Path
-from typing import Optional
+from typing import List, Optional
 
 import cv2
 
@@ -12,41 +13,59 @@ from .controller import Command
 from .detector import Detection
 from .tracker import Track
 
-GREEN, AMBER, RED, WHITE = (60, 220, 60), (0, 190, 255), (60, 60, 230), (245, 245, 245)
+# OpenCV colours are (blue, green, red), not (red, green, blue)
+GREEN, AMBER, RED, WHITE, GREY = (60, 220, 60), (0, 190, 255), (60, 60, 230), (245, 245, 245), (150, 150, 150)
 
 
-def draw_overlay(frame, det: Optional[Detection], track: Optional[Track], cmd: Command,
-                 fps: float, mode: str, sending: bool):
+def draw_overlay(frame, dets: List[Detection], tracks: List[Track], target: Optional[Track], cmd: Command,
+                 fps: float, mode: str, sending: bool, state: str = "", ground_range_m: Optional[float] = None):
+    """Draw on the picture what the code is doing. What each mark means:
+        white cross     the middle of the picture, where the drone is pointing
+        grey box        anything the detector found
+        grey #n         other tracked targets, by number
+        green box       the locked target (amber while it is a prediction, not seen this frame)
+        top strip       behaviour state, frames per second, flight mode, whether commands go out,
+                        and the command: forward and down speed, turn rate
+    """
     h, w = frame.shape[:2]
     cv2.drawMarker(frame, (w // 2, h // 2), WHITE, cv2.MARKER_CROSS, 18, 1)
-    if det is not None:
-        p0 = (int(det.cx - det.w / 2), int(det.cy - det.h / 2))
-        p1 = (int(det.cx + det.w / 2), int(det.cy + det.h / 2))
-        cv2.rectangle(frame, p0, p1, GREEN, 2)
-    if track is not None:
-        colour = AMBER if track.coasting else GREEN
-        centre = (int(track.cx), int(track.cy))
+    for d in dets:
+        p0 = (int(d.cx - d.w / 2), int(d.cy - d.h / 2))
+        p1 = (int(d.cx + d.w / 2), int(d.cy + d.h / 2))
+        cv2.rectangle(frame, p0, p1, GREY, 1)
+    for k in tracks:
+        if target is not None and k.id == target.id:
+            continue
+        cv2.putText(frame, f"#{k.id}", (int(k.cx) - 10, int(k.cy - k.h / 2) - 4),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.45, GREY, 1, cv2.LINE_AA)
+    if target is not None:
+        colour = AMBER if target.coasting else GREEN
+        x0, y0, x1, y1 = (int(v) for v in target.box)
+        cv2.rectangle(frame, (x0, y0), (x1, y1), colour, 2)
+        centre = (int(target.cx), int(target.cy))
         cv2.circle(frame, centre, 5, colour, -1)
         cv2.line(frame, (w // 2, h // 2), centre, colour, 1)
-        if track.range_m is not None:
-            cv2.putText(frame, f"{track.range_m:.1f} m", (centre[0] + 8, centre[1] - 8),
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.5, colour, 1, cv2.LINE_AA)
-    state = "LOST" if track is None else ("COASTING" if track.coasting else "TRACKING")
+        label = f"#{target.id}"
+        if ground_range_m is not None:
+            label += f"  {ground_range_m:.1f} m"
+        cv2.putText(frame, label, (x0, max(y0 - 6, 12)), cv2.FONT_HERSHEY_SIMPLEX, 0.5, colour, 1, cv2.LINE_AA)
     lines = [
-        f"{state}   {fps:4.1f} fps   mode {mode}   {'SENDING' if sending else 'not sending'}",
+        f"{state or ('TRACKING' if target else 'LOST')}   {fps:4.1f} fps   mode {mode}   {'SENDING' if sending else 'not sending'}",
         f"fwd {cmd.vx:+.2f}  down {cmd.vz:+.2f} m/s   yaw {cmd.yaw_rate:+.2f} rad/s",
     ]
     frame[0:48] = frame[0:48] // 3                 # dark strip so the text reads on any scene
     for i, text in enumerate(lines):
         cv2.putText(frame, text, (8, 19 + 20 * i), cv2.FONT_HERSHEY_SIMPLEX, 0.5,
-                    RED if track is None else WHITE, 1, cv2.LINE_AA)
+                    RED if target is None else WHITE, 1, cv2.LINE_AA)
     return frame
 
 
 class RunLog:
     """One CSV row per frame, so a run can be plotted and compared afterwards."""
-    FIELDS = ["t", "detected", "det_cx", "det_cy", "det_w", "det_h", "tracking", "coasting",
-              "trk_cx", "trk_cy", "range_m", "vx", "vy", "vz", "yaw_rate", "sent", "mode", "loop_ms"]
+    FIELDS = ["t", "detected", "det_cx", "det_cy", "det_w", "det_h", "tracks", "target_id", "coasting",
+              "trk_cx", "trk_cy", "range_m", "ground_range_m", "azimuth_deg", "depression_deg",
+              "roll_deg", "pitch_deg", "alt_m", "vx", "vy", "vz", "yaw_rate",
+              "state", "lock", "sent", "mode", "loop_ms"]
 
     def __init__(self, directory: str, enabled: bool = True):
         self.file = None
@@ -60,19 +79,24 @@ class RunLog:
         self.writer = csv.writer(self.file)
         self.writer.writerow(self.FIELDS)
 
-    def write(self, t, det: Optional[Detection], track: Optional[Track], cmd: Command,
-              sent: bool, mode: str, loop_ms: float):
+    def write(self, t, det: Optional[Detection], track: Optional[Track], cmd: Command, sent: bool, mode: str,
+              loop_ms: float, state: str = "", lock: str = "", controller=None, attitude=None,
+              alt_m: Optional[float] = None, n_tracks: int = 0):
         if self.file is None:
             return
         f = lambda v: "" if v is None else f"{v:.3f}"
+        deg = lambda v: None if v is None else math.degrees(v)
+        b = getattr(controller, "bearing", None)
         self.writer.writerow([
             f"{t:.4f}", int(det is not None),
             f(det.cx if det else None), f(det.cy if det else None),
             f(det.w if det else None), f(det.h if det else None),
-            int(track is not None), int(bool(track and track.coasting)),
+            n_tracks, track.id if track else "", int(bool(track and track.coasting)),
             f(track.cx if track else None), f(track.cy if track else None),
-            f(track.range_m if track else None),
-            f(cmd.vx), f(cmd.vy), f(cmd.vz), f(cmd.yaw_rate), int(sent), mode, f"{loop_ms:.2f}"])
+            f(track.range_m if track else None), f(getattr(controller, "ground_range_m", None)),
+            f(deg(b.azimuth) if b else None), f(deg(b.depression) if b else None),
+            f(deg(attitude.roll) if attitude else None), f(deg(attitude.pitch) if attitude else None), f(alt_m),
+            f(cmd.vx), f(cmd.vy), f(cmd.vz), f(cmd.yaw_rate), state, lock, int(sent), mode, f"{loop_ms:.2f}"])
 
     def close(self):
         if self.file is not None:

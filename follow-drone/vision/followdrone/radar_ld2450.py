@@ -7,7 +7,7 @@ distance resolution (mm). x, y and speed carry their sign in the top bit:
 top bit set means positive, clear means negative. An all-zero target is empty.
 
 The layout and the example frame in the tests match the Hi-Link manual (V1.00). The module
-runs on 5 V and its serial pins are 3.3 V, so it wires straight to the Radxa header.
+runs on 5 V and its serial pins are 3.3 V, so it wires straight to the Pi 5's GPIO header.
 Still untested against a real module.
 """
 from __future__ import annotations
