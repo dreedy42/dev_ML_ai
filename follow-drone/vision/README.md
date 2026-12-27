@@ -21,7 +21,7 @@ pip install -r requirements.txt
 pytest
 ```
 
-All 148 tests should pass, in about 40 seconds. They need no camera and no drone. `pytest -m "not slow"` skips the 15-second simulation test.
+All 152 tests should pass, in about 40 seconds. They need no camera and no drone. `pytest -m "not slow"` skips the 15-second simulation test.
 
 ## Try it
 
@@ -50,9 +50,19 @@ To get the YOLO model: `pip install ultralytics`, then `yolo export model=yolov8
 
 ### The live page
 
-`--stream` serves one page (`followdrone/web/live.html`) that needs no internet. It shows the camera picture with the followed person in blue, everyone else in white, and yellow while the person is hidden and only predicted. The panel beside it has the distance and its last minute, the turn and speed following would ask for, the flight controller's readings when one is connected, and the camera and detector speed. It says so plainly when the picture is black, has stopped or the connection is lost. `M` hides the marks, `S` saves the picture, `F` is full screen. The page can only watch: nothing on it changes what the code does.
+`--stream` serves one page (`followdrone/web/live.html`) that needs no internet. Boxes on the picture:
 
-The browser draws the marks, so the follow loop only copies the picture and collects the numbers, and only while somebody has the page open. `/stream` on the same port is the bare picture as MJPEG.
+| Box | Meaning |
+|---|---|
+| Green | A confirmed person: found in at least three pictures. The thick one with a filled label is the one being followed |
+| Yellow, "Person?" | Might be a person: the network's score is between 20 and 40 %, or they have only just appeared |
+| Yellow, no question mark | A known person who is hidden at the moment, drawn where they should be |
+
+The panel beside it has the distance and its last minute, the turn and speed following would ask for, the flight controller's readings when one is connected, and the camera and detector speed. It says so plainly when the picture is black, has stopped or the connection is lost. `M` hides the marks, `S` saves the picture, `F` is full screen. Until the camera is calibrated (`camera.fx` in the settings) the lens is a guess: distances are then marked with ~, and angles, the degree scale and the horizon are left out. The page can only watch: nothing on it changes what the code does.
+
+On the Pi camera the page gets a picture of 1280 x 960 while the follow code keeps its own 640 x 480; the camera delivers both. The browser draws the marks. The follow loop only copies the picture and collects the numbers, and only while somebody has the page open. When the network cannot keep up, the pictures get smaller before they get fewer. "Pictures shown" on the page is what reaches the browser, "Pictures searched" is how many the detector gets through. `config/pi5_yolo_fast.yaml` aims for 40 a second with the smaller network. `/stream` on the same port is the bare picture as MJPEG.
+
+With no flight controller connected, a person who stays away for longer than `selector.reacquire_s` is forgotten, and the next one is followed. In flight the code still waits for the pilot to switch into GUIDED again.
 
 ## How it works
 

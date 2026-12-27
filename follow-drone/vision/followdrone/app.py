@@ -86,6 +86,8 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
             # 1. Get a picture. A file or a test scene that runs out ends the run. A live camera
             #    that misses a picture is given dropout_s to come back, with the drone told to
             #    hold still meanwhile, because one bad read should not end a flight.
+            streaming = live_view is not None and live_view.wants_frame()
+            source.want_view = streaming           # a camera that has a bigger picture to show copies it only then
             frame, t = source.read()
             if frame is None:
                 patience = cfg.camera.dropout_s if stats.frames else cfg.camera.start_timeout_s
@@ -115,6 +117,12 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
                 if judge is not None:
                     judge.reset()
                 controller.reset()
+                behaviour.reset()
+
+            elif selector.gave_up and state.mode == "DRY-RUN":
+                # In flight, a lost target stays lost until the pilot hands over again. On the bench there
+                # is no pilot to do that, and the run would never lock on to anybody again.
+                selector.release()
                 behaviour.reset()
 
             # 3. The pipeline, one stage after another:
@@ -161,12 +169,13 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
             if on_frame is not None:
                 on_frame(source, det, track, cmd)
 
-            streaming = live_view is not None and live_view.wants_frame()
             # while the pilot flies, the picture shows what following would ask for
             shown = want if behaviour.state == IDLE else cmd
             if streaming:                                  # before the overlay: the browser draws its own
-                live_view.show(frame, live_state(frame, intr, dets, tracks, track, shown, vehicle, behaviour,
-                                                 selector.status, controller, lean, sent, fps, work_ms, age_ms, cfg))
+                bigger = getattr(source, "view", None)
+                live_view.show(frame.copy() if bigger is None else bigger, live_state(
+                    frame, intr, dets, tracks, track, shown, vehicle, behaviour,
+                    selector.status, controller, lean, sent, fps, work_ms, age_ms, cfg))
             if display or cfg.log.video:
                 view = draw_overlay(frame, dets, tracks, track, shown, fps, vehicle.mode, sent,
                                     behaviour.state, controller.ground_range_m)
@@ -260,7 +269,8 @@ def main(argv=None) -> int:
     live_view = None
     if args.stream:
         from .stream import LiveView
-        live_view = LiveView(args.stream)
+        live_view = LiveView(args.stream, fps=cfg.camera.fps)
+        cfg.camera.view_size = cfg.camera.view_size or [2 * cfg.camera.width, 2 * cfg.camera.height]
         print(f"live view: http://{socket.gethostname()}.local:{live_view.port}", flush=True)
     try:
         stats = run(cfg, connect=bool(args.mavlink), display=not args.no_display, max_frames=args.max_frames,

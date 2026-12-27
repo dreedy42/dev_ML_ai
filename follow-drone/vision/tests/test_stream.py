@@ -11,7 +11,10 @@ import numpy as np
 
 from followdrone.app import main, run
 from followdrone.config import Config
-from followdrone.stream import LiveView
+from followdrone.detector import Detection
+from followdrone.stream import LEVELS, LiveView, Pace
+from followdrone.telemetry import unsure
+from followdrone.tracker import MultiTracker
 
 
 def read_picture(response):
@@ -87,3 +90,62 @@ def test_two_viewers_share_one_jpeg():
         assert view._jpeg(picture + 200, 2) != first
     finally:
         view.close()
+
+
+def test_every_picture_of_a_30_a_second_camera_is_shown(monkeypatch):
+    view = LiveView(port=0, host="127.0.0.1", fps=30)
+    try:
+        view.viewers = 1
+        clock = [100.0]
+        monkeypatch.setattr("followdrone.stream.time.monotonic", lambda: clock[0])
+        asked = []
+        for i in range(60):
+            clock[0] += 1 / 30 + (0.003 if i % 2 else -0.003)        # pictures never come exactly on time
+            asked.append(view.wants_frame())
+        assert all(asked)
+    finally:
+        monkeypatch.undo()
+        view.close()
+
+
+def test_a_slow_network_gets_smaller_pictures_and_recovers():
+    pace, now = Pace(1 / 30, 0.0), 0.0
+    for _ in range(200):
+        now += 0.05
+        pace.sent(0.05, now)
+    assert pace.level == len(LEVELS) - 1
+    for _ in range(30 * 200):
+        now += 1 / 30
+        pace.sent(0.001, now)
+    assert pace.level == 0
+
+
+def test_a_person_is_unsure_until_confirmed_and_a_weak_box_elsewhere_stays_unsure():
+    tracker = MultiTracker(Config().tracker)
+    person, maybe = Detection(200, 200, 60, 160, 0.9), Detection(500, 200, 60, 160, 0.25, weak=True)
+    tracks = tracker.update([person, maybe], 0.0)
+    assert unsure([person, maybe], tracks) == [person, maybe]
+    for i in range(1, 5):
+        tracks = tracker.update([person, maybe], i / 30)
+    assert unsure([person, maybe], tracks) == [maybe]
+    # the network is less sure of a confirmed person for a moment: still the same person
+    doubt = Detection(200, 200, 60, 160, 0.25, weak=True)
+    assert unsure([doubt], tracker.update([doubt], 5 / 30)) == []
+
+
+def test_on_the_bench_a_new_person_is_followed_after_the_first_is_lost_for_good(tmp_path):
+    """With nothing connected no pilot can hand over again, so the code must not give up for ever."""
+    from followdrone.camera import SyntheticSource
+    cfg = Config()
+    cfg.camera.source = "synthetic"
+    cfg.log.dir = str(tmp_path)
+
+    class ComesAndGoes(SyntheticSource):
+        def read(self):
+            frame, t = super().read()
+            return (np.full_like(frame, 120) if 2 < t < 12 else frame), t       # longer than reacquire_s
+
+    locked = []
+    run(cfg, display=False, max_frames=450, source=ComesAndGoes(cfg.camera),
+        on_frame=lambda source, det, track, cmd: locked.append(track is not None))
+    assert locked[50] and not any(locked[100:350]) and all(locked[400:])

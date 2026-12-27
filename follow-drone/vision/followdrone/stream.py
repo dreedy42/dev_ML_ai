@@ -4,7 +4,8 @@ For the bench. The app refuses --stream together with --live, so nothing is stre
 
 The follow loop only leaves the newest picture and its numbers here, and only while somebody is
 watching. Turning the picture into a JPEG and sending it happens in the viewers' own threads, and the
-boxes are drawn by the browser, so a slow network drops pictures instead of slowing the loop.
+boxes are drawn by the browser, so a slow network drops pictures instead of slowing the loop. A viewer
+whose network cannot keep up gets smaller pictures (LEVELS) before it gets fewer.
 Requests from outside private (home network) addresses are refused.
 
     /         the page (web/live.html)
@@ -17,6 +18,7 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import socket
 import struct
 import threading
 import time
@@ -29,19 +31,45 @@ WEB = Path(__file__).with_name("web")
 FILES = {"/": ("live.html", "text/html; charset=utf-8"), "/archivo.woff2": ("archivo.woff2", "font/woff2")}
 
 
+LEVELS = [(1.0, 80), (1.0, 60), (0.75, 60), (0.5, 60)]      # size and JPEG quality, best first
+
+
+class Pace:
+    """Picks a viewer's level from how long its pictures take to send."""
+
+    def __init__(self, period: float, now: float):
+        self.period = period
+        self.level = 0
+        self.slow = 0.0                             # smoothed share of the time that sending takes; 1 is all of it
+        self.wait = 5.0                             # seconds of easy sending before a better picture is tried
+        self.since = now
+
+    def sent(self, took: float, now: float):
+        self.slow += 0.15 * (min(took / self.period, 3.0) - self.slow)
+        if self.slow > 0.8:
+            if self.level < len(LEVELS) - 1:
+                self.level += 1
+                self.wait = min(2 * self.wait, 60.0)        # so that it does not hop up and down all the time
+            self.slow, self.since = 0.4, now
+        elif self.slow > 0.4:
+            self.since = now
+        elif self.level and now - self.since > self.wait:
+            self.level -= 1
+            self.since = now
+
+
 class LiveView:
-    def __init__(self, port: int = 8080, fps: float = 15.0, quality: int = 70, host: str = "0.0.0.0"):
+    def __init__(self, port: int = 8080, fps: float = 30.0, host: str = "0.0.0.0"):
         self.period = 1.0 / fps
-        self.quality = quality
         self.viewers = 0
         self.frame = None
         self.state = {}
         self.number = 0
         self.closing = False
-        self.t_shown = -1e9
+        self.t_asked = -1e9
         self.new = threading.Condition()
         self.encoding = threading.Lock()
-        self.encoded = (0, b"")                     # the newest JPEG and its number, shared by all viewers
+        self.encoded = (0, {})                      # the newest picture's number and its JPEG at each level in use
         view = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -75,16 +103,22 @@ class LiveView:
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
     def wants_frame(self) -> bool:
-        """True when somebody is watching and the next picture is due."""
-        return self.viewers > 0 and time.monotonic() - self.t_shown >= self.period
+        """True when somebody is watching and the next picture is due. Ask once per picture, then show() it.
+
+        Due a little early: with exactly one period, a picture that comes a millisecond early is skipped,
+        and a 30-a-second camera ends up shown at 15.
+        """
+        now = time.monotonic()
+        if self.viewers == 0 or now - self.t_asked < 0.7 * self.period:
+            return False
+        self.t_asked = now
+        return True
 
     def show(self, frame, state: dict = None):
-        """Leave a picture and its numbers (telemetry.live_state) for the viewers. Copies the picture."""
-        frame = frame.copy()
+        """Leave a picture and its numbers (telemetry.live_state) for the viewers. The picture must not change afterwards."""
         with self.new:
             self.frame, self.state = frame, state or {}
             self.number += 1
-            self.t_shown = time.monotonic()
             self.new.notify_all()
 
     @staticmethod
@@ -96,13 +130,19 @@ class LiveView:
     def _mjpeg(jpeg: bytes, state: dict) -> bytes:
         return b"--picture\r\nContent-Type: image/jpeg\r\nContent-Length: %d\r\n\r\n%s\r\n" % (len(jpeg), jpeg)
 
-    def _jpeg(self, frame, number: int) -> bytes:
+    def _jpeg(self, frame, number: int, level: int = 0) -> bytes:
         """The picture as JPEG. A second viewer gets the one already made for the first."""
         with self.encoding:
             if self.encoded[0] != number:
-                ok, jpeg = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, self.quality])
-                self.encoded = (number, jpeg.tobytes() if ok else b"")
-            return self.encoded[1]
+                self.encoded = (number, {})
+            made = self.encoded[1]
+            if level not in made:
+                scale, quality = LEVELS[level]
+                if scale < 1.0:
+                    frame = cv2.resize(frame, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+                ok, jpeg = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, quality])
+                made[level] = jpeg.tobytes() if ok else b""
+            return made[level]
 
     def _send_pictures(self, request, kind: str, pack):
         with self.new:
@@ -112,16 +152,21 @@ class LiveView:
             request.send_header("Content-Type", kind)
             request.send_header("Cache-Control", "no-store")
             request.end_headers()
-            last = 0
+            # a short queue: pictures waiting in it are old by the time they are seen
+            request.connection.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 128 * 1024)
+            last, pace = 0, Pace(self.period, time.monotonic())
             while True:
                 with self.new:
                     self.new.wait_for(lambda: self.closing or self.number > last)
                     if self.closing:
                         return
                     frame, state, last = self.frame, self.state, self.number
-                jpeg = self._jpeg(frame, last)
+                jpeg = self._jpeg(frame, last, pace.level)
                 if jpeg:
+                    start = time.monotonic()
                     request.wfile.write(pack(jpeg, state))
+                    now = time.monotonic()
+                    pace.sent(now - start, now)
         except OSError:
             pass                                    # the viewer closed the page
         finally:

@@ -57,7 +57,9 @@ def test_picamera2_source_configures_the_camera_and_locks_focus(monkeypatch):
 
     class FakeRequest:
         def make_array(self, name):
-            return np.zeros((480, 640, 3), np.uint8)
+            calls.setdefault("copied", []).append(name)
+            w, h = calls[name]["size"]
+            return np.zeros((h, w, 3), np.uint8)
 
         def get_metadata(self):
             return {"SensorTimestamp": 2_500_000_000}
@@ -68,8 +70,8 @@ def test_picamera2_source_configures_the_camera_and_locks_focus(monkeypatch):
     class FakeCam:
         camera_controls = {"AfMode": None, "LensPosition": None}
 
-        def create_video_configuration(self, main, controls, buffer_count, sensor=None):
-            calls["main"], calls["controls"], calls["sensor"] = main, controls, sensor
+        def create_video_configuration(self, main, controls, buffer_count, sensor=None, lores=None):
+            calls.update(main=main, controls=controls, sensor=sensor, lores=lores)
             return "config"
 
         def configure(self, c):
@@ -104,6 +106,15 @@ def test_picamera2_source_configures_the_camera_and_locks_focus(monkeypatch):
     assert calls["sensor"] is None                 # nothing asked for: picamera2 picks the mode
     open_source(CameraConfig(source="picamera2", sensor_size=[1640, 1232], sensor_bit_depth=8)).release()
     assert calls["sensor"] == {"output_size": (1640, 1232), "bit_depth": 8}
+
+    # with a bigger picture for the live page: the follow code's own stays the same size, and the big
+    # one is only copied when somebody wants it
+    src = open_source(CameraConfig(source="picamera2", width=640, height=480, view_size=[1280, 960]))
+    assert calls["main"]["size"] == (1280, 960) and calls["lores"] == {"size": (640, 480), "format": "RGB888"}
+    calls["copied"] = []
+    assert src.read()[0].shape == (480, 640, 3) and src.view is None and calls["copied"] == ["lores"]
+    src.want_view = True
+    assert src.read()[0].shape == (480, 640, 3) and src.view.shape == (960, 1280, 3)
 
 
 def test_calibration_recovers_a_known_camera_from_chessboard_pictures():

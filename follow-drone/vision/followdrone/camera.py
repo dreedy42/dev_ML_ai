@@ -117,6 +117,10 @@ class Picamera2Source:
 
     Frames come in BGR order, as OpenCV expects: picamera2's "RGB888" format is stored B, G, R.
     The time stamp is the sensor's own, so frame-to-frame times are exact even when Python is busy.
+
+    With camera.view_size the camera delivers two sizes of the same picture: the follow code's own and a
+    bigger one for people to look at. Both are made by the Pi's camera hardware; only copying the big one
+    costs time, so that happens only for pictures where want_view is set. It is then in view.
     """
 
     live = True
@@ -136,8 +140,14 @@ class Picamera2Source:
         if cfg.rotation == 180:
             from libcamera import Transform
             extra["transform"] = Transform(hflip=1, vflip=1)
+        small = {"size": (cfg.width, cfg.height), "format": "RGB888"}
+        self.stream = "main"
+        self.want_view, self.view = False, None
+        if cfg.view_size:
+            # the second stream may not be the bigger one, so the follow code's picture moves there
+            self.stream, extra["lores"] = "lores", small
         config = self.cam.create_video_configuration(
-            main={"size": (cfg.width, cfg.height), "format": "RGB888"},
+            main={"size": tuple(cfg.view_size), "format": "RGB888"} if cfg.view_size else small,
             controls={"FrameRate": float(cfg.fps)}, buffer_count=4, **extra)
         self.cam.configure(config)
         if cfg.focus_dioptres is not None:
@@ -158,6 +168,7 @@ class Picamera2Source:
         # Never wait without a limit: a camera that has stopped would freeze the whole loop while the
         # drone flies on at its last speed. After a miss the same job is waited for again; asking
         # afresh each time would leave pictures nobody hands back, and the camera has only 4 buffers.
+        self.view = None
         if self.job is None:
             self.job = self.cam.capture_request(wait=False)
         try:
@@ -166,7 +177,9 @@ class Picamera2Source:
             return None, time.monotonic()
         self.job = None
         try:
-            frame = request.make_array("main")
+            frame = request.make_array(self.stream)
+            if self.want_view and self.stream == "lores":
+                self.view = request.make_array("main")
             stamp_ns = request.get_metadata().get("SensorTimestamp")
         finally:
             request.release()

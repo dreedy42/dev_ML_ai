@@ -11,35 +11,47 @@ import cv2
 
 from .controller import Command
 from .detector import Detection
-from .tracker import Track
+from .tracker import Track, overlap
 
 # OpenCV colours are (blue, green, red), not (red, green, blue)
-GREEN, AMBER, RED, WHITE, GREY = (60, 220, 60), (0, 190, 255), (60, 60, 230), (245, 245, 245), (150, 150, 150)
+GREEN, YELLOW, RED, WHITE = (60, 220, 60), (0, 210, 255), (60, 60, 230), (245, 245, 245)
+
+
+def unsure(dets: List[Detection], tracks: List[Track]) -> List[Detection]:
+    """What might be a target: found in this picture, but not (yet) one of the confirmed tracks.
+
+    Either the network's own score was low (weak), or it has not been seen often enough yet.
+    """
+    sure = [k.box for k in tracks if k.confirmed]
+    return [d for d in dets if all(overlap((d.cx - d.w / 2, d.cy - d.h / 2, d.cx + d.w / 2, d.cy + d.h / 2), b) < 0.4
+                                   for b in sure)]
 
 
 def draw_overlay(frame, dets: List[Detection], tracks: List[Track], target: Optional[Track], cmd: Command,
                  fps: float, mode: str, sending: bool, state: str = "", ground_range_m: Optional[float] = None):
     """Draw on the picture what the code is doing. What each mark means:
         white cross     the middle of the picture, where the drone is pointing
-        grey box        anything the detector found
-        grey #n         other tracked targets, by number
-        green box       the locked target (amber while it is a prediction, not seen this frame)
+        green box       a confirmed target, with its number; the locked one is thicker and has its distance
+        yellow box      possibly a target: a low score, just appeared, or a prediction while it is hidden
         top strip       behaviour state, frames per second, flight mode, whether commands go out,
                         and the command: forward and down speed, turn rate
     """
     h, w = frame.shape[:2]
     cv2.drawMarker(frame, (w // 2, h // 2), WHITE, cv2.MARKER_CROSS, 18, 1)
-    for d in dets:
+    for d in unsure(dets, tracks):
         p0 = (int(d.cx - d.w / 2), int(d.cy - d.h / 2))
         p1 = (int(d.cx + d.w / 2), int(d.cy + d.h / 2))
-        cv2.rectangle(frame, p0, p1, GREY, 1)
+        cv2.rectangle(frame, p0, p1, YELLOW, 1)
     for k in tracks:
-        if target is not None and k.id == target.id:
+        if not k.confirmed or (target is not None and k.id == target.id):
             continue
+        colour = YELLOW if k.coasting else GREEN
+        x0, y0, x1, y1 = (int(v) for v in k.box)
+        cv2.rectangle(frame, (x0, y0), (x1, y1), colour, 1)
         cv2.putText(frame, f"#{k.id}", (int(k.cx) - 10, int(k.cy - k.h / 2) - 4),
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.45, GREY, 1, cv2.LINE_AA)
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.45, colour, 1, cv2.LINE_AA)
     if target is not None:
-        colour = AMBER if target.coasting else GREEN
+        colour = YELLOW if target.coasting else GREEN
         x0, y0, x1, y1 = (int(v) for v in target.box)
         cv2.rectangle(frame, (x0, y0), (x1, y1), colour, 2)
         centre = (int(target.cx), int(target.cy))
@@ -74,6 +86,7 @@ def live_state(frame, intr, dets: List[Detection], tracks: List[Track], target: 
         "w": w, "h": h, "fx": r(intr.fx), "fy": r(intr.fy), "cx": r(intr.cx), "cy": r(intr.cy),
         "found": len(dets),
         "tracks": [{"id": k.id, "box": box(k), "seen": not k.coasting} for k in tracks if k.confirmed],
+        "maybe": [{"box": box(d), "score": r(d.confidence)} for d in unsure(dets, tracks)],
         "target": None if target is None else {
             "id": target.id, "box": box(target), "seen": not target.coasting, "age_s": r(target.age_s, 1),
             "range_m": r(controller.ground_range_m), "bearing_deg": deg(bearing.azimuth) if bearing else None},
@@ -89,6 +102,9 @@ def live_state(frame, intr, dets: List[Detection], tracks: List[Track], target: 
         "fps": r(fps, 1), "work_ms": r(work_ms, 1), "age_ms": r(age_ms, 0),
         "set": {"detector": Path(cfg.detector.yolo.model).stem if "yolo" in cfg.detector.type else cfg.detector.type,
                 "person": cfg.detector.type in ("person", "yolo", "hailo_yolo"), "tilt": cfg.camera.tilt_down_deg,
+                # without a calibration the lens is a guess, and so are all angles and distances from it
+                # (the simulation draws its picture with the very lens in the settings)
+                "calibrated": cfg.camera.fx > 0 or vehicle.mode == "SIM",
                 "hold_m": cfg.follow.target_range_m, "min_m": cfg.follow.min_range_m,
                 "max_forward": cfg.follow.forward.limit, "max_climb": cfg.follow.climb.limit,
                 "max_turn_deg": deg(cfg.follow.yaw.limit), "battery_min_v": cfg.behaviour.battery_min_v,

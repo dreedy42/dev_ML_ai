@@ -34,6 +34,8 @@ class CameraConfig:
     sensor_size: Optional[list] = None  # picamera2 only: the sensor mode to read, [width, height]. None lets
                                         # picamera2 choose, which for 640 x 480 is a crop of the middle
     sensor_bit_depth: int = 0       # picamera2 only: 8 reads the IMX219's binned mode about twice as fast; 0: automatic
+    view_size: Optional[list] = None    # picamera2 only: also deliver a bigger picture, [width, height], for the live page.
+                                        # The follow code keeps using width x height. --stream asks for twice that
     synthetic_target: str = "aruco"  # aruco | ball
     read_timeout_s: float = 0.2     # picamera2 only: wait this long for a picture before calling it missed
     start_timeout_s: float = 10.0   # a live camera may take this long to send its first picture
