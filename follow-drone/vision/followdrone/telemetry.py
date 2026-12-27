@@ -1,4 +1,4 @@
-"""What the operator sees and what gets saved: the on-screen overlay and the CSV log."""
+"""What the operator sees and what gets saved: the on-screen overlay, the live page's numbers and the CSV log."""
 from __future__ import annotations
 
 import csv
@@ -58,6 +58,42 @@ def draw_overlay(frame, dets: List[Detection], tracks: List[Track], target: Opti
         cv2.putText(frame, text, (8, 19 + 20 * i), cv2.FONT_HERSHEY_SIMPLEX, 0.5,
                     RED if target is None else WHITE, 1, cv2.LINE_AA)
     return frame
+
+
+def live_state(frame, intr, dets: List[Detection], tracks: List[Track], target: Optional[Track], cmd: Command,
+               vehicle, behaviour, lock: str, controller, lean, sent: bool, fps: float, work_ms: float,
+               age_ms: Optional[float], cfg) -> dict:
+    """The numbers the live page shows with one picture (web/live.html reads them by these names)."""
+    r = lambda v, n=2: None if v is None or not math.isfinite(v) else round(float(v), n)
+    deg = lambda v: r(math.degrees(v), 1)
+    box = lambda b: [r(b.cx, 1), r(b.cy, 1), r(b.w, 1), r(b.h, 1)]
+    h, w = frame.shape[:2]
+    bearing = controller.bearing
+    speed = getattr(vehicle, "velocity", None)
+    return {
+        "w": w, "h": h, "fx": r(intr.fx), "fy": r(intr.fy), "cx": r(intr.cx), "cy": r(intr.cy),
+        "found": len(dets),
+        "tracks": [{"id": k.id, "box": box(k), "seen": not k.coasting} for k in tracks if k.confirmed],
+        "target": None if target is None else {
+            "id": target.id, "box": box(target), "seen": not target.coasting, "age_s": r(target.age_s, 1),
+            "range_m": r(controller.ground_range_m), "bearing_deg": deg(bearing.azimuth) if bearing else None},
+        "lock": lock, "state": behaviour.state, "reason": behaviour.reason,
+        "forward": r(cmd.vx), "down": r(cmd.vz), "turn_deg": deg(cmd.yaw_rate), "sent": bool(sent),
+        # nothing connected means no vehicle numbers at all, rather than zeros that look like readings
+        "vehicle": None if vehicle.mode == "DRY-RUN" else {
+            "mode": vehicle.mode, "link": bool(getattr(vehicle, "link_ok", True)),
+            "alt_m": r(getattr(vehicle, "alt_m", None)), "battery_v": r(getattr(vehicle, "battery_v", None)),
+            "battery_pct": r(getattr(vehicle, "battery_pct", None), 0),
+            "speed": r(math.hypot(speed[0], speed[1])) if speed else None,
+            "roll": deg(lean.roll), "pitch": deg(lean.pitch), "heading": r(math.degrees(lean.yaw) % 360, 1)},
+        "fps": r(fps, 1), "work_ms": r(work_ms, 1), "age_ms": r(age_ms, 0),
+        "set": {"detector": Path(cfg.detector.yolo.model).stem if "yolo" in cfg.detector.type else cfg.detector.type,
+                "person": cfg.detector.type in ("person", "yolo", "hailo_yolo"), "tilt": cfg.camera.tilt_down_deg,
+                "hold_m": cfg.follow.target_range_m, "min_m": cfg.follow.min_range_m,
+                "max_forward": cfg.follow.forward.limit, "max_climb": cfg.follow.climb.limit,
+                "max_turn_deg": deg(cfg.follow.yaw.limit), "battery_min_v": cfg.behaviour.battery_min_v,
+                "min_alt_m": cfg.behaviour.min_alt_m},
+    }
 
 
 class RunLog:

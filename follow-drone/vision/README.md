@@ -21,7 +21,7 @@ pip install -r requirements.txt
 pytest
 ```
 
-All 143 tests should pass, in about 40 seconds. They need no camera and no drone. `pytest -m "not slow"` skips the 15-second simulation test.
+All 148 tests should pass, in about 40 seconds. They need no camera and no drone. `pytest -m "not slow"` skips the 15-second simulation test.
 
 ## Try it
 
@@ -47,6 +47,12 @@ In the window, `q` quits and `r` drops the target so the next one in the middle 
 Each run writes a CSV to `logs/` with one row per frame: detections, the locked target, its bearing and distance, the drone's lean and height, the command, the behaviour state and the loop time. Add `--record` to save the overlay video beside it.
 
 To get the YOLO model: `pip install ultralytics`, then `yolo export model=yolov8n.pt format=onnx imgsz=640`.
+
+### The live page
+
+`--stream` serves one page (`followdrone/web/live.html`) that needs no internet. It shows the camera picture with the followed person in blue, everyone else in white, and yellow while the person is hidden and only predicted. The panel beside it has the distance and its last minute, the turn and speed following would ask for, the flight controller's readings when one is connected, and the camera and detector speed. It says so plainly when the picture is black, has stopped or the connection is lost. `M` hides the marks, `S` saves the picture, `F` is full screen. The page can only watch: nothing on it changes what the code does.
+
+The browser draws the marks, so the follow loop only copies the picture and collects the numbers, and only while somebody has the page open. `/stream` on the same port is the bare picture as MJPEG.
 
 ## How it works
 

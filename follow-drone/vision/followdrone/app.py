@@ -25,7 +25,7 @@ from .geometry import pixel_after_turn
 from .judge import make_judge
 from .mavlink_io import open_vehicle
 from .selector import TargetSelector
-from .telemetry import RunLog, draw_overlay
+from .telemetry import RunLog, draw_overlay, live_state
 from .tracker import MultiTracker
 
 
@@ -162,13 +162,14 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
                 on_frame(source, det, track, cmd)
 
             streaming = live_view is not None and live_view.wants_frame()
-            if display or cfg.log.video or streaming:
-                # while the pilot flies, the picture shows what following would ask for
-                shown = want if behaviour.state == IDLE else cmd
+            # while the pilot flies, the picture shows what following would ask for
+            shown = want if behaviour.state == IDLE else cmd
+            if streaming:                                  # before the overlay: the browser draws its own
+                live_view.show(frame, live_state(frame, intr, dets, tracks, track, shown, vehicle, behaviour,
+                                                 selector.status, controller, lean, sent, fps, work_ms, age_ms, cfg))
+            if display or cfg.log.video:
                 view = draw_overlay(frame, dets, tracks, track, shown, fps, vehicle.mode, sent,
                                     behaviour.state, controller.ground_range_m)
-                if streaming:
-                    live_view.show(view)
                 if cfg.log.video:
                     if writer is None and log.path is not None:
                         fourcc = cv2.VideoWriter_fourcc(*"mp4v")

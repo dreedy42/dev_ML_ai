@@ -51,7 +51,8 @@ All in [`vision/followdrone/`](vision/followdrone/). Each file starts with a doc
 | `controller.py` | The three PID loops and the feed-forward. | `FollowController`, `Pid`, `Command` |
 | `behaviour.py` | Follow, search, hold, and the safety limits. | `Behaviour` |
 | `mavlink_io.py` | Talking to ArduPilot: commands out, state in. | `MavlinkVehicle`, `DryRunVehicle` |
-| `telemetry.py` | The overlay and the CSV log. | `draw_overlay`, `RunLog` |
+| `telemetry.py` | The overlay, the live page's numbers and the CSV log. | `draw_overlay`, `live_state`, `RunLog` |
+| `stream.py` | Serves the live page (`web/live.html`) and sends it each picture with its numbers. | `LiveView` |
 | `app.py` | The loop that joins everything, and the command-line options. | `run`, `main` |
 | `sim.py` | A pretend world: a walking person and a drone that moves like a quadcopter, with the real code in the loop. | `simulate` |
 | `calibration.py` | Measuring the real camera from chessboard pictures. | `calibrate` |

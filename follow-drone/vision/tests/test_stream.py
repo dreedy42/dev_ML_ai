@@ -1,4 +1,7 @@
 """The live view: pictures reach a browser, cost nothing when nobody watches, and never run with --live."""
+import json
+import re
+import struct
 import threading
 import time
 import urllib.request
@@ -21,6 +24,13 @@ def read_picture(response):
             return cv2.imdecode(np.frombuffer(response.read(length), np.uint8), cv2.IMREAD_COLOR)
 
 
+def read_live(response):
+    """One picture and its numbers, the way web/live.html takes them apart."""
+    n, size = struct.unpack(">II", response.read(8))
+    numbers = json.loads(response.read(n))
+    return cv2.imdecode(np.frombuffer(response.read(size), np.uint8), cv2.IMREAD_COLOR), numbers
+
+
 def test_a_browser_sees_the_run_and_nothing_is_drawn_without_a_viewer(tmp_path):
     view = LiveView(port=0, host="127.0.0.1")
     try:
@@ -31,7 +41,10 @@ def test_a_browser_sees_the_run_and_nothing_is_drawn_without_a_viewer(tmp_path):
         assert view.number == 0                                  # nobody watching
 
         url = f"http://127.0.0.1:{view.port}"
-        assert b"/stream" in urllib.request.urlopen(url, timeout=5).read()
+        page = urllib.request.urlopen(url, timeout=5).read().decode()
+        assert 'fetch("live"' in page
+        assert not re.search(r"(src|href|url\()\W*(https?:)?//", page)        # works with no internet
+        assert urllib.request.urlopen(url + "/archivo.woff2", timeout=5).read(4) == b"wOF2"
         stop = threading.Event()
 
         def keep_running():
@@ -42,9 +55,15 @@ def test_a_browser_sees_the_run_and_nothing_is_drawn_without_a_viewer(tmp_path):
         worker.start()
         with urllib.request.urlopen(url + "/stream", timeout=5) as response:
             pictures = [read_picture(response) for _ in range(3)]
+        with urllib.request.urlopen(url + "/live", timeout=5) as response:
+            live = [read_live(response) for _ in range(12)]
         stop.set()
         worker.join(timeout=10)
-        assert all(p.shape == (480, 640, 3) for p in pictures)
+        assert all(p.shape == (480, 640, 3) for p in pictures + [picture for picture, _ in live])
+        numbers = next(n for _, n in reversed(live) if n["target"])
+        assert (numbers["w"], numbers["h"], numbers["found"]) == (640, 480, 1)
+        assert numbers["target"]["id"] == numbers["tracks"][0]["id"] and numbers["target"]["range_m"] > 0
+        assert numbers["vehicle"] is None and numbers["sent"] is False      # nothing connected, nothing sent
         end = time.monotonic() + 3
         while view.viewers and time.monotonic() < end:           # the viewer left
             view.show(np.zeros((480, 640, 3), np.uint8))
@@ -57,3 +76,14 @@ def test_a_browser_sees_the_run_and_nothing_is_drawn_without_a_viewer(tmp_path):
 def test_the_stream_is_refused_when_commands_are_live(capsys):
     assert main(["--live", "--mavlink", "udp:127.0.0.1:1", "--stream", "--no-display"]) == 2
     assert "bench" in capsys.readouterr().err
+
+
+def test_two_viewers_share_one_jpeg():
+    view = LiveView(port=0, host="127.0.0.1")
+    try:
+        picture = np.zeros((48, 64, 3), np.uint8)
+        first = view._jpeg(picture, 1)
+        assert view._jpeg(picture, 1) is first
+        assert view._jpeg(picture + 200, 2) != first
+    finally:
+        view.close()
