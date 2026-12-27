@@ -3,11 +3,10 @@ import pathlib
 import sys
 import types
 
-import numpy as np
 import pytest
 
 from followdrone.appearance import HsvHistogram, make_appearance
-from followdrone.camera import Intrinsics, open_source
+from followdrone.camera import open_source
 from followdrone.config import CameraConfig, load_config
 from followdrone.judge import make_judge
 
@@ -60,31 +59,7 @@ def test_rotation_turns_the_picture_round(fake_pi):
     open_source(CameraConfig(source="picamera2", rotation=180))
     assert fake_pi["config"]["transform"] == ("transform", 1, 1)
     with pytest.raises(ValueError, match="rotation"):
-        open_source(CameraConfig(source="picamera2", rotation=45))
-
-
-@pytest.mark.parametrize("rotation, corner", [(90, (0, -1)), (270, (-1, 0))])
-def test_a_camera_on_its_side_gives_a_tall_upright_picture(fake_pi, rotation, corner):
-    src = open_source(CameraConfig(source="picamera2", rotation=rotation, width=480, height=640))
-    assert fake_pi["config"]["main"]["size"] == (640, 480) and "transform" not in fake_pi["config"]
-    picture = np.zeros((480, 640, 3), np.uint8)
-    picture[0, 0] = 255                                         # top left as the sensor sees it
-    request = types.SimpleNamespace(make_array=lambda name: picture, release=lambda: None,
-                                    get_metadata=lambda: {"SensorTimestamp": 10 ** 9})
-    src.job = types.SimpleNamespace(get_result=lambda timeout: request)
-    frame, _t = src.read()
-    assert frame.shape == (640, 480, 3) and frame[corner].min() == 255
-
-
-@pytest.mark.parametrize("upright, base", [("pi5_upright", "pi5"), ("pi5_yolo_upright", "pi5_yolo")])
-def test_the_upright_settings_only_turn_the_camera_and_hold_the_floor(upright, base):
-    up, flat = load_config(CONFIG / f"{upright}.yaml"), load_config(CONFIG / f"{base}.yaml")
-    a, b = Intrinsics.from_config(up.camera), Intrinsics.from_config(flat.camera)
-    assert a.fx == pytest.approx(b.fx, rel=0.01)                # the same lens, turned
-    for name in ("rotation", "width", "height", "hfov_deg"):
-        setattr(up.camera, name, getattr(flat.camera, name))
-    up.behaviour.floor_climb_rate = flat.behaviour.floor_climb_rate
-    assert up == flat
+        open_source(CameraConfig(source="picamera2", rotation=90))
 
 
 def test_a_camera_without_its_focus_motor_driver_warns_and_still_starts(fake_pi, capsys):

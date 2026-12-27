@@ -122,8 +122,8 @@ class Picamera2Source:
     live = True
 
     def __init__(self, cfg: CameraConfig):
-        if cfg.rotation not in (0, 90, 180, 270):
-            raise ValueError(f"camera.rotation must be 0, 90, 180 or 270, not {cfg.rotation}")
+        if cfg.rotation not in (0, 180):
+            raise ValueError(f"camera.rotation must be 0 or 180, not {cfg.rotation}")
         from picamera2 import Picamera2          # imported here so the rest of the code runs without it
         self.cam = Picamera2()
         extra = {}
@@ -136,11 +136,8 @@ class Picamera2Source:
         if cfg.rotation == 180:
             from libcamera import Transform
             extra["transform"] = Transform(hflip=1, vflip=1)
-        # the camera cannot turn a picture by a quarter itself, so that is done here (0.1 ms on a PC)
-        self.turn = {90: cv2.ROTATE_90_CLOCKWISE, 270: cv2.ROTATE_90_COUNTERCLOCKWISE}.get(cfg.rotation)
-        size = (cfg.width, cfg.height) if self.turn is None else (cfg.height, cfg.width)
         config = self.cam.create_video_configuration(
-            main={"size": size, "format": "RGB888"},
+            main={"size": (cfg.width, cfg.height), "format": "RGB888"},
             controls={"FrameRate": float(cfg.fps)}, buffer_count=4, **extra)
         self.cam.configure(config)
         if cfg.focus_dioptres is not None:
@@ -173,8 +170,6 @@ class Picamera2Source:
             stamp_ns = request.get_metadata().get("SensorTimestamp")
         finally:
             request.release()
-        if self.turn is not None:
-            frame = cv2.rotate(frame, self.turn)
         t = stamp_ns / 1e9 if stamp_ns else time.monotonic()
         return frame, t
 

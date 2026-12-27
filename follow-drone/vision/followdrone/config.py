@@ -30,9 +30,7 @@ class CameraConfig:
     tilt_down_deg: float = 0.0      # how far the camera points below the drone's nose
     focus_dioptres: Optional[float] = None     # picamera2 only: lock the focus (1 / distance in metres,
                                                # 0 = infinity). None leaves autofocus alone
-    rotation: int = 0               # picamera2 only: degrees clockwise to turn the picture so that it is upright.
-                                    # 180: camera upside down. 90 or 270: camera on its side, for a tall picture;
-                                    # width, height and hfov_deg then describe the tall picture
+    rotation: int = 0               # picamera2 only: 180 when the camera is mounted upside down, else 0
     sensor_size: Optional[list] = None  # picamera2 only: the sensor mode to read, [width, height]. None lets
                                         # picamera2 choose, which for 640 x 480 is a crop of the middle
     sensor_bit_depth: int = 0       # picamera2 only: 8 reads the IMX219's binned mode about twice as fast; 0: automatic
