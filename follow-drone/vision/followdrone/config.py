@@ -30,7 +30,9 @@ class CameraConfig:
     tilt_down_deg: float = 0.0      # how far the camera points below the drone's nose
     focus_dioptres: Optional[float] = None     # picamera2 only: lock the focus (1 / distance in metres,
                                                # 0 = infinity). None leaves autofocus alone
-    rotation: int = 0               # picamera2 only: 180 when the camera is mounted upside down, else 0
+    rotation: int = 0               # picamera2 only: degrees clockwise to turn the picture so that it is upright.
+                                    # 180: camera upside down. 90 or 270: camera on its side, for a tall picture;
+                                    # width, height and hfov_deg then describe the tall picture
     sensor_size: Optional[list] = None  # picamera2 only: the sensor mode to read, [width, height]. None lets
                                         # picamera2 choose, which for 640 x 480 is a crop of the middle
     sensor_bit_depth: int = 0       # picamera2 only: 8 reads the IMX219's binned mode about twice as fast; 0: automatic
@@ -153,6 +155,8 @@ class BehaviourConfig:
     search_ahead_deg: float = 20.0      # a target lost within this angle of straight ahead is waited for first,
     search_wait_s: float = 1.5          # for this long, before turning to look elsewhere
     min_alt_m: float = 2.5              # never descend below this height above the take-off point
+    floor_climb_rate: float = 0.0       # m/s: climb back this fast when a gust has pushed the drone to the floor. 0: off
+    floor_margin_m: float = 0.3         # start climbing back this far above the floor
     max_alt_m: float = 30.0             # never climb above this
     battery_min_pct: float = 20.0       # stop following below this; the pilot brings it home. 0: off
     battery_min_v: float = 0.0          # the same, by pack voltage. 0: off

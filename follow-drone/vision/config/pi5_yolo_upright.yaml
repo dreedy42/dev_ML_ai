@@ -1,0 +1,13 @@
+# pi5_yolo.yaml with the camera turned a quarter turn on its mount. See pi5_upright.yaml.
+# UNTESTED on the real drone. For the smaller network, extend pi5_yolo_small.yaml instead.
+
+extends: pi5_yolo.yaml
+
+camera:
+  rotation: 90            # or 270, whichever makes the test picture upright
+  width: 480
+  height: 640
+  hfov_deg: 48.7          # the lens's short side now lies across; replace with a calibration made this way up
+
+behaviour:
+  floor_climb_rate: 0.5   # climb back when a gust pushes the drone below min_alt_m

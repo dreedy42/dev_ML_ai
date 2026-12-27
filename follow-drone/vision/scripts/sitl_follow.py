@@ -56,6 +56,7 @@ p.add_argument("--follow", default="tcp:127.0.0.1:5762")
 p.add_argument("--alt", type=float, default=3.5, help="take-off height, m")
 p.add_argument("--seconds", type=float, default=68.0)
 p.add_argument("--record", metavar="DIR", help="save the camera view with the tracking overlay (mp4) and every frame's state (json) for scripts/make_video.py")
+p.add_argument("--upright", action="store_true", help="camera on its side, as in config/pi5_upright.yaml")
 args = p.parse_args()
 
 LOITER_AT, GUIDED_AT, BATTERY_AT = 28.0, 33.0, 55.0
@@ -266,6 +267,10 @@ def main():
     cfg.behaviour.battery_min_pct = pi5.battery_min_pct       # the drone's own battery limits
     cfg.behaviour.battery_min_v, cfg.behaviour.battery_low_s = pi5.battery_min_v, pi5.battery_low_s
     cfg.behaviour.min_alt_m = 3.0
+    if args.upright:
+        up = load_config(str(pathlib.Path(__file__).resolve().parents[1] / "config" / "pi5_upright.yaml"))
+        cfg.camera.width, cfg.camera.height, cfg.camera.hfov_deg = up.camera.width, up.camera.height, up.camera.hfov_deg
+        cfg.behaviour.floor_climb_rate = up.behaviour.floor_climb_rate
     vehicle = MavlinkVehicle(cfg.mavlink)
     say(f"follow link up on {args.follow}, mode {vehicle.mode}")
 

@@ -116,13 +116,37 @@ The same SITL run with an 11 m/s wind and turbulence 8 (`SIM_WIND_SPD`, `SIM_WIN
 
 Three runs each is a small sample. In calm air the two came out about the same. In both versions gusts pushed the drone below the 3 m floor (2.0 m at worst): the floor stops the code from asking for a descent, but it does not ask for a climb.
 
-Later the same day, three ideas from other follow drones were tried on this version and left out:
+Later the same day, three ideas from other follow drones were tried on this version, with the camera level across, and left out:
 
 - **Climbing back above the floor** (ArduPilot's avoidance code and PX4's follow mode do this). Starting 0.3 m above the floor, it kept all 10 runs at 3.0 m or higher while following, where the code without it dips to 2.6–2.9 m. But the higher drone points less well at a person close by, and came slightly closer to them (nearest point 4.6 m on average against 4.9 m in 12 runs, which may be chance). Starting at the floor itself, it made no difference that could be measured.
 - **Braking harder than speeding up.** No clear benefit, and more lean.
 - **Tilting the camera down more than 15°.** At 20° and 25° the person was lost more often.
 
 One of those 12 runs without the changes came within 3.4 m of the person, inside the 4 m limit. In a wind this strong, do not count on the limit.
+
+### Turning the camera on its side, December 27, 2026
+
+The logs of those runs show why the person was lost. Flying into the wind the drone leans nose down by about 20° and the person leaves the top of the picture; backing away, it leans nose up by about 10° and they leave the bottom. The picture is 48.7° tall and 62.2° wide, but the drone turns to face the person, so the width is hardly used. With the camera turned a quarter turn on its mount the picture is 62.2° tall.
+
+The closest approach always came 2 to 3 s after the person turned and jogged at the drone, and seeing them the whole time is what helps the drone back away.
+
+The same strong-wind SITL run (11 m/s, turbulence 8), 36–55 s, from the same three directions in about the same proportions:
+
+| | Camera level across, 18 runs | Camera on its side, climbing back to the floor, 10 runs |
+|---|---|---|
+| Person in view, average | 95 % | 99.5 % |
+| Person in view, worst run | 83 % | 97 % |
+| Closest to the person, average | 4.9 m | 5.3 m |
+| Closest to the person, worst run | 3.4 m | 4.4 m |
+| Lowest height while following (the floor is 3.0 m) | 2.6 to 3.0 m | 2.9 to 3.2 m |
+
+In the quick simulation, 54 runs each way with three strengths of gust, the person was out of view for more than 5 % of the run in 10 runs with the camera level and in 1 with it on its side. In calm air the two are the same.
+
+With the camera on its side, climbing back above the floor no longer costs aim, so `behaviour.floor_climb_rate` is switched on in `config/pi5_upright.yaml` and `config/pi5_yolo_upright.yaml`. It is off elsewhere. The dips to 2.6 m that remain are in the first seconds after take-over, before the climb has caught up. To fly the simulation this way: `python scripts/sitl_follow.py --upright`.
+
+**The mount has to match the settings.** The printed nose mount holds the camera level across. Turn the camera a quarter turn in it, still tilted 15° down, then check that a test picture is upright (`camera.rotation` 90 or 270) and calibrate with the camera that way up.
+
+Tried at the same time without a clear gain: a quicker estimate of the person's speed, a higher top speed, a stronger distance loop, and tilting the camera 10° instead of 15° (worse).
 
 ### Watch a run
 

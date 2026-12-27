@@ -1,0 +1,15 @@
+# pi5.yaml with the camera turned a quarter turn on its mount, so the picture is taller than it is wide.
+# A leaning drone then keeps the target in the picture much better: see "Strong wind" in README.md.
+# UNTESTED on the real drone, and only right if the camera is really mounted this way.
+# Run with:  python3 -m followdrone.app --config config/pi5_upright.yaml --no-display
+
+extends: pi5.yaml
+
+camera:
+  rotation: 90            # or 270, whichever makes the test picture upright
+  width: 480
+  height: 640
+  hfov_deg: 48.7          # the lens's short side now lies across; replace with a calibration made this way up
+
+behaviour:
+  floor_climb_rate: 0.5   # climb back when a gust pushes the drone below min_alt_m
