@@ -92,6 +92,12 @@ so start with it: `pi5_hailo.yaml` will not start until the CLIP and VLM files a
    YOLO finds nobody in a photo with clear people in it, the output layout may differ from what
    `decode_hailo_nms` expects: send the printed shapes.
 
+   Or run every bench check at once, camera and speed included, with prompts for when to stand where:
+
+   ```
+   python3 scripts/pi_bench.py
+   ```
+
 5. Run the loop with nothing sent to the flight controller, propellers off:
 
    ```
