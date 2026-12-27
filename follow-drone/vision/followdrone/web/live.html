@@ -61,7 +61,8 @@ dl { margin: 0; display: grid; grid-template-columns: auto auto; row-gap: 7px; }
 dt { color: var(--soft); } dd { margin: 0; overflow-wrap: anywhere; }
 .none { color: var(--soft); margin: 0; }
 #scores { margin-top: 8px; font-size: 13px; }
-#rough { margin-top: 12px; color: var(--yellow); }
+#rough { margin-top: 12px; }
+#rough.yellow { color: var(--yellow); }
 @media (max-width: 880px) {
   html, body { height: auto; }
   body { grid-template: 52px auto auto / minmax(0, 1fr); }
@@ -316,7 +317,8 @@ function tape(g, s, k, w, h) {                     // degrees left and right of 
 }
 
 // ---------------------------------------------------------------- the panel
-const metres = (m, s) => s.set.calibrated ? m.toFixed(1) : "~" + m.toFixed(0);
+// a person's distance comes from how tall they look, as if standing, so it stays an estimate even with a calibrated lens
+const metres = (m, s) => (s.set.person || !s.set.calibrated ? "~" : "") + m.toFixed(s.set.calibrated ? 1 : 0);
 const stale = () => !now || performance.now() - arrived > STALE_MS;
 const tiny = Object.assign(document.createElement("canvas"), { width: 32, height: 24 });
 function isDark() {                                // no light at all, as with a covered lens or a failed sensor
@@ -399,7 +401,10 @@ function panel() {
   set("state", word); $("state").className = tone; set("why", why);
   big("range", t && t.range_m !== null ? metres(t.range_m, s) : "–", t && t.range_m !== null ? "m" : "");
   const b = t ? t.bearing_deg : null;
-  $("rough").hidden = lim.calibrated;
+  $("rough").hidden = lim.calibrated && !lim.person;
+  $("rough").classList.toggle("yellow", !lim.calibrated);
+  set("rough", (lim.calibrated ? "" : "Lens not calibrated yet, so distances are rough and angles are not shown. ") +
+    (lim.person ? "Distance assumes a standing person: somebody sitting or partly hidden is nearer than it says." : ""));
   if (lim.calibrated) {
     big("bearing", b === null ? "–" : Math.abs(b).toFixed(0) + "°", "");
     set("side", b === null ? "Bearing" : Math.abs(b) < .5 ? "Straight ahead" : b > 0 ? "Right of the nose" : "Left of the nose");
