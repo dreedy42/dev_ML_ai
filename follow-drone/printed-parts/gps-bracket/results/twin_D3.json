@@ -1,0 +1,56 @@
+{
+ "strength": {
+  "side": {
+   "worst_at": [
+    -120.1,
+    14.2,
+    37.6
+   ],
+   "stress_mpa": 8.45,
+   "layer_peel_mpa": 3.64,
+   "move_mm": 2.12
+  },
+  "back": {
+   "worst_at": [
+    -123.3,
+    15.0,
+    34.4
+   ],
+   "stress_mpa": 8.25,
+   "layer_peel_mpa": 2.11,
+   "move_mm": 1.063
+  },
+  "forward": {
+   "worst_at": [
+    -120.1,
+    14.2,
+    36.0
+   ],
+   "stress_mpa": 10.1,
+   "layer_peel_mpa": 2.45,
+   "move_mm": 1.31
+  },
+  "down": {
+   "worst_at": [
+    -123.3,
+    15.0,
+    34.4
+   ],
+   "stress_mpa": 3.13,
+   "layer_peel_mpa": 1.53,
+   "move_mm": 0.593
+  },
+  "twist": {
+   "worst_at": [
+    -120.1,
+    14.2,
+    37.6
+   ],
+   "stress_mpa": 1.87,
+   "layer_peel_mpa": 1.05,
+   "move_mm": 0.37
+  },
+  "_elements": 14892
+ },
+ "mass_g": 8.1
+}
