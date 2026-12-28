@@ -234,6 +234,9 @@ function drawPicture() {
   $("stage").style.setProperty("--shape", s.w + " / " + s.h);
   g.imageSmoothingQuality = "high";
   g.drawImage(image, x0, y0, w, h);
+  g.globalCompositeOperation = "screen";           // the picture laid over itself: shadows rise most, white stays white
+  for (let left = lift; left > .01; left--) { g.globalAlpha = Math.min(left, 1); g.drawImage(image, x0, y0, w, h); }
+  g.globalAlpha = 1; g.globalCompositeOperation = "source-over";
   if (stale()) { g.fillStyle = "rgb(11 13 14 / .6)"; g.fillRect(x0, y0, w, h); return; }
   if (!marks || dark) return;
   g.save();
@@ -241,7 +244,7 @@ function drawPicture() {
   g.translate(x0, y0);
   const place = b => [(b[0] - b[2] / 2) * k, (b[1] - b[3] / 2) * k, b[2] * k, b[3] * k];
   if (s.vehicle && s.vehicle.link && s.set.calibrated) horizon(g, s, k, w, h);
-  aim(g, s.cx * k, s.cy * k);
+  cross(g, s.cx * k, s.cy * k, C.text, 1.25, 7, 18);      // where the camera points
   const who = w < 600 ? "" : s.set.person ? "Person " : "Target ", plate = "rgb(11 13 14 / .78)";
   for (const d of maybes) {
     const [x, y, bw, bh] = place(d.box);
@@ -269,7 +272,11 @@ function stroke(g, colour, width, path) {          // a dark edge underneath kee
     g.strokeStyle = c; g.lineWidth = w; g.beginPath(); path(); g.stroke();
   }
 }
-function outline(g, x, y, w, h, colour, width) { stroke(g, colour, width, () => g.rect(x, y, w, h)); }
+function outline(g, x, y, w, h, colour, width) {   // a box with a crosshair at its middle
+  stroke(g, colour, width, () => g.rect(x, y, w, h));
+  const arm = Math.max(4, Math.min(16, Math.min(w, h) * .25));
+  cross(g, x + w / 2, y + h / 2, colour, Math.min(width, 2), arm * .35, arm);
+}
 function label(g, room, x, y, text, ground, ink) {
   g.font = "600 13px " + FONT; g.textAlign = "left"; g.textBaseline = "middle";
   const w = g.measureText(text).width + 12, top = Math.max(y - 26, 2);
@@ -277,9 +284,9 @@ function label(g, room, x, y, text, ground, ink) {
   g.fillStyle = ground; g.fillRect(x - 1, top, w, 20);
   g.fillStyle = ink; g.fillText(text, x + 5, top + 10.5);
 }
-function aim(g, x, y) {                            // where the camera points
-  stroke(g, C.text, 1.25, () => {
-    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { g.moveTo(x + dx * 7, y + dy * 7); g.lineTo(x + dx * 18, y + dy * 18); }
+function cross(g, x, y, colour, width, gap, arm) {
+  stroke(g, colour, width, () => {
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { g.moveTo(x + dx * gap, y + dy * gap); g.lineTo(x + dx * arm, y + dy * arm); }
   });
 }
 function horizon(g, s, k, w, h) {                  // drawn where the flight controller says it is
@@ -330,13 +337,26 @@ function tape(g, s, k, w, h) {                     // degrees left and right of 
 const metres = (m, s) => (s.set.person || !s.set.calibrated ? "~" : "") + m.toFixed(s.set.calibrated ? 1 : 0);
 const stale = () => !now || performance.now() - arrived > STALE_MS;
 const tiny = Object.assign(document.createElement("canvas"), { width: 32, height: 24 });
-function isDark() {                                // no light at all, as with a covered lens or a failed sensor
+// How much the page brightens the picture, 0 to MOST_LIFT, so that its average reaches GOAL. Only what is
+// shown changes: the detector works on the camera's own picture. A picture that is bright already is left alone.
+const GOAL = .52, MOST_LIFT = 3;
+let lift = null;
+function measure() {
   const g = tiny.getContext("2d", { willReadFrequently: true });
   g.drawImage(now.image, 0, 0, 32, 24);
   const p = g.getImageData(0, 0, 32, 24).data;
-  let sum = 0, top = 0;
-  for (let i = 0; i < p.length; i += 4) { const v = (p[i] + p[i + 1] + p[i + 2]) / 3; sum += v; top = Math.max(top, v); }
-  return sum / (p.length / 4) < 10 && top < 40;
+  const mean = list => list.reduce((a, b) => a + b, 0) / list.length;
+  const raw = [];
+  for (let i = 0; i < p.length; i += 4) raw.push((p[i] + p[i + 1] + p[i + 2]) / 765);
+  dark = mean(raw) < .04 && Math.max(...raw) < .16;       // no light at all, as with a covered lens or a failed sensor
+  let need = 0, shown = raw;
+  while (!dark && need < MOST_LIFT) {              // the same sum as the layers in drawPicture
+    const part = Math.max(0, Math.min(1, (GOAL - mean(shown)) / (mean(shown.map((v, i) => raw[i] * (1 - v))) || 1)));
+    shown = shown.map((v, i) => v + part * raw[i] * (1 - v));
+    need += part;
+    if (part < 1) break;
+  }
+  lift = lift === null ? need : lift + .25 * (need - lift);      // gently, so that it does not flicker
 }
 
 const set = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
@@ -396,7 +416,7 @@ function panel() {
     n.lastChild.textContent = connected ? "Connected. Waiting for the first picture." : "Waiting for the follow code to start with --stream.";
   }
   if (now && !old) {
-    dark = isDark();
+    measure();
     if (dark) {
       n.firstChild.textContent = "Picture is black";
       n.lastChild.textContent = "The camera is sending pictures with no light in them, so nobody can be found. Check the lens, the ribbon cable and the exposure.";

@@ -58,6 +58,10 @@ To get the YOLO model: `pip install ultralytics`, then `yolo export model=yolov8
 | Yellow, "Person? 29 %" | Might be a person: the network's score is between 20 and 40 %, or they have only just appeared. The number is that score, smoothed. It says how sure the network is, not how often it is right. It goes when the object does |
 | Yellow, no question mark | A known person who is hidden at the moment, drawn where they should be |
 
+Every box has a crosshair in its own colour at its middle. The white one in the picture is where the camera points.
+
+The page brightens a dim picture by itself, up to about four times in the shadows, and leaves a bright one alone. Only the page does this: the detector and `/stream` get the camera's own picture, so it costs no frame rate and adds no motion blur. It makes noise in a dark picture easier to see too, and it cannot show what the camera did not catch. A saved picture is the brightened one.
+
 Everybody in view is tracked and numbered from 1, and listed in the panel; the drone still follows only one of them. Somebody who leaves and comes back within 30 s keeps their number if their clothes look the same (`people.py`). A number can still change when two people are dressed alike, when somebody comes back in very different light, or after more than 30 s away. Then the lowest free number is used again, possibly for somebody else.
 
 The panel beside it also has the distance and its last minute, the turn and speed following would ask for, the flight controller's readings when one is connected, and the camera and detector speed. It says so plainly when the picture is black, has stopped or the connection is lost. `M` hides the marks, `S` saves the picture, `F` is full screen. A person's distance is worked out from how tall their box is, as if they were 1.7 m tall and standing. Somebody sitting or partly hidden is nearer than it says, also with a calibrated lens. Until the camera is calibrated (`camera.fx` in the settings) the lens is a guess: distances are then marked with ~, and angles, the degree scale and the horizon are left out. The page can only watch: nothing on it changes what the code does.
