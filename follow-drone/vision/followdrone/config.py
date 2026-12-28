@@ -140,7 +140,6 @@ class FollowConfig:
     hold_altitude: bool = False         # True: never climb or descend, the flight controller keeps the height
     feed_forward: float = 1.0           # 0..1: how much of the target's own estimated motion to match directly
     coast_fade_s: float = 0.7           # while the target is briefly unseen, the forward speed fades to zero over this
-    motion_smoothing_s: float = 0.6     # smoothing time of that estimate
     # yaw: error is the target's bearing in radians (+ right), output is rad/s
     yaw: PidConfig = field(default_factory=lambda: PidConfig(kp=2.0, ki=0.0, kd=0.25, limit=1.0, deadband=0.015))
     # climb: error is radians below the wanted sight line, output is m/s, positive down

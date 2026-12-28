@@ -16,7 +16,7 @@ from pathlib import Path
 import cv2
 
 from .appearance import make_appearance
-from .behaviour import FOLLOW, IDLE, Behaviour, VehicleState
+from .behaviour import FOLLOW, HOLD, IDLE, Behaviour, VehicleState
 from .camera import Intrinsics, open_source
 from .config import Config, load_config
 from .controller import Command, FollowController
@@ -112,6 +112,7 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
                 stats.dropped += 1
                 vehicle.poll()
                 vehicle.send(Command())
+                controller.held()
                 time.sleep(0.005)
                 continue
             t_last_frame = time.monotonic()
@@ -144,6 +145,7 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
             except ChipError as e:
                 # treated like a missed picture: hold still, try the next one, give up after a while
                 vehicle.send(Command())
+                controller.held()
                 if getattr(source, "view", None) is not None:
                     source.view.drop()                     # nobody will show it, and the camera needs it back
                 if not stats.chip_missed:
@@ -174,6 +176,8 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
             azimuth = controller.bearing.azimuth if controller.bearing is not None else None
             cmd = behaviour.step(follow_cmd, track is not None, selector.gave_up, azimuth,
                                  state, t, dt)             # follow, search or hold, inside the limits
+            if behaviour.state == HOLD:
+                controller.held()                          # the drone was told to stop, not to follow
             want = behaviour.limit(follow_cmd, state)      # what following would ask for, in any flight mode
             sent = vehicle.send(cmd)                       # goes out only when live and in GUIDED
 
