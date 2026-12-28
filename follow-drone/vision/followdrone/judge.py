@@ -1,4 +1,7 @@
-"""Settle a tie between look-alikes by asking a vision-language model, without stopping the loop.
+"""Settle a tie between look-alikes by asking a vision-language model.
+
+For the bench only: app.py refuses it with --live, because HailoRT can still hold up the whole program
+while an answer starts (see hailo.HailoVlm).
 
 The selector asks for help only in one case: the target was lost, and now two or more people
 look equally like it, so the appearance model cannot say which one it is. A vision-language

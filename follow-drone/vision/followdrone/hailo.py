@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import atexit
 import threading
+import time
 from pathlib import Path
 from typing import Dict, Optional
 
@@ -222,14 +223,29 @@ class HailoVlm:
         img = self._cv2.resize(image_rgb, self.size, interpolation=self._cv2.INTER_AREA).astype(np.uint8)
         messages = [{"role": "user", "content": [{"type": "image"}, {"type": "text", "text": prompt}]}]
         try:
-            reply = self.vlm.generate_all(prompt=messages, frames=[img], temperature=0.1, seed=42,
-                                          max_generated_tokens=self.max_tokens)
+            reply = self._ask(messages, img)
         finally:
             try:
                 self.vlm.clear_context()          # the next question must not see this one
             except Exception:
                 pass
         return str(reply).split("<|im_end|>")[0].strip()
+
+    def _ask(self, messages, img, timeout_s: float = 5.0) -> str:
+        """The reply, fetched in short reads. HailoRT (5.1.1) keeps Python's global lock during every
+        call here, so one long read_all would stop the follow loop until the last word."""
+        from hailo_platform.pyhailort.pyhailort import HailoRTTimeout
+        words, end = [], time.monotonic() + timeout_s
+        with self.vlm.generate(prompt=messages, frames=[img], temperature=0.1, seed=42,
+                               max_generated_tokens=self.max_tokens) as reply:
+            while "GENERATING" in str(reply.generation_status):
+                if time.monotonic() > end:
+                    raise TimeoutError(f"the VLM did not answer within {timeout_s:.0f} s")
+                try:
+                    words.append(reply.read(timeout_ms=1))
+                except HailoRTTimeout:
+                    time.sleep(0.01)               # nothing yet: let the follow loop run
+        return "".join(words)
 
     def close(self):
         vlm, self.vlm = self.vlm, None

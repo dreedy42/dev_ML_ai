@@ -57,6 +57,8 @@ class HsvHistogram:
             return None
         hsv = cv2.cvtColor(patch, cv2.COLOR_BGR2HSV)
         hue, sat, val = (hsv[:, :, i].ravel() for i in range(3))
+        # red is hue 179 and hue 0: move the bins half a bin along, so it falls inside one and not on the seam
+        hue = (hue.astype(np.int32) + 90 // self.bins[0]) % 180
         parts = [
             np.histogram(hue, bins=self.bins[0], range=(0, 180), weights=sat.astype(np.float32))[0],
             np.histogram(sat, bins=self.bins[1], range=(0, 256))[0],

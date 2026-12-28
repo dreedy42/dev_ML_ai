@@ -108,7 +108,7 @@ class SelectorConfig:
     appearance: str = "hsv"         # hsv | clip | none: how a lost target is recognised again
                                     # (clip runs CLIP's image encoder on the AI HAT+ 2; see the hailo block)
     judge: str = "none"             # none | vlm: who settles a tie between two look-alikes
-                                    # (vlm asks a vision-language model on the AI HAT+ 2, in the background)
+                                    # (vlm asks a vision-language model on the AI HAT+ 2; bench only, refused with --live)
     min_similarity: float = 0.6     # appearance match needed to take a target back (0..1)
     reacquire_checks: int = 3       # it must look right this many times running
     margin: float = 0.08            # the best candidate must beat the next one by this much

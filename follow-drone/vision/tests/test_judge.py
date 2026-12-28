@@ -181,7 +181,7 @@ def test_make_judge_from_the_settings():
 def test_the_shipped_hailo_config_loads():
     cfg = load_config(pathlib.Path(__file__).resolve().parents[1] / "config" / "pi5_hailo.yaml")
     assert cfg.detector.type == "hailo_yolo" and cfg.selector.appearance == "clip"
-    assert cfg.selector.judge == "vlm" and cfg.camera.source == "picamera2"
+    assert cfg.selector.judge == "none" and cfg.camera.source == "picamera2"
     assert cfg.mavlink.live is False                 # still never sends without --live
 
 

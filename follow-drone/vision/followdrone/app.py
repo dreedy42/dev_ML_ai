@@ -129,6 +129,8 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
             state = VehicleState.of(vehicle)
             if behaviour.entered_guided(state) and cfg.behaviour.relock_on_guided:
                 selector.release()                 # each time the pilot hands over, pick the target afresh
+                if people is not None:
+                    people.followed = None         # the next target may be somebody else: keep both numbers
                 if judge is not None:
                     judge.reset()
                 controller.reset()
@@ -233,6 +235,8 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
                         break
                     if key == ord("r"):            # pick the target again
                         selector.release()
+                        if people is not None:
+                            people.followed = None
                         if judge is not None:
                             judge.reset()
             if max_frames and stats.frames >= max_frames:
@@ -307,6 +311,9 @@ def main(argv=None) -> int:
         return 2
     if cfg.mavlink.live and args.stream is not None:
         print("--stream is for the bench: leave it out with --live", file=sys.stderr)
+        return 2
+    if cfg.mavlink.live and cfg.selector.judge == "vlm":
+        print("selector.judge: vlm can stop the follow loop while it answers: set it to none with --live", file=sys.stderr)
         return 2
     if cfg.mavlink.live:
         print("LIVE: velocity commands will be sent whenever the vehicle is in GUIDED mode.")

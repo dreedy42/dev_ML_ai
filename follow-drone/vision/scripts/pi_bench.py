@@ -199,6 +199,11 @@ def step_chip():
         text = shell(["hailortcli", "benchmark", str(ROOT / model)], timeout=180)
         lines = [line.strip() for line in (text or "").splitlines() if re.search(r"FPS|Latency|latency", line)]
         verdict(bool(lines), f"benchmark of {pathlib.Path(model).name}: " + ("; ".join(lines) or "gave no result"))
+        # the benchmark counts several pictures on their way at once; this times one from start to end
+        text = shell(["hailortcli", "run2", "--measure-overall-latency", "set-net", str(ROOT / model)], timeout=60)
+        for line in (text or "").splitlines():
+            if "latency" in line.lower():
+                say(f"  one picture at a time: {line.strip()}")
 
 
 def step_models():

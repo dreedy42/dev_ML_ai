@@ -7,7 +7,7 @@ the loop already had, so nothing else changes and every setting is off unless a 
 |---|---|---|---|---|
 | YOLO | find every person in the frame | every frame | `detector.py`, `HailoYoloDetector` | `detector.type: hailo_yolo` |
 | CLIP (image half only) | a fingerprint of the person being followed, to recognise them again | every `clip_every_n` frames | `appearance.py`, the `clip` model | `selector.appearance: clip` |
-| VLM | settle a tie when two people look equally like the target | rarely, in the background | `selector.py`'s `resolve` hook, through `judge.py` | `selector.judge: vlm` |
+| VLM | settle a tie when two people look equally like the target | rarely, in the background | `selector.py`'s `resolve` hook, through `judge.py` | `selector.judge: vlm` (off: bench only) |
 
 ```
 camera -> YOLO (chip) -> tracker -> selector -> controller -> ...
@@ -32,7 +32,8 @@ so start with it: `pi5_hailo.yaml` will not start until the CLIP and VLM files a
 - **CLIP runs on every Nth frame.** On the frames between, the appearance model says "no
   opinion", which the selector already treats as "this view proves nothing". The checks get
   rarer; what they decide does not change.
-- **The VLM never holds up the loop.** It takes seconds per answer and the loop runs every 33 ms.
+- **The VLM should not hold up the loop, but still can** (see "Not done yet"), so it is off for flight. It
+  takes seconds per answer and the loop runs every 33 ms.
   The judge asks in a background thread and returns `None` ("do not guess, keep looking") until
   the answer arrives. An answer older than `vlm_max_age_s`, or naming a track that has gone, is
   thrown away.
@@ -57,7 +58,8 @@ so start with it: `pi5_hailo.yaml` will not start until the CLIP and VLM files a
 
    ```
    git clone https://github.com/dreedy42/dev_ML_ai.git
-   cd dev_ML_ai && git checkout PI--AI
+   cd dev_ML_ai
+   git log -1 --format="%h %ad %s"         # check that this is the newest version
    cd follow-drone/vision
    python3 -m venv --system-site-packages .venv
    source .venv/bin/activate
@@ -72,7 +74,7 @@ so start with it: `pi5_hailo.yaml` will not start until the CLIP and VLM files a
    | Setting in `pi5_hailo.yaml` | Where it comes from |
    |---|---|
    | `detector.yolo.model` | Already installed: `/usr/share/hailo-models/yolov8m_h10.hef`. About 31 ms per frame on the Pi (measured, Dec 2026). `yolov11m_h10.hef` is the other choice there. |
-   | `hailo.clip_model` | Not installed. Download a CLIP **image encoder** compiled for the **Hailo-10H** from the Hailo Model Zoo (github.com/hailo-ai/hailo_model_zoo, `docs/public_models/HAILO10H/HAILO10H_zero_shot_classification.rst`): the HEF link in the row for `clip_resnet_50_image_encoder` (the fastest there) or `clip_vit_b_16_image_encoder`. Put it in `models/` (git ignores that folder). |
+   | `hailo.clip_model` | Not installed. Download a CLIP **image encoder** compiled for the **Hailo-10H** from the Hailo Model Zoo (github.com/hailo-ai/hailo_model_zoo, `docs/public_models/HAILO10H/HAILO10H_zero_shot_classification.rst`): the HEF link in the row for `clip_vit_b_32_image_encoder`. `clip_resnet_50_image_encoder` is faster, but release 5.1.0, the one that matches the Pi, has no download for it. Put it in `models/` (git ignores that folder). |
    | `hailo.vlm_model` | Not installed. A VLM for the Hailo-10H from Hailo's GenAI model zoo (github.com/hailo-ai/hailo_model_zoo_genai), for example Qwen2-VL-2B-Instruct. Put it in `models/`. |
 
    Pick the model zoo release that matches the HailoRT on the Pi (`hailortcli fw-control identify`
@@ -115,7 +117,7 @@ CLIP scores two *different* people much higher than the colour fingerprint does,
 
 1. Record a video on the drone's camera of two people walking past each other, one of them in
    clothes like the other's.
-2. Play it through the loop with `camera.source: file` and watch the `selector` column in the
+2. Play it through the loop with `camera.source: file` and watch the `lock` column in the
    log: a lock that jumps to the wrong person means `min_similarity` is too low; a lock that is
    never taken back means it is too high.
 3. Change one number at a time.
@@ -129,14 +131,16 @@ CLIP scores two *different* people much higher than the colour fingerprint does,
   the Hailo calls follow Hailo's documented Python API (HailoRT 5 on the Hailo-10H) but need
   checking on the Pi with `check_hailo.py`.
 - **The thresholds above need tuning** on real video.
-- **Running three networks on one chip** while the VLM is answering may slow YOLO down. Watch
-  `work_ms` while the judge is busy.
+- **The VLM judge is off, and refused together with `--live`.** HailoRT 5.1.1 keeps Python's global lock while
+  it starts an answer, so the whole follow loop can stand still meanwhile. The answer itself is now read in short
+  pieces. Before allowing it in flight, set `selector.judge: vlm` on the bench and watch `work_ms` and `loop_ms`
+  while the judge is busy. It also shares the chip with YOLO, which must answer within `hailo.timeout_ms` (200 ms).
 - **YOLOv8m takes about 31 ms of the 33 ms frame.** With CLIP every 3rd frame on top, the loop
   will run a little under 30 fps. `config/pi5_yolo_small.yaml` uses YOLOv8s, which
   Hailo rates at about 2.1 times the speed; it has not been tried on the Pi yet.
-- **31 ms is more than the chip should need.** Hailo's own table gives YOLOv8m 79 pictures a second one at a
-  time on this chip, about 13 ms each. To see where the rest goes, stop the follow code and run
-  `hailortcli benchmark /usr/share/hailo-models/yolov8m_h10.hef`. Near 79 FPS means the time is lost in our
-  code; well under it means the connection to the chip or heat. `sudo lspci -vv | grep LnkSta` should say 8GT/s.
+- **31 ms may be all the chip can do.** Hailo's 79 pictures a second for YOLOv8m counts several pictures on
+  their way at once, so it does not mean 13 ms each. To time one picture, stop the follow code and run
+  `hailortcli run2 --measure-overall-latency set-net /usr/share/hailo-models/yolov8m_h10.hef`. Close to 31 ms means
+  only a smaller network is quicker; well under it means the time is lost in our code. `sudo lspci -vv | grep LnkSta` should say 8GT/s.
   Stay on HailoRT 5.1.1: one user measured 5.3.0 slowing from 125 to 41 FPS until a reboot, which Hailo could
   not reproduce.

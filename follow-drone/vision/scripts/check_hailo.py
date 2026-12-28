@@ -21,6 +21,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 import cv2                                          # noqa: E402
 import numpy as np                                  # noqa: E402
 
+from followdrone.appearance import CallableEmbedding  # noqa: E402
 from followdrone.camera import Intrinsics          # noqa: E402
 from followdrone.config import load_config         # noqa: E402
 
@@ -93,10 +94,11 @@ def check_clip():
     crop = np.ascontiguousarray(frame[100:420, 260:380])
     vec, ms = timed(lambda: enc.encode(crop), args.runs)
     other = enc.encode(np.ascontiguousarray(frame[0:100, 0:120]))
-    cos = lambda a, b: float(a @ b / (np.linalg.norm(a) * np.linalg.norm(b) + 1e-9))  # noqa: E731
+    unit = lambda v: v / (np.linalg.norm(v) + 1e-9)     # noqa: E731
+    like = lambda a, b: CallableEmbedding(enc.encode).similarity(unit(a), unit(b))  # noqa: E731
     print(f"   {ms:.1f} ms per crop; vector of {vec.size} numbers")
-    print(f"   same crop twice: {cos(vec, enc.encode(crop)):.3f} (should be 1.000); "
-          f"middle vs top-left corner: {cos(vec, other):.3f} (should be clearly lower)")
+    print(f"   same crop twice: {like(vec, enc.encode(crop)):.3f} (should be 1.000); "
+          f"middle vs top-left corner: {like(vec, other):.3f} (should be clearly lower)")
 
 
 def check_vlm():
@@ -111,8 +113,8 @@ def check_vlm():
 
 section("2. YOLO", cfg.detector.type == "hailo_yolo", f"detector.type is {cfg.detector.type}", check_yolo)
 section("3. CLIP", cfg.selector.appearance == "clip", f"selector.appearance is {cfg.selector.appearance}", check_clip)
-section("4. VLM", cfg.selector.judge == "vlm" and not args.skip_vlm,
-        "--skip-vlm" if args.skip_vlm else f"selector.judge is {cfg.selector.judge}", check_vlm)
+section("4. VLM", bool(cfg.hailo.vlm_model) and not args.skip_vlm,
+        "--skip-vlm" if args.skip_vlm else "hailo.vlm_model is empty", check_vlm)
 
 from followdrone.hailo import release_vdevice      # noqa: E402
 release_vdevice()                                   # close every model, then the chip, in that order
