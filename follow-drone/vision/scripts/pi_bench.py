@@ -66,7 +66,7 @@ def child(job):
     if job.get("stop_after_s"):
         def stop():
             stopped.append(time.monotonic())
-            source.cam.stop()
+            source.cam.capture_request_ = lambda: (False, None)      # as if the ribbon came loose
         threading.Timer(job["stop_after_s"], stop).start()
     try:
         stats = run(cfg, connect=False, display=False, max_frames=job["frames"], source=source, live_view=view)
@@ -249,7 +249,7 @@ def step_stop():
     ended = re.search(r"ENDED_AFTER ([\d.]+)", text)
     took = float(ended.group(1)) if ended else None
     verdict(bool(ok and took and took < 2.0 and "no picture from the camera" in text),
-            f"camera stopped by software: the program said so and ended after {show(took, ' s')} (under 2)")
+            f"camera went quiet: the program said so and ended after {show(took, ' s')} (under 2)")
 
 
 def step_walk():

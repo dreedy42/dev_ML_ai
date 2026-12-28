@@ -187,7 +187,7 @@ class HailoConfig:
     vlm_max_age_s: float = 3.0      # an answer older than this is thrown away: the scene has moved on
     vlm_min_interval_s: float = 1.0 # never ask the VLM more often than this
     vlm_max_tokens: int = 8         # the answer is one number; a short limit keeps it quick
-    timeout_ms: int = 1000          # longest wait for one YOLO or CLIP inference
+    timeout_ms: int = 200           # longest wait for one YOLO or CLIP inference (about 30 ms); no command goes out meanwhile
 
 
 @dataclass

@@ -121,7 +121,8 @@ class OpenCVSource:
             raise RuntimeError(f"could not open camera source '{cfg.source}'")
         self.is_file = cfg.source == "file"
         self.live = not self.is_file            # a live camera can miss a frame and carry on
-        self.file_dt = 1.0 / max(cfg.fps, 1.0)
+        fps = self.cap.get(cv2.CAP_PROP_FPS) if self.is_file else 0.0
+        self.file_dt = 1.0 / (fps if 1.0 <= fps <= 1000.0 else max(cfg.fps, 1.0))
         self.frame_no = 0
 
     def read(self):
@@ -254,7 +255,9 @@ class Picamera2Source:
         return frame, t
 
     def release(self):
-        self.cam.stop()
+        # Not cam.stop() first: picamera2 queues that behind the picture still being waited for, so after a
+        # camera failure it would never return. close() ends picamera2's own thread and then stops the camera.
+        self.job = None
         self.cam.close()
 
 

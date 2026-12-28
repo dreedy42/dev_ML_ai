@@ -144,13 +144,13 @@ let now = null;              // the newest picture and its numbers: {image, s}
 let arrived = 0;             // when it came in
 let marks = true, dark = false, connected = false;
 let trail = [];            // {t, m, seen} for the distance chart; m is null while nobody is locked
-let abort = null;
+let abort = null, heard = 0; // heard: when anything last came in, or was asked for
 let came = [];               // when the last two seconds of pictures came in
 
 // ---------------------------------------------------------------- reading /live
 async function watch() {
   if (document.hidden || abort) return;           // a tab nobody looks at costs the drone's computer nothing
-  abort = new AbortController();
+  abort = new AbortController(); heard = performance.now();
   try {
     const answer = await fetch("live", { signal: abort.signal, cache: "no-store" });
     if (!answer.ok) throw new Error(answer.status);
@@ -159,6 +159,7 @@ async function watch() {
     let held = new Uint8Array(0);
     for (;;) {
       const { done, value } = await reader.read();
+      heard = performance.now();
       if (done) break;
       const joined = new Uint8Array(held.length + value.length);
       joined.set(held); joined.set(value, held.length);
@@ -348,7 +349,7 @@ function measure() {
   const mean = list => list.reduce((a, b) => a + b, 0) / list.length;
   const raw = [];
   for (let i = 0; i < p.length; i += 4) raw.push((p[i] + p[i + 1] + p[i + 2]) / 765);
-  dark = mean(raw) < .04 && Math.max(...raw) < .16;       // no light at all, as with a covered lens or a failed sensor
+  dark = !now.s.tracks.some(k => k.seen) && mean(raw) < .04 && Math.max(...raw) < .16;       // no light at all, as with a covered lens or a failed sensor
   let need = 0, shown = raw;
   while (!dark && need < MOST_LIFT) {              // the same sum as the layers in drawPicture
     const part = Math.max(0, Math.min(1, (GOAL - mean(shown)) / (mean(shown.map((v, i) => raw[i] * (1 - v))) || 1)));
@@ -400,6 +401,7 @@ function verdict(s) {                              // [words, colour, explanatio
 }
 
 function panel() {
+  if (abort && performance.now() - heard > 8000) abort.abort();   // a Pi that lost power never says goodbye
   set("clock", new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }));
   const old = stale(), quiet = Math.round((performance.now() - arrived) / 1000);
   $("link").className = old ? (now ? "bad" : "") : "ok";
@@ -409,7 +411,7 @@ function panel() {
   n.className = now ? "" : "wait";
   if (old && now) {
     n.firstChild.textContent = connected ? "No new pictures" : "Connection lost";
-    n.lastChild.textContent = connected ? "The page is connected, but the camera has stopped sending." : "The run has ended or the network dropped. This page reconnects by itself.";
+    n.lastChild.textContent = connected ? "Nothing is arriving: the camera stopped, or the Pi lost power or its network. The page keeps trying." : "The run has ended or the network dropped. This page reconnects by itself.";
     drawPicture();
   } else if (!now) {
     n.firstChild.textContent = "Connecting";

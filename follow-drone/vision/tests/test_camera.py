@@ -102,7 +102,7 @@ def test_picamera2_source_configures_the_camera_and_locks_focus(monkeypatch):
             calls["stopped"] = True
 
         def close(self):
-            pass
+            calls["closed"] = True
 
     AfModeEnum = types.SimpleNamespace(Manual="manual")
     monkeypatch.setitem(sys.modules, "picamera2", types.SimpleNamespace(Picamera2=FakeCam))
@@ -113,7 +113,7 @@ def test_picamera2_source_configures_the_camera_and_locks_focus(monkeypatch):
     assert calls["main"] == {"size": (640, 480), "format": "RGB888"}
     assert calls["controls"] == {"FrameRate": 30.0}
     assert calls["set"] == {"AfMode": "manual", "LensPosition": 0.1}
-    assert frame.shape == (480, 640, 3) and t == pytest.approx(2.5) and calls["released"] and calls["stopped"]
+    assert frame.shape == (480, 640, 3) and t == pytest.approx(2.5) and calls["released"] and calls["closed"]
     assert calls["tuning"] is None                 # the stock colours
     assert calls["sensor"] is None                 # nothing asked for: picamera2 picks the mode
     open_source(CameraConfig(source="picamera2", sensor_size=[1640, 1232], sensor_bit_depth=8)).release()

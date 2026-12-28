@@ -55,7 +55,7 @@ p.add_argument("--pilot", default="tcp:127.0.0.1:5760")
 p.add_argument("--follow", default="tcp:127.0.0.1:5762")
 p.add_argument("--alt", type=float, default=3.5, help="take-off height, m")
 p.add_argument("--seconds", type=float, default=68.0)
-p.add_argument("--record", metavar="DIR", help="save the camera view with the tracking overlay (mp4) and every frame's state (json) for scripts/make_video.py")
+p.add_argument("--record", metavar="DIR", help="save the camera view with the tracking overlay (avi) and every frame's state (json) for scripts/make_video.py")
 args = p.parse_args()
 
 LOITER_AT, GUIDED_AT, BATTERY_AT = 28.0, 33.0, 55.0
@@ -303,8 +303,8 @@ def main():
         import json
         clean = [{k: (bool(v) if isinstance(v, np.bool_) else float(v) if isinstance(v, (np.floating,)) else v) for k, v in r.items()} for r in rows]
         json.dump({"rows": clean, "events": world.events, "target_range_m": cfg.follow.target_range_m,
-                   "min_range_m": cfg.follow.min_range_m, "fps": cfg.camera.fps,
-                   "video": sorted(glob.glob(os.path.join(logdir, "*.mp4")))[-1]},
+                   "min_range_m": cfg.follow.min_range_m, "fps": cfg.camera.fps, "hfov_deg": cfg.camera.hfov_deg,
+                   "video": sorted(glob.glob(os.path.join(logdir, "*.avi")))[-1]},
                   open(os.path.join(logdir, "run.json"), "w"))
         say(f"recorded to {logdir}")
 

@@ -146,7 +146,8 @@ for i, r in enumerate(rows):
     cv2.circle(over, pe, int(want * S), (70, 110, 80), 2, cv2.LINE_AA)
     h = r["psi"]
     wedge = [de]
-    for a in np.linspace(h - math.radians(31), h + math.radians(31), 16):
+    half = math.radians(run.get("hfov_deg", 62) / 2)
+    for a in np.linspace(h - half, h + half, 16):
         wedge.append(to_map(r["n"] + 14 * math.cos(a), r["e"] + 14 * math.sin(a)))
     cv2.fillPoly(over, [np.array(wedge, np.int32)], (70, 80, 110))
     img = cv2.addWeighted(over, 0.55, img, 0.45, 0)

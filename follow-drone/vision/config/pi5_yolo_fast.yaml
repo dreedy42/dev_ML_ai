@@ -8,3 +8,6 @@ extends: pi5_yolo_small.yaml
 
 camera:
   fps: 40
+
+mavlink:
+  rate_hz: 40        # one command per picture; at 30 every second one would be dropped

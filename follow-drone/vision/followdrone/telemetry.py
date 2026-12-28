@@ -3,6 +3,10 @@ from __future__ import annotations
 
 import csv
 import math
+import os
+import queue
+import sys
+import threading
 import time
 from pathlib import Path
 from typing import List, Optional
@@ -117,7 +121,10 @@ def live_state(frame, intr, dets: List[Detection], tracks: List[Track], target: 
 
 
 class RunLog:
-    """One CSV row per frame, so a run can be plotted and compared afterwards."""
+    """One CSV row per frame, so a run can be plotted and compared afterwards.
+
+    A thread of its own does the writing: a slow, full or broken card must not hold up or end a flight.
+    """
     FIELDS = ["t", "detected", "det_cx", "det_cy", "det_w", "det_h", "tracks", "target_id", "coasting",
               "trk_cx", "trk_cy", "range_m", "ground_range_m", "azimuth_deg", "depression_deg",
               "roll_deg", "pitch_deg", "alt_m", "vx", "vy", "vz", "yaw_rate",
@@ -133,15 +140,46 @@ class RunLog:
     def __init__(self, directory: str, enabled: bool = True):
         self.file = None
         self.path = None
-        self.t_flush = time.monotonic()
         if not enabled:
             return
         folder = Path(directory)
         folder.mkdir(parents=True, exist_ok=True)
-        self.path = folder / time.strftime("run_%Y%m%d_%H%M%S.csv")
-        self.file = self.path.open("w", newline="", encoding="utf-8")
-        self.writer = csv.writer(self.file)
-        self.writer.writerow(self.FIELDS)
+        stem, n = time.strftime("run_%Y%m%d_%H%M%S"), 1
+        while self.file is None:
+            self.path = folder / (f"{stem}.csv" if n == 1 else f"{stem}_{n}.csv")
+            try:
+                self.file = self.path.open("x", newline="", encoding="utf-8")
+            except FileExistsError:         # the Pi has no clock battery, so a time can come round twice
+                n += 1
+        self.rows = queue.SimpleQueue()
+        self.rows.put(self.FIELDS)
+        self.thread = threading.Thread(target=self._save, args=(self.file,), name="log", daemon=True)
+        self.thread.start()
+
+    def _save(self, file):
+        out, flushed = csv.writer(file), time.monotonic()
+        try:
+            while True:
+                row = self.rows.get()
+                if row is not None:
+                    out.writerow(row)
+                if row is None or time.monotonic() - flushed > self.FLUSH_S:
+                    file.flush()
+                    os.fsync(file.fileno())         # flush alone leaves it in memory for up to half a minute
+                    flushed = time.monotonic()
+                if row is None:
+                    break
+        except OSError as e:
+            try:
+                print(f"WARNING: the log stopped ({e}), the run goes on without it", file=sys.stderr, flush=True)
+            except (OSError, ValueError):
+                pass
+        finally:
+            self.file = None                        # from here on write() keeps nothing
+            try:
+                file.close()
+            except OSError:
+                pass
 
     def write(self, t, det: Optional[Detection], track: Optional[Track], cmd: Command, sent: bool, mode: str,
               loop_ms: float, state: str = "", lock: str = "", controller=None, attitude=None,
@@ -152,7 +190,7 @@ class RunLog:
         f = lambda v: "" if v is None else f"{v:.3f}"
         deg = lambda v: None if v is None else math.degrees(v)
         b = getattr(controller, "bearing", None)
-        self.writer.writerow([
+        self.rows.put([
             f"{t:.4f}", int(det is not None),
             f(det.cx if det else None), f(det.cy if det else None),
             f(det.w if det else None), f(det.h if det else None),
@@ -165,10 +203,8 @@ class RunLog:
             f(want.vx if want else None), f(want.vy if want else None),
             f(want.vz if want else None), f(want.yaw_rate if want else None), f(battery_v),
             f(work_ms), f(age_ms)])
-        if time.monotonic() - self.t_flush > self.FLUSH_S:
-            self.file.flush()
-            self.t_flush = time.monotonic()
 
     def close(self):
-        if self.file is not None:
-            self.file.close()
+        if self.path is not None:
+            self.rows.put(None)
+            self.thread.join(5.0)

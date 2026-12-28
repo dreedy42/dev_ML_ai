@@ -164,6 +164,7 @@ class LiveView:
     def _send_pictures(self, request, kind: str, pack):
         with self.new:
             self.viewers += 1
+            last = self.number                      # a new viewer starts with the next picture, not an old one
         try:
             request.send_response(200)
             request.send_header("Content-Type", kind)
@@ -171,7 +172,7 @@ class LiveView:
             request.end_headers()
             # a short queue: pictures waiting in it are old by the time they are seen
             request.connection.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 128 * 1024)
-            last, pace = 0, Pace(self.period, time.monotonic())
+            pace = Pace(self.period, time.monotonic())
             while True:
                 with self.new:
                     self.new.wait_for(lambda: self.closing or self.number > last)
@@ -189,6 +190,8 @@ class LiveView:
         finally:
             with self.new:
                 self.viewers -= 1
+                if self.viewers == 0:
+                    self._drop()                    # the camera gets its memory back
 
     def close(self):
         with self.new:

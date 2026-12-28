@@ -57,12 +57,16 @@ elif args.live:
     source = open_source(cfg.camera)
     out = pathlib.Path(args.out)
     out.mkdir(exist_ok=True)
-    last_centre = None
+    last_centre, t_last = None, time.monotonic()
     try:
         while len(corner_sets) < args.count:
             frame, _t = source.read()
-            if frame is None:
-                break
+            if frame is None:                              # a live camera may miss one, above all the first
+                if not getattr(source, "live", False) or time.monotonic() - t_last > cfg.camera.start_timeout_s:
+                    break
+                time.sleep(0.005)
+                continue
+            t_last = time.monotonic()
             size = (frame.shape[1], frame.shape[0])
             found = find_corners(frame, inner)
             if found is None:

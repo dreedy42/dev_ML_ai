@@ -23,6 +23,10 @@ from typing import Dict, Optional
 
 import numpy as np
 
+class ChipError(RuntimeError):
+    """The AI HAT failed or did not answer in time. The follow loop holds still and tries the next picture."""
+
+
 _vdevice = None
 _vdevice_lock = threading.Lock()
 _users = []          # everything loaded on the chip; closed before the chip itself (see release_vdevice)
@@ -107,6 +111,8 @@ class HailoNetwork:
         hef_path = check_hef(hef_path, setting)
         hp = _hailo()
         self.timeout_ms = timeout_ms
+        self._error = hp.HailoRTException
+        self._ran = False                    # the first run may take longer
         self._lock = threading.Lock()        # one picture at a time through this network
         self._configured = None
         self._model = shared_vdevice().create_infer_model(hef_path)
@@ -141,7 +147,12 @@ class HailoNetwork:
                 buf = np.empty(self._model.output(name).shape, dtype=np.float32)
                 bindings.output(name).set_buffer(buf)
                 buffers[name] = buf
-            self._configured.run([bindings], self.timeout_ms)
+            # new buffers every time: after a timeout the chip may still write into the old ones
+            try:
+                self._configured.run([bindings], self.timeout_ms if self._ran else max(self.timeout_ms, 1000))
+            except self._error as e:
+                raise ChipError(f"{type(e).__name__}: {e}") from e
+            self._ran = True
             return {name: bindings.output(name).get_buffer() for name in self.output_names}
 
     def describe(self) -> str:
