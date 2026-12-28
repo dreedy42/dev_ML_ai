@@ -3,11 +3,12 @@
 This closes the loop that sim.py leaves open. The drone here is ArduCopter itself: its GUIDED mode,
 its velocity controller, its attitude and EKF. The follow code talks to it over MAVLink exactly as
 it will on the drone (followdrone/mavlink_io.py, with live sending on). Only the camera picture is
-drawn: sim.py's camera draws the walking person from where SITL says the drone is and how it leans.
+drawn: sim.py's camera draws the walking person from where ArduPilot BELIEVES the drone is and how it leans.
+So a position or heading that ArduPilot has wrong (bad GPS, a disturbed compass) does not show up here.
 
 Two MAVLink links:
     pilot   tcp:127.0.0.1:5760 (SERIAL0)   plays the pilot: arms, takes off, flips the mode switch,
-                                            and reads the true position for scoring
+                                            and reads ArduPilot's own position for scoring
     follow  tcp:127.0.0.1:5762 (SERIAL1)   the follow code, as on the drone's companion-computer port
 
 The run, in seconds after following starts:
@@ -258,18 +259,10 @@ def main():
 
     logdir = args.record or tempfile.mkdtemp(prefix="sitl_follow_")
     os.makedirs(logdir, exist_ok=True)
-    cfg = sim_config()
+    cfg = sim_config(load_config(str(pathlib.Path(__file__).resolve().parents[1] / "config" / "pi5.yaml")))
     cfg.log.csv, cfg.log.dir = True, logdir
     cfg.log.video = bool(args.record)
     cfg.mavlink.url, cfg.mavlink.live = args.follow, True
-    drone = load_config(str(pathlib.Path(__file__).resolve().parents[1] / "config" / "pi5.yaml"))
-    pi5 = drone.behaviour
-    cfg.behaviour.battery_min_pct = pi5.battery_min_pct       # the drone's own battery limits
-    cfg.behaviour.battery_min_v, cfg.behaviour.battery_low_s = pi5.battery_min_v, pi5.battery_low_s
-    cfg.behaviour.min_alt_m = 3.0
-    cfg.behaviour.floor_climb_rate = pi5.floor_climb_rate
-    for name in ("width", "height", "hfov_deg", "fx", "fy", "cx", "cy", "dist"):
-        setattr(cfg.camera, name, getattr(drone.camera, name))     # draw the picture through the drone's own lens
     vehicle = MavlinkVehicle(cfg.mavlink)
     say(f"follow link up on {args.follow}, mode {vehicle.mode}")
 
@@ -333,6 +326,9 @@ def report(rows, events, cfg, wall):
     print(f"Pilot to LOITER: last command sent {late[-1]['t'] - LOITER_AT:.2f} s after the switch (ArduPilot ignores them outside GUIDED)"
           if late else "Pilot to LOITER: no command sent after the switch")
     lo = window(rows, LOITER_AT + 1.2, GUIDED_AT)            # a heartbeat may take up to a second to report the switch
+    if not lo:
+        print("The run was too short to test LOITER and what comes after it (needs about 68 s)")
+        return
     print(f"In LOITER, {LOITER_AT + 1.2:.1f}-{GUIDED_AT:.0f} s: commands sent {sum(r['sent'] for r in lo)} of {len(lo)} frames, "
           f"states {sorted(set(r['state'] for r in lo))}, flight controller mode {sorted(set(r['fc_mode'] for r in lo))}, "
           f"height {min(r['alt'] for r in lo):.1f}-{max(r['alt'] for r in lo):.1f} m, top ground speed {max(r['speed'] for r in lo):.2f} m/s")

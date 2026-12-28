@@ -37,7 +37,7 @@ class SimConfig:
     duration_s: float = 60.0
     path: str = "walk"                  # walk | zigzag | jog | stop_go | still
     target: str = "aruco"               # aruco (a board carried at chest height) | ball
-    board_m: float = 0.45               # printed marker size on the board, edge to edge of the black square
+    board_m: float = 0.45               # with no settings file: marker size on the board, edge to edge of the black square
     target_height_m: float = 1.2        # centre of the board above the ground
     start_behind_m: float = 8.0         # where the drone starts, behind the person
     start_alt_m: float = 3.5
@@ -194,7 +194,7 @@ class SimCamera:
         d = wd.pos[:2] - tgt[:2]
         d = d / max(np.linalg.norm(d), 1e-6)
         across = np.array([-d[1], d[0], 0.0])
-        half = 0.75 * s.board_m                          # the white border makes the board 1.5 x the marker
+        half = 0.75 * wd.cfg.detector.aruco.marker_size_m   # the white border makes the board 1.5 x the marker
         up = np.array([0.0, 0.0, -half])                  # z is down
         # seen from the drone, `across` points to its left: top-left, top-right, bottom-right, bottom-left
         corners_w = [tgt + half * across + up, tgt - half * across + up, tgt - half * across - up, tgt + half * across - up]
@@ -335,9 +335,12 @@ def simulate(cfg: Config, sim: Optional[SimConfig] = None, display: bool = False
 def sim_config(base: Optional[Config] = None) -> Config:
     """Settings for the simulation: the drone's camera, tilted down, and a large marker board."""
     cfg = base or Config()
+    if base is None:
+        cfg.camera.tilt_down_deg = 15.0
+        cfg.detector.aruco.marker_size_m = SimConfig.board_m
+    elif cfg.detector.type != "aruco":
+        print(f"simulating with a marker board: the {cfg.detector.type} detector and its distances are NOT tested")
     cfg.camera.source = "synthetic"
-    cfg.camera.tilt_down_deg = 15.0
     cfg.detector.type = "aruco"
-    cfg.detector.aruco.marker_size_m = SimConfig.board_m
     cfg.log.csv = False
     return cfg

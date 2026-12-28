@@ -132,9 +132,13 @@ def follow(name, config, frames, overrides=None, timeout=240, **job):
         say(f"  {name} stopped with an error. The end of it:")
         for line in text.strip().splitlines()[-6:]:
             say("    " + line)
-    elif "WARNING" in text:
-        say("  " + next(line for line in text.splitlines() if "WARNING" in line))
-    return text, rows, code == 0
+    for line in text.splitlines():
+        if "WARNING" in line:
+            say("  " + line)
+    whole = code == 0 and len(rows) >= frames            # frames is 0 for the run that is meant to end early
+    if code == 0 and not whole:
+        say(f"  {name}: only {len(rows)} of {frames} pictures, so the camera stopped part-way")
+    return text, rows, whole
 
 
 def numbers(rows, column):
@@ -281,7 +285,8 @@ def step_distance():
         pause(f"Stand still {d} m from the camera by tape, whole body in view.")
         _, rows, _ = follow(f"distance_{d}m", args.medium, 120)
         say(f"  {d} m by tape: {show(median(numbers(rows, 'range_m')), ' m', 2)} by the code")
-    say("  No pass mark: the lens is not calibrated yet, and these numbers are for correcting it.")
+    say("  No pass mark: the code assumes a 1.70 m person, so a taller one reads nearer (tape distance x 1.70 / height). "
+        "Leave the calibrated lens numbers (fx, fy) alone.")
 
 
 for step in steps:

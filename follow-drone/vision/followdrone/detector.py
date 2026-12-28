@@ -146,6 +146,9 @@ class ColorDetector(_Base):
 class PersonDetector(_Base):
     def __init__(self, cfg: DetectorConfig, intr: Intrinsics):
         p = cfg.person
+        if not hasattr(cv2, "HOGDescriptor"):
+            raise ValueError("this OpenCV has no built-in person detector (version 5 dropped it): "
+                             "use yolo, or pip install 'opencv-python<5'")
         self.hog = cv2.HOGDescriptor()
         self.hog.setSVMDetector(cv2.HOGDescriptor_getDefaultPeopleDetector())
         self.scale, self.stride, self.min_h = p.scale, p.stride, p.min_height_px

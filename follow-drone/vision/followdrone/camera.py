@@ -93,6 +93,10 @@ class Intrinsics:
         """
         w, h = width or cfg.width, height or cfg.height
         if cfg.fx > 0:
+            if ((cfg.cx and abs(cfg.cx / cfg.width - 0.5) > 0.08)
+                    or (cfg.cy and abs(cfg.cy / cfg.height - 0.5) > 0.08)):
+                raise ValueError(f"camera.fx, fy, cx, cy are not for {cfg.width} x {cfg.height} pictures: "
+                                 "calibrate at this size, or scale them with it")
             sx, sy = w / float(cfg.width), h / float(cfg.height)
             return Intrinsics(fx=cfg.fx * sx, fy=(cfg.fy or cfg.fx) * sy,
                               cx=(cfg.cx or cfg.width / 2.0) * sx, cy=(cfg.cy or cfg.height / 2.0) * sy,

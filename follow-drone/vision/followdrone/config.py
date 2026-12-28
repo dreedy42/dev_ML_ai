@@ -5,6 +5,7 @@ Every value has a default here, so a YAML file only needs the values it changes.
 from __future__ import annotations
 
 import dataclasses
+import math
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Optional
@@ -211,7 +212,7 @@ class Config:
 
 def _apply(obj: Any, values: dict, where: str = "") -> None:
     """Copy a nested dict onto a nested dataclass, rejecting names that do not exist."""
-    names = {f.name for f in dataclasses.fields(obj)}
+    names = {f.name: f.type for f in dataclasses.fields(obj)}
     for key, value in values.items():
         if key not in names:
             raise KeyError(f"unknown setting '{where}{key}'")
@@ -220,8 +221,32 @@ def _apply(obj: Any, values: dict, where: str = "") -> None:
             if not isinstance(value, dict):
                 raise TypeError(f"'{where}{key}' must be a block of settings")
             _apply(current, value, f"{where}{key}.")
+        elif not _fits(names[key], value):
+            raise TypeError(f"'{where}{key}' must be {names[key]}, not {value!r}")
         else:
             setattr(obj, key, value)
+
+
+def _fits(kind: str, value: Any) -> bool:
+    """kind is the setting's annotation as text, such as "float" or "Optional[list]"."""
+    if kind.startswith("Optional["):
+        return value is None or _fits(kind[9:-1], value)
+    if isinstance(value, bool) or kind == "bool":       # Python counts True as the number 1
+        return isinstance(value, bool) and kind == "bool"
+    if kind == "float":
+        return isinstance(value, (int, float)) and math.isfinite(value)
+    return isinstance(value, {"int": int, "str": str, "list": (list, tuple)}[kind])
+
+
+class _Loader(yaml.SafeLoader):
+    """PyYAML keeps the last of two equal keys without a word: refuse them instead."""
+
+    def construct_mapping(self, node, deep=False):
+        keys = [k.value for k, _ in node.value]
+        twice = sorted({k for k in keys if keys.count(k) > 1})
+        if twice:
+            raise ValueError(f"{', '.join(twice)} is given twice in one block{node.start_mark}")
+        return super().construct_mapping(node, deep)
 
 
 def _read(path: Path, cfg: Config, seen: tuple = ()) -> None:
@@ -230,7 +255,7 @@ def _read(path: Path, cfg: Config, seen: tuple = ()) -> None:
     path = Path(path).resolve()
     if path in seen:
         raise ValueError(f"config files extend each other in a loop: {path}")
-    values = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    values = yaml.load(path.read_text(encoding="utf-8"), Loader=_Loader) or {}
     base = values.pop("extends", None)
     if base:
         _read(path.parent / base, cfg, seen + (path,))
@@ -244,4 +269,9 @@ def load_config(path: str | Path | None = None, overrides: dict | None = None) -
         _read(Path(path), cfg)
     if overrides:
         _apply(cfg, overrides)
+    b, f = cfg.behaviour, cfg.follow
+    if not 0 < b.min_alt_m < b.max_alt_m:
+        raise ValueError("behaviour.min_alt_m must be above 0 and below behaviour.max_alt_m")
+    if not 0 < f.min_range_m <= f.target_range_m:
+        raise ValueError("follow.min_range_m must be above 0 and not above follow.target_range_m")
     return cfg

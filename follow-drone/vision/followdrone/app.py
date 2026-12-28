@@ -307,6 +307,9 @@ def main(argv=None) -> int:
         config_path = None                      # run from another folder: fall back to the defaults
     cfg = load_config(config_path, overrides)
 
+    if cfg.mavlink.live and not args.live:
+        print("mavlink.live is on in the settings file: set it to false there and use --live", file=sys.stderr)
+        return 2
     if cfg.mavlink.live and not args.mavlink:
         print("--live needs --mavlink URL", file=sys.stderr)
         return 2
