@@ -13,6 +13,7 @@ Every detector has the same two methods:
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import List, Optional
 
@@ -56,6 +57,8 @@ class Detection:
 
 
 class _Base:
+    intr: Optional[Intrinsics] = None    # the lens at the size the pictures really have; app.run keeps it current
+
     def detect_all(self, frame) -> List[Detection]:
         raise NotImplementedError
 
@@ -78,7 +81,7 @@ class ArucoDetector(_Base):
         self.find = aruco_finder(aruco_dictionary(a.dictionary))
         self.marker_id = a.marker_id
         self.marker_size_m = a.marker_size_m
-        self.fx = intr.fx
+        self.intr = intr
 
     def detect_all(self, frame) -> List[Detection]:
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY) if frame.ndim == 3 else frame
@@ -96,9 +99,23 @@ class ArucoDetector(_Base):
             w = float(pts[:, 0].max() - pts[:, 0].min())
             h = float(pts[:, 1].max() - pts[:, 1].min())
             # pinhole model: an object of known size looks smaller in proportion to distance
-            range_m = self.fx * self.marker_size_m / side_px if side_px > 1 else None
+            range_m = self._range(pts, side_px)
             found.append(Detection(float(cx), float(cy), w, h, 1.0, range_m, f"marker {self.marker_id}"))
         return sorted(found, key=lambda d: -d.w * d.h)
+
+    def _range(self, pts, side_px: float) -> Optional[float]:
+        """Metres along the line of sight. The board's pose, so that a slanted view or the lens does not make it look far."""
+        if side_px <= 1:
+            return None
+        s, i = self.marker_size_m / 2.0, self.intr
+        board = np.array([[-s, s, 0], [s, s, 0], [s, -s, 0], [-s, -s, 0]])
+        try:
+            ok, _turn, place = cv2.solvePnP(board, pts.astype(np.float64), i.K, np.array(i.dist) if i.dist else None,
+                                            flags=cv2.SOLVEPNP_IPPE_SQUARE)
+        except cv2.error:
+            ok = False
+        distance = float(np.linalg.norm(place)) if ok else math.nan
+        return distance if math.isfinite(distance) else i.fx * self.marker_size_m / side_px
 
 
 class ColorDetector(_Base):
@@ -133,7 +150,7 @@ class PersonDetector(_Base):
         self.hog.setSVMDetector(cv2.HOGDescriptor_getDefaultPeopleDetector())
         self.scale, self.stride, self.min_h = p.scale, p.stride, p.min_height_px
         self.person_height_m = p.person_height_m
-        self.fy = intr.fy
+        self.intr = intr
 
     def detect_all(self, frame) -> List[Detection]:
         boxes, weights = self.hog.detectMultiScale(
@@ -145,7 +162,7 @@ class PersonDetector(_Base):
         for k in keep:
             x, y, w, h = boxes[tall[k]]
             # the HOG box is looser than the person (about 1.25 times taller), so this range is rough
-            range_m = self.fy * self.person_height_m * 1.25 / float(h)
+            range_m = self.intr.fy * self.person_height_m * 1.25 / float(h)
             found.append(Detection(x + w / 2.0, y + h / 2.0, float(w), float(h), float(weights[tall[k]]), range_m, "person"))
         return found
 
@@ -212,13 +229,13 @@ class YoloDetector(_Base):
         self.size, self.conf, self.iou, self.class_id = y.input_size, y.conf, y.iou, y.class_id
         self.low_conf = min(y.low_conf, y.conf)
         self.person_height_m = cfg.person.person_height_m
-        self.fy = intr.fy
+        self.intr = intr
 
     def detect_all(self, frame) -> List[Detection]:
         img, scale, px, py = letterbox(frame, self.size)
         self.net.setInput(cv2.dnn.blobFromImage(img, 1 / 255.0, (self.size, self.size), swapRB=True))
         boxes = decode_yolov8(self.net.forward(), self.low_conf, self.iou, self.class_id, scale, px, py)
-        return [Detection(cx, cy, w, h, score, self.fy * self.person_height_m / max(h, 1.0), "person",
+        return [Detection(cx, cy, w, h, score, self.intr.fy * self.person_height_m / max(h, 1.0), "person",
                           score < self.conf) for cx, cy, w, h, score in boxes]
 
 
@@ -291,13 +308,13 @@ class HailoYoloDetector(_Base):
         self.conf, self.class_id = y.conf, y.class_id
         self.low_conf = min(y.low_conf, y.conf)
         self.person_height_m = cfg.person.person_height_m
-        self.fy = intr.fy
+        self.intr = intr
 
     def detect_all(self, frame) -> List[Detection]:
         img, scale, px, py = letterbox(frame, self.size, rgb=True)
         out = self.net.run(img)
         boxes = decode_hailo_nms(out, self.class_id, self.low_conf, self.size, scale, px, py)
-        return [Detection(cx, cy, w, h, score, self.fy * self.person_height_m / max(h, 1.0), "person",
+        return [Detection(cx, cy, w, h, score, self.intr.fy * self.person_height_m / max(h, 1.0), "person",
                           score < self.conf) for cx, cy, w, h, score in boxes]
 
 

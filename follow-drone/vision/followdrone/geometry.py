@@ -150,7 +150,12 @@ def pixel_after_turn(u: float, v: float, intr: Intrinsics, tilt_down_deg: float,
     """
     nx, ny = intr.normalize(u, v)
     ray = level_from_body(before) @ body_from_camera(tilt_down_deg) @ np.array([nx, ny, 1.0])
-    return project(rot_z(before.yaw - after.yaw) @ ray, intr, tilt_down_deg, after)
+    new = project(rot_z(before.yaw - after.yaw) @ ray, intr, tilt_down_deg, after)
+    if new is None:
+        return None
+    # move the pixel by the turn; past the lens formula's limit `ray` is not exactly where (u, v) was
+    u0, v0 = intr.pixel(nx, ny)
+    return u + new[0] - u0, v + new[1] - v0
 
 
 def ground_distance_to_height(depression: float, drop_m: float) -> Optional[float]:

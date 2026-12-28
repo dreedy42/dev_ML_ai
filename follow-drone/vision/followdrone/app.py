@@ -120,6 +120,7 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
             h, w = frame.shape[:2]
             if (w, h) != (cfg.camera.width, cfg.camera.height):
                 intr = Intrinsics.from_config(cfg.camera, w, h)      # the camera chose another size
+                detector.intr = intr                         # it works out distances with it
             dt = 0.0 if t_prev is None else max(t - t_prev, 1e-3)
 
             # 2. Read what the flight controller has sent since the last picture: mode, lean,

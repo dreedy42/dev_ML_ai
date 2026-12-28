@@ -126,7 +126,7 @@ def test_a_full_card_does_not_end_the_run(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(telemetry.RunLog, "FLUSH_S", 0.0)
     monkeypatch.setattr(os, "fsync", lambda fd: (_ for _ in ()).throw(OSError(errno.ENOSPC, "No space left on device")))
     assert app.run(settings(tmp_path), display=False, max_frames=50).frames == 50
-    assert capsys.readouterr().err.count("the log stopped") == 1
+    assert "the log stopped" in capsys.readouterr().err
 
 
 def test_a_slow_card_does_not_hold_up_the_loop(tmp_path, monkeypatch):

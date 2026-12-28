@@ -178,10 +178,16 @@ class FollowController:
         distance = ground_range(track.range_m, b)
         if track.label != "person":
             return distance, distance, distance             # a marker's size is exact, or it is not seen at all
+        # The range takes the box as if it stood square in the middle of the picture. Looking down at somebody,
+        # that reads too far; the angles to the head and the feet do not. Whichever says nearer counts.
+        top, tilt = track.cy - track.h / 2.0, self.camera.tilt_down_deg
+        head = pixel_bearing(track.cx, top, intr, tilt, attitude)
+        feet = pixel_bearing(track.cx, track.cy + track.h / 2.0, intr, tilt, attitude)
+        span = math.tan(feet.depression) - math.tan(head.depression)
+        if span > 1e-3:
+            distance = min(distance, track.range_m * track.h / intr.fy / span)
         nearest = distance
-        top = track.cy - track.h / 2.0
         if alt_m is not None:
-            head = pixel_bearing(track.cx, top, intr, self.camera.tilt_down_deg, attitude)
             by_head = ground_distance_to_height(head.depression, alt_m - self.cfg.person_height_m)
             if by_head is not None:
                 nearest = min(nearest, by_head)
