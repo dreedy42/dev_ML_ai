@@ -149,3 +149,61 @@ def test_warns_once_when_the_voltage_stop_is_on_but_no_voltage_arrives(capsys):
     for t in (0.0, 60.0):
         quiet.step(GO, True, False, 0.0, guided(battery_v=23.0), t, 0.05)
     assert capsys.readouterr().err == ""
+
+
+FLOOR = BehaviourConfig(min_alt_m=3.0, floor_climb_rate=0.5, battery_min_v=21.4, search_s=1.0)
+
+
+def waiting(b, v):
+    return b.step(GO, False, False, None, v, 10.0, 0.05)
+
+
+def search_over(b, v):
+    b.step(GO, True, False, 0.1, v, 0.0, 0.05)
+    b.step(GO, False, False, None, v, 0.1, 0.05)
+    return b.step(GO, False, False, None, v, 10.0, 0.05)
+
+
+def gave_up(b, v):
+    return b.step(GO, False, True, None, v, 10.0, 0.05)
+
+
+def low_battery(b, v):
+    v.battery_v = 20.0
+    b.step(GO, True, False, 0.1, v, 0.0, 0.05)
+    return b.step(GO, True, False, 0.1, v, 10.0, 0.05)
+
+
+@pytest.mark.parametrize("situation, state", [(waiting, WAITING), (search_over, HOLD), (gave_up, HOLD), (low_battery, HOLD)])
+def test_the_floor_is_kept_while_holding_still_too(situation, state):
+    for alt_m, vz in ((2.0, -0.5), (0.5, 0.0), (5.0, 0.0)):
+        b = Behaviour(FLOOR)
+        assert situation(b, guided(alt_m)) == Command(0.0, 0.0, vz, 0.0) and b.state == state
+
+
+def test_a_voltage_that_goes_missing_has_not_recovered():
+    b = Behaviour(FLOOR)
+    b.step(GO, True, False, 0.1, guided(battery_v=20.0), 0.0, 0.05)
+    b.step(GO, True, False, 0.1, guided(battery_v=None), 2.0, 0.05)
+    b.step(GO, True, False, 0.1, guided(battery_v=None), 6.0, 0.05)
+    assert b.state == HOLD
+
+
+GAPS = [dict(link_ok=False), dict(alt_m=None), dict(attitude_ok=False)]
+
+
+@pytest.mark.parametrize("gap", GAPS)
+def test_a_gap_in_the_telemetry_holds_and_then_the_search_goes_on(gap):
+    b = Behaviour(BehaviourConfig())
+    b.step(GO, True, False, -0.5, guided(), 0.0, 0.05)
+    assert b.step(GO, True, False, -0.5, guided(**gap), 0.1, 0.05).is_zero and b.state == HOLD
+    assert b.step(GO, False, False, None, guided(), 1.2, 0.05).yaw_rate < 0 and b.state == SEARCH
+
+
+def test_a_gap_is_forgotten_when_the_pilot_takes_over():
+    b = Behaviour(BehaviourConfig())
+    b.step(GO, True, False, -0.5, guided(), 0.0, 0.05)
+    b.step(GO, True, False, -0.5, guided(link_ok=False), 0.1, 0.05)
+    b.step(GO, False, False, None, VehicleState(mode="LOITER"), 0.2, 0.05)
+    b.step(GO, False, False, None, guided(), 0.3, 0.05)
+    assert b.state == WAITING

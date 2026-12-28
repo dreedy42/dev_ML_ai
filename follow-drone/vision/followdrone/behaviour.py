@@ -39,12 +39,13 @@ class VehicleState:
     battery_pct: Optional[float] = None
     link_ok: bool = True
     battery_v: Optional[float] = None
+    attitude_ok: bool = True
 
     @staticmethod
     def of(vehicle) -> "VehicleState":
         return VehicleState(vehicle.mode, getattr(vehicle, "alt_m", None),
                             getattr(vehicle, "battery_pct", None), getattr(vehicle, "link_ok", True),
-                            getattr(vehicle, "battery_v", None))
+                            getattr(vehicle, "battery_v", None), getattr(vehicle, "attitude_ok", True))
 
 
 class Behaviour:
@@ -58,6 +59,7 @@ class Behaviour:
         self.searched = 0.0              # how far the search has turned so far
         self.battery_low = False         # latched until the pilot leaves GUIDED
         self.volts_low_since: Optional[float] = None
+        self.paused: Optional[str] = None    # what it was doing before a gap in the telemetry
         self.no_volts_since: Optional[float] = None
         self.warned_no_volts = False
 
@@ -74,9 +76,10 @@ class Behaviour:
             self.last_azimuth = azimuth
 
         # Timed in every mode, so handing over with a low pack does not start the wait again.
-        if vehicle.battery_v is None or vehicle.battery_v >= self.cfg.battery_min_v:
+        # A voltage that has gone missing is not a voltage that has recovered: the timer keeps running.
+        if vehicle.battery_v is not None and vehicle.battery_v >= self.cfg.battery_min_v:
             self.volts_low_since = None
-        elif self.volts_low_since is None:
+        elif vehicle.battery_v is not None and self.volts_low_since is None:
             self.volts_low_since = t
 
         self._check_voltage_arrives(vehicle, t)
@@ -84,11 +87,12 @@ class Behaviour:
         # 1. Not in GUIDED: the pilot is flying. Nothing this code says is sent anyway.
         if vehicle.mode not in ("GUIDED", "DRY-RUN", "SIM"):
             self._set(IDLE, f"mode {vehicle.mode}")
-            self.lost_at = None
+            self.lost_at = self.paused = None
             self.battery_low = False         # the pilot has taken over: the latch is cleared
             return Command()
         # 2. Safety holds come before anything to do with the target.
         if not vehicle.link_ok:
+            self.paused = self.paused or self.state
             self._set(HOLD, "no heartbeat from the flight controller")
             return Command()
         if vehicle.battery_pct is not None and vehicle.battery_pct < self.cfg.battery_min_pct:
@@ -97,12 +101,20 @@ class Behaviour:
             self.battery_low = True
         if self.battery_low:
             self._set(HOLD, "battery low, bring it home")
-            return Command()
+            return self.limit(Command(), vehicle)
 
         if vehicle.mode == "GUIDED" and vehicle.alt_m is None:
             # without a height the floor and ceiling below cannot work
+            self.paused = self.paused or self.state
             self._set(HOLD, "no height from the flight controller")
             return Command()
+        if vehicle.mode == "GUIDED" and not vehicle.attitude_ok:
+            # without the lean and heading, neither the distance nor the direction can be trusted
+            self.paused = self.paused or self.state
+            self._set(HOLD, "no attitude from the flight controller")
+            return self.limit(Command(), vehicle)
+        if self.paused is not None:              # the gap is over: carry on from where it was
+            self.state, self.reason, self.paused = self.paused, "", None
 
         # 3. A target is locked: follow it, inside the height limits.
         if has_target:
@@ -124,13 +136,13 @@ class Behaviour:
                 self.searched += abs(rate) * dt
                 return self.limit(Command(0.0, 0.0, 0.0, rate), vehicle)
             self._set(HOLD, "target not found again")
-            return Command()
+            return self.limit(Command(), vehicle)
         # 5. Gave up, or nothing has been locked yet: hold still.
         if gave_up or self.state in (HOLD,):
             self._set(HOLD, self.reason or "target not found again")
-            return Command()
+            return self.limit(Command(), vehicle)
         self._set(WAITING, "no target locked")
-        return Command()
+        return self.limit(Command(), vehicle)
 
     def _check_voltage_arrives(self, vehicle: VehicleState, t: float):
         """Say so, once, when the low-voltage stop is switched on but no voltage ever comes in."""
@@ -169,3 +181,4 @@ class Behaviour:
     def reset(self):
         """Start afresh (the pilot has just switched into GUIDED). A low battery stays latched."""
         self.state, self.reason, self.lost_at, self.searched = WAITING, "", None, 0.0
+        self.paused = None

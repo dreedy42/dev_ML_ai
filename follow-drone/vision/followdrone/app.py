@@ -136,7 +136,8 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
                 controller.reset()
                 behaviour.reset()
 
-            elif selector.gave_up and state.mode == "DRY-RUN":
+            elif selector.gave_up and (state.mode == "DRY-RUN" or (state.mode not in ("GUIDED", "SIM")
+                                                                        and cfg.behaviour.relock_on_guided)):
                 # In flight, a lost target stays lost until the pilot hands over again. On the bench there
                 # is no pilot to do that, and the run would never lock on to anybody again.
                 selector.release()

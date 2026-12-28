@@ -21,6 +21,7 @@ What it reads back, for the rest of the code:
 """
 from __future__ import annotations
 
+import sys
 import time
 from collections import deque
 from typing import Optional
@@ -38,6 +39,8 @@ VELOCITY_YAWRATE_MASK = 0b0000_0101_1100_0111
 MSG_ATTITUDE = 30
 MSG_GLOBAL_POSITION_INT = 33
 MSG_SYS_STATUS = 1
+BATTERY_TIMEOUT_S = 5.0         # it comes once a second
+MAX_GUID_TIMEOUT_S = 1.0
 
 
 class DryRunVehicle:
@@ -116,8 +119,12 @@ class MavlinkVehicle:
         self._alt_m: Optional[float] = None
         self._velocity: Optional[tuple] = None
         self.t_position = -1e9          # when height and speed last arrived
-        self.battery_pct: Optional[float] = None
-        self.battery_v: Optional[float] = None
+        self._battery_pct: Optional[float] = None
+        self._battery_v: Optional[float] = None
+        self.t_battery = self.t_volts = -1e9    # when SYS_STATUS, and a real voltage in it, last arrived
+        self.t_attitude = -1e9
+        self.guid_timeout_s: Optional[float] = None
+        self.t_param, self.param_asks = -1e9, 0
         self.t_heartbeat = time.monotonic()
         self.t_boot = time.monotonic()
         # a little under one period, so a camera frame that arrives a few ms early is not dropped
@@ -150,6 +157,18 @@ class MavlinkVehicle:
         return self._alt_m if self._position_fresh else None
 
     @property
+    def attitude_ok(self) -> bool:
+        return time.monotonic() - self.t_attitude < self.cfg.height_timeout_s
+
+    @property
+    def battery_v(self) -> Optional[float]:
+        return self._battery_v if time.monotonic() - self.t_volts < BATTERY_TIMEOUT_S else None
+
+    @property
+    def battery_pct(self) -> Optional[float]:
+        return self._battery_pct if time.monotonic() - self.t_battery < BATTERY_TIMEOUT_S else None
+
+    @property
     def velocity(self) -> Optional[tuple]:
         return self._velocity if self._position_fresh else None
 
@@ -170,8 +189,22 @@ class MavlinkVehicle:
         """Read every waiting message and keep the vehicle's state current."""
         self._read_waiting()
         # the request can get lost, and a flight controller that restarts forgets it: ask again
-        if not self._position_fresh and time.monotonic() - self.t_request > 2.0:
+        now = time.monotonic()
+        stale = (not self._position_fresh or not self.attitude_ok or now - self.t_battery > BATTERY_TIMEOUT_S)
+        if stale and now - self.t_request > 2.0:
             self._request_streams()
+        if self.cfg.live and self.guid_timeout_s is None and self.param_asks <= 3 and now - self.t_param > 1.0:
+            self._ask_guid_timeout(now)
+
+    def _ask_guid_timeout(self, now: float):
+        """How long ArduPilot flies on at the last command when this program dies. Only read, never set."""
+        self.t_param = now
+        self.param_asks += 1
+        if self.param_asks > 3:
+            print("WARNING: could not read GUID_TIMEOUT from the flight controller. It should be 1.0 s: with the "
+                  "default of 3 s the drone flies on for 3 s if this computer stops.", file=sys.stderr, flush=True)
+            return
+        self.conn.mav.param_request_read_send(self.conn.target_system, self.conn.target_component, b"GUID_TIMEOUT", -1)
 
     def _read_waiting(self):
         while True:
@@ -189,6 +222,7 @@ class MavlinkVehicle:
                 self.t_heartbeat = time.monotonic()
                 self.mode = self.conn.flightmode
             elif kind == "ATTITUDE":
+                self.t_attitude = time.monotonic()
                 self.attitude = Attitude(roll=float(msg.roll), pitch=float(msg.pitch), yaw=float(msg.yaw))
                 t, restarted = self.clock.local(msg.time_boot_ms / 1000.0, time.monotonic())
                 if restarted:
@@ -198,11 +232,18 @@ class MavlinkVehicle:
                 self.t_position = time.monotonic()
                 self._alt_m = msg.relative_alt / 1000.0
                 self._velocity = (msg.vx / 100.0, msg.vy / 100.0, msg.vz / 100.0)
+            elif kind == "PARAM_VALUE" and msg.param_id == "GUID_TIMEOUT":
+                if self.cfg.live and self.guid_timeout_s is None and msg.param_value > MAX_GUID_TIMEOUT_S + 0.01:
+                    print(f"WARNING: GUID_TIMEOUT is {msg.param_value:.1f} s: if this computer stops, the drone flies "
+                          "on at its last speed for that long. Set it to 1.0 in Mission Planner.", file=sys.stderr, flush=True)
+                self.guid_timeout_s = float(msg.param_value)
             elif kind == "SYS_STATUS":
+                self.t_battery = time.monotonic()
                 if msg.battery_remaining >= 0:
-                    self.battery_pct = float(msg.battery_remaining)
+                    self._battery_pct = float(msg.battery_remaining)
                 if 0 < msg.voltage_battery < 65535:             # millivolts; 65535 means not measured
-                    self.battery_v = msg.voltage_battery / 1000.0
+                    self._battery_v = msg.voltage_battery / 1000.0
+                    self.t_volts = time.monotonic()
 
     def send(self, cmd: Command) -> bool:
         """Send one velocity command. Returns True only if it actually went out."""
@@ -229,7 +270,8 @@ class MavlinkVehicle:
         # leave the vehicle stopped rather than coasting on the last command
         try:
             self.t_sent = 0.0
-            self.send(Command())
+            if self.send(Command()):
+                time.sleep(0.3)             # closing a TCP link at once can throw the command away
         finally:
             self.conn.close()
 
