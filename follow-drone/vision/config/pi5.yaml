@@ -36,6 +36,7 @@ follow:
 behaviour:
   min_alt_m: 3.0
   max_alt_m: 20.0
+  floor_climb_rate: 0.5   # m/s: climb back when a gust pushes the drone below min_alt_m
   # By voltage, not percent: percent counts from a full pack, so it reads too high after a part charge.
   # 0.4 V above the flight controller's own low-battery failsafe (BATT_LOW_VOLT 21.0), so following
   # stops first. An estimate: check it against a flight log with the Pi on board.

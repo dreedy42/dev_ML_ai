@@ -262,10 +262,14 @@ def main():
     cfg.log.csv, cfg.log.dir = True, logdir
     cfg.log.video = bool(args.record)
     cfg.mavlink.url, cfg.mavlink.live = args.follow, True
-    pi5 = load_config(str(pathlib.Path(__file__).resolve().parents[1] / "config" / "pi5.yaml")).behaviour
+    drone = load_config(str(pathlib.Path(__file__).resolve().parents[1] / "config" / "pi5.yaml"))
+    pi5 = drone.behaviour
     cfg.behaviour.battery_min_pct = pi5.battery_min_pct       # the drone's own battery limits
     cfg.behaviour.battery_min_v, cfg.behaviour.battery_low_s = pi5.battery_min_v, pi5.battery_low_s
     cfg.behaviour.min_alt_m = 3.0
+    cfg.behaviour.floor_climb_rate = pi5.floor_climb_rate
+    for name in ("width", "height", "hfov_deg", "fx", "fy", "cx", "cy", "dist"):
+        setattr(cfg.camera, name, getattr(drone.camera, name))     # draw the picture through the drone's own lens
     vehicle = MavlinkVehicle(cfg.mavlink)
     say(f"follow link up on {args.follow}, mode {vehicle.mode}")
 

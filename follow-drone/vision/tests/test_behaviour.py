@@ -1,6 +1,8 @@
 """The layer above the controller: when to follow, search, hold, and the hard limits."""
 import math
 
+import pytest
+
 from followdrone.behaviour import FOLLOW, HOLD, IDLE, SEARCH, WAITING, Behaviour, VehicleState
 from followdrone.config import BehaviourConfig
 from followdrone.controller import Command
@@ -59,6 +61,20 @@ def test_never_descends_below_the_floor_or_climbs_above_the_ceiling():
     assert b.step(up, True, False, 0.0, guided(alt_m=2.4), 0.0, 0.05).vz == -0.5   # climbing away is fine
     assert b.step(up, True, False, 0.0, guided(alt_m=31.0), 0.0, 0.05).vz == 0.0
     assert b.step(down, True, False, 0.0, guided(alt_m=10.0), 0.0, 0.05).vz == 0.5
+
+
+def test_climbs_back_when_a_gust_has_pushed_it_to_the_floor():
+    b = Behaviour(BehaviourConfig(min_alt_m=3.0, floor_margin_m=0.3, floor_climb_rate=0.5))
+
+    def vz(alt, asked=0.0, locked=True, t=0.0):
+        return b.step(Command(0.0, 0.0, asked, 0.0), locked, False, 0.0, guided(alt_m=alt), t, 0.05).vz
+
+    assert vz(2.0) == -0.5                             # well under: climb at the full rate
+    assert vz(3.1) == pytest.approx(-0.2)              # just over the floor: ease back up to the margin
+    assert vz(3.5, asked=1.0) == pytest.approx(0.2)    # coming down: slower as the floor nears
+    assert vz(10.0) == 0.0                             # well above: nothing added
+    assert vz(2.0, locked=False, t=0.1) == -0.5        # and while looking for a lost target
+    assert vz(0.5) == 0.0                              # but following never becomes a take-off
 
 
 def test_low_battery_and_lost_link_hold():

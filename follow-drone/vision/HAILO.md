@@ -134,3 +134,9 @@ CLIP scores two *different* people much higher than the colour fingerprint does,
 - **YOLOv8m takes about 31 ms of the 33 ms frame.** With CLIP every 3rd frame on top, the loop
   will run a little under 30 fps. `config/pi5_yolo_small.yaml` uses YOLOv8s, which
   Hailo rates at about 2.1 times the speed; it has not been tried on the Pi yet.
+- **31 ms is more than the chip should need.** Hailo's own table gives YOLOv8m 79 pictures a second one at a
+  time on this chip, about 13 ms each. To see where the rest goes, stop the follow code and run
+  `hailortcli benchmark /usr/share/hailo-models/yolov8m_h10.hef`. Near 79 FPS means the time is lost in our
+  code; well under it means the connection to the chip or heat. `sudo lspci -vv | grep LnkSta` should say 8GT/s.
+  Stay on HailoRT 5.1.1: one user measured 5.3.0 slowing from 125 to 41 FPS until a reboot, which Hailo could
+  not reproduce.

@@ -119,10 +119,10 @@ class Behaviour:
                 self._set(SEARCH, "target lost, looking")
                 ahead = abs(self.last_azimuth) < math.radians(self.cfg.search_ahead_deg)
                 if ahead and t - self.lost_at < self.cfg.search_wait_s:
-                    return Command()
+                    return self.limit(Command(), vehicle)
                 rate = math.copysign(self.cfg.search_yaw_rate, self.last_azimuth or 1.0)
                 self.searched += abs(rate) * dt
-                return Command(0.0, 0.0, 0.0, rate)
+                return self.limit(Command(0.0, 0.0, 0.0, rate), vehicle)
             self._set(HOLD, "target not found again")
             return Command()
         # 5. Gave up, or nothing has been locked yet: hold still.
@@ -152,6 +152,13 @@ class Behaviour:
         vz = cmd.vz
         if vehicle.alt_m <= self.cfg.min_alt_m:
             vz = min(vz, 0.0)              # z is down: no more descending
+        # Refusing to descend is not enough: ArduPilot holds the height it was last asked for, which
+        # may already be under the floor. Slow the descent as the floor nears, then climb back (the idea
+        # is from ArduPilot's AC_Avoid and PX4's follow mode). Not below 1 m: following must never
+        # turn into a take-off.
+        if self.cfg.floor_climb_rate > 0 and vehicle.alt_m > 1.0:
+            room = vehicle.alt_m - self.cfg.min_alt_m - self.cfg.floor_margin_m
+            vz = min(vz, max(room, -self.cfg.floor_climb_rate))
         if vehicle.alt_m >= self.cfg.max_alt_m:
             vz = max(vz, 0.0)
         return replace(cmd, vz=vz)

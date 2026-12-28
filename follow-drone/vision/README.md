@@ -146,13 +146,27 @@ The same SITL run with an 11 m/s wind and turbulence 8 (`SIM_WIND_SPD`, `SIM_WIN
 
 Three runs each is a small sample. In calm air the two came out about the same. In both versions gusts pushed the drone below the 3 m floor (2.0 m at worst): the floor stops the code from asking for a descent, but it does not ask for a climb.
 
-Later the same day, three ideas from other follow drones were tried on this version and left out:
+Later the same day, three ideas from other follow drones were tried on this version and left out (the first is now in use, see below):
 
 - **Climbing back above the floor** (ArduPilot's avoidance code and PX4's follow mode do this). Starting 0.3 m above the floor, it kept all 10 runs at 3.0 m or higher while following, where the code without it dips to 2.6–2.9 m. But the higher drone points less well at a person close by, and came slightly closer to them (nearest point 4.6 m on average against 4.9 m in 12 runs, which may be chance). Starting at the floor itself, it made no difference that could be measured.
 - **Braking harder than speeding up.** No clear benefit, and more lean.
 - **Tilting the camera down more than 15°.** At 20° and 25° the person was lost more often.
 
 One of those 12 runs without the changes came within 3.4 m of the person, inside the 4 m limit. In a wind this strong, do not count on the limit.
+
+### Climbing back to the height floor, December 27, 2026
+
+Calibrating the camera showed that it sees about 103° across and 75° up and down, not the 62.2° by 48.7° the runs above assumed. The same strong-wind run (11 m/s, turbulence 8), 36–55 s, repeated with the measured lens:
+
+| | Without climbing back, 17 runs | Climbing back, 23 runs |
+|---|---|---|
+| Person in view, average (worst run) | 99.9 % (98 %) | 99.9 % (98 %) |
+| Closest to the person, average (worst run) | 4.9 m (4.0 m) | 5.0 m (4.1 m) |
+| Lowest height, average (worst run; the floor is 3.0 m) | 2.8 m (2.4 m) | 3.0 m (2.9 m) |
+
+With the wider view, climbing back no longer costs aim, so `behaviour.floor_climb_rate` is on in `config/pi5.yaml`. The figures do not include the first seconds after take-over, where the drone can still dip below the floor. At 15 m/s with turbulence 12 it dips below the floor either way (2.2 m at worst with it, 1.9 m without) and in 2 of 10 runs came within 4 m of the person: do not fly near people in that.
+
+A camera turned on its side was tried too. With this lens it gained nothing at 11 m/s, so it was left out.
 
 ### Watch a run
 

@@ -157,6 +157,8 @@ class BehaviourConfig:
     search_ahead_deg: float = 20.0      # a target lost within this angle of straight ahead is waited for first,
     search_wait_s: float = 1.5          # for this long, before turning to look elsewhere
     min_alt_m: float = 2.5              # never descend below this height above the take-off point
+    floor_climb_rate: float = 0.0       # m/s: climb back this fast when a gust has pushed the drone to the floor. 0: off
+    floor_margin_m: float = 0.3         # start climbing back this far above the floor
     max_alt_m: float = 30.0             # never climb above this
     battery_min_pct: float = 20.0       # stop following below this; the pilot brings it home. 0: off
     battery_min_v: float = 0.0          # the same, by pack voltage. 0: off
