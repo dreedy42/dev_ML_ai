@@ -21,7 +21,7 @@ pip install -r requirements.txt
 pytest
 ```
 
-All 158 tests should pass, in about 40 seconds. They need no camera and no drone. `pytest -m "not slow"` skips the 15-second simulation test.
+All the tests should pass, in one to two minutes. They need no camera and no drone. `pytest -m "not slow"` skips the 15-second simulation test.
 
 ## Try it
 
@@ -44,7 +44,7 @@ All 158 tests should pass, in about 40 seconds. They need no camera and no drone
 
 In the window, `q` quits and `r` drops the target so the next one in the middle of the picture is picked. Add `--no-display` to run without a window and `--max-frames N` to stop after N frames.
 
-Each run writes a CSV to `logs/` with one row per frame: detections, the locked target, its bearing and distance, the drone's lean and height, the command, the behaviour state and the loop time. Add `--record` to save the overlay video beside it.
+Each run writes a CSV to `logs/` with one row per frame: detections, the locked target, its bearing and distance, the drone's lean and height, the command, the behaviour state and the loop time. Add `--record` to save the overlay video beside it (AVI, which can still be opened after a power cut; VLC plays it).
 
 To get the YOLO model: `pip install ultralytics`, then `yolo export model=yolov8n.pt format=onnx imgsz=640`.
 
@@ -97,7 +97,7 @@ For a slower, plain-English tour of the code, start with the [code guide](../COD
 
 ## Results in the simulation
 
-The simulated person walks for 70 seconds: 12 s north, a 90° turn, 12 s east, a 6 s stop, then jogs back towards the drone at 2.4 m/s. The drone starts 8 m behind at 3.5 m height and is told to hold 8 m. The camera sees each picture two frames late and the wind pushes the drone about. Commands from `python scripts/simulate.py`:
+The simulated person walks for 70 seconds: 12 s north, a 90° turn, 12 s east, a 6 s stop, then jogs back towards the drone at 2.4 m/s. The drone starts 8 m behind at 3.5 m height and is told to hold 8 m. The camera sees each picture two frames late and the wind pushes the drone about. These numbers are from before December 28, with a 62° lens and a 3 m/s speed limit. `python scripts/simulate.py` now flies with the drone's own settings (`config/pi5.yaml`: the measured lens, 2 m/s), so its numbers differ; `--seed` changes the wind. Somebody jogging away at 2.4 m/s gets away from a drone limited to 2 m/s.
 
 | Run | Target in view | Distance error, median | Distance error, 95 % | Closest | Pointing error, 95 % |
 |---|---|---|---|---|---|
@@ -118,7 +118,7 @@ It is a check of this code, not of the aircraft: there are no aerodynamics, moto
 
 ## Results against ArduPilot SITL
 
-`scripts/sitl_follow.py` flies the same code against ArduCopter's software-in-the-loop simulator (the stable SITL build from firmware.ardupilot.org). Here the drone is ArduPilot's own flight code: its GUIDED mode, velocity controller and position estimate. The follow code talks to it over MAVLink with sending switched on, as it will on the drone. Only the camera picture is drawn, from where ArduPilot says the drone is and how it leans. A second link plays the pilot.
+`scripts/sitl_follow.py` flies the same code against ArduCopter's software-in-the-loop simulator (the stable SITL build from firmware.ardupilot.org). Here the drone is ArduPilot's own flight code: its GUIDED mode, velocity controller and position estimate. The follow code talks to it over MAVLink with sending switched on, as it will on the drone. Only the camera picture is drawn, from where ArduPilot believes the drone is and how it leans, so bad GPS or a disturbed compass does not show up in this test. A second link plays the pilot.
 
 One 68-second run on ArduCopter 4.7.3, 2,040 frames, December 23, 2026:
 
@@ -199,6 +199,7 @@ What changed:
 
 - **Unsure detections keep a track alive.** A box scoring between `yolo.low_conf` and `yolo.conf` can continue a steady track it overlaps, but never starts one. The idea is from [ByteTrack](https://github.com/FoundationVision/ByteTrack) (Zhang et al., MIT).
 - **Somebody seen next to the target is not the target**, and a returning person has to look right three times running. Both ideas are from [capstone-robot-follow](https://github.com/HellWalker-hub/capstone-robot-follow) (MIT).
+- **Since December 28,** anybody seen apart from the target while the target is in plain view is ruled out for the rest of the lock, and a target that was only covered for a moment is taken back. In a new and harder set of made-up cases (10 kinds, 120 runs each) the time on the wrong person fell from 16.6 % to 2.6 %, and the time on the right one rose from 73 % to 84 %.
 - **The first look is kept.** The stored look follows the light, but the one from the moment of the lock never drifts.
 
 The code here is our own; only the ideas are borrowed. One cost: when a person is half hidden, an unsure box is short too, so the distance from their height is off by more (5.8 m instead of 5.0 m, 95 % of the time). The check against the angle to the head (see the safety rules) is there for this.
@@ -211,15 +212,20 @@ The summary at the end of a run and the CSV give the numbers to watch: `work_ms`
 
 ## Safety rules in the code
 
-- Nothing is sent without `--live`.
+- Nothing is sent without `--live`. `mavlink.live: true` in a settings file is refused without it.
+- **Set `GUID_TIMEOUT` to 1.0 on the flight controller** (Mission Planner, full parameter list). It is how long ArduCopter flies on at the last speed when the commands stop, for example because the Pi has lost power. At the default of 3 s that was 7.8 m of travel at 2 m/s in SITL, more than the distance to the person allows; at 1 s it was 3.7 m. The program reads it with `--live` and warns when it is higher.
+- When the program ends in any way it can notice (Ctrl+C, `kill`, a closed terminal, a lost SSH session, an error), its last command is to stop. To let a run survive a lost SSH session, start it in `tmux` or with `nohup`.
+- If the AI HAT does not answer within `hailo.timeout_ms` (200 ms), the drone holds still and the next picture is tried; after 1 s without an answer the run ends.
 - With `--live`, commands go out only while the vehicle is in GUIDED mode and its heartbeat is arriving. Switching out of GUIDED on the radio takes control back. ArduPilot also ignores these commands outside GUIDED.
 - The code never arms, takes off, lands or changes mode.
 - It never moves towards the target inside `follow.min_range_m` and never descends below `behaviour.min_alt_m`.
+- **Handed over between 1 m and the height floor, it climbs by itself** (to about 3.3 m with `config/pi5.yaml`), also when nobody is in view or the battery is low. Below 1 m it does not, so it never takes off.
 - When the pack stays below `behaviour.battery_min_v` for `battery_low_s`, or the charge falls below `battery_min_pct`, it holds still, and stays holding even if the battery reading recovers, until the pilot switches out of GUIDED.
 - It stops sending when the flight controller's own heartbeat stops. Heartbeats from other devices on the same link (a camera, a gimbal) do not count.
 - If a live camera stops sending pictures, the drone is told to hold still; after `camera.dropout_s` (1 s) the run ends. The Pi camera is never waited for longer than `camera.read_timeout_s` (0.2 s) at a time, so a frozen camera cannot freeze the program.
 - If the flight controller's height is missing or older than `mavlink.height_timeout_s` (1 s), the drone holds still, because the height limits cannot work without it. The code keeps asking for the height, and following carries on when it returns.
-- If the low-voltage stop is switched on but no voltage arrives, the program prints a warning. It does not stop the follow.
+- The same goes for its attitude (lean and heading).
+- If the low-voltage stop is switched on but no voltage arrives, or it stops arriving, the program prints a warning. It does not stop the follow.
 - A person's distance is worked out twice: from how tall they look, and from the angle down to their head and the drone's height. The nearer answer limits how far the drone closes in, so a person with hidden legs is not approached. With part of the person outside the picture, the drone does not move closer at all. This assumes level ground, and a height reading that is 0.5 m too low can leave the drone several metres farther back than wanted. Marker following does not use it.
 - Target lost: it turns towards where the target was last seen for a few seconds, without moving, then holds still. If the target was nearly straight ahead it waits 1.5 s before turning, because a gust has probably just tipped the camera off it.
 - Each time the pilot switches into GUIDED, the target is picked afresh.
@@ -234,7 +240,7 @@ Every setting and its default is in `followdrone/config.py`. `config/default.yam
 
 - **On the drone.** The picamera2 source is written and tested against a stand-in for the library, not against the real camera.
 - **Check the distances with a tape.** The camera was calibrated on December 27, 2026 (`config/pi5.yaml`): the lens sees about 103° across and 75° up and down, not the 62° assumed before, which made people read about 1.4 times too far. Still assumed and not measured: the camera's 15° downward tilt and the person's height of 1.70 m. Do not fly a follow before people standing at taped marks read right. The numbers are for this picture size, sensor mode and rotation; calibrate again if any of them changes.
-- **Person detector on the AI HAT+ 2.** Written (`detector.type: hailo_yolo`), with CLIP for recognising the target and a VLM for look-alike ties; not yet run on the real chip. See [HAILO.md](HAILO.md) and `config/pi5_hailo.yaml`.
+- **Person detector on the AI HAT+ 2.** Written (`detector.type: hailo_yolo`), with CLIP for recognising the target and a VLM for look-alike ties (bench only: refused with `--live`). See [HAILO.md](HAILO.md) and `config/pi5_hailo.yaml`.
 - **ArduPilot SITL with the real camera.** The loop has been flown against SITL with a drawn camera picture (above). Next is the same run with the Pi and the real camera pointed at a screen or a person.
 - **Radar.** The parser matches the manual's frame format; it has not seen a real module yet.
 - **Gains.** Tuned in the simulation and checked in SITL. They will need checking again in flight.

@@ -88,3 +88,12 @@ def test_the_drone_stops_following_by_voltage_before_the_flight_controllers_fail
     for name in ("pi5.yaml", "pi5_yolo.yaml", "pi5_hailo.yaml"):
         b = load_config(f"config/{name}").behaviour
         assert b.battery_min_v == 21.4 and b.battery_min_pct == 0
+
+
+@pytest.mark.parametrize("path", sorted(CONFIG.glob("pi5*.yaml")), ids=lambda p: p.name)
+def test_every_drone_config_keeps_the_limits(path):
+    cfg = load_config(path)
+    assert (cfg.behaviour.min_alt_m, cfg.behaviour.max_alt_m, cfg.follow.min_range_m) == (3.0, 20.0, 4.0)
+    assert cfg.mavlink.heartbeat_timeout_s <= 2.5 and cfg.mavlink.height_timeout_s <= 1.0
+    assert cfg.mavlink.live is False and cfg.hailo.timeout_ms <= 200
+    assert cfg.mavlink.rate_hz >= cfg.camera.fps
