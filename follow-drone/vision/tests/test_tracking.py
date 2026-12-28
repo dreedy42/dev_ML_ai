@@ -165,7 +165,7 @@ def test_a_lock_that_drifts_on_to_somebody_else_is_dropped():
         sel.update([tk(320, i)], scene([(320, RED)]), i / 30)
     for i in range(30, 60):                                          # track 7 is now on a BLUE person
         out = sel.update([tk(320, i)], scene([(320, BLUE)]), i / 30)
-    assert out is None and 7 in sel.banned
+    assert out is None and sel.status == "looking"
 
 
 def unsure(cx, **k):

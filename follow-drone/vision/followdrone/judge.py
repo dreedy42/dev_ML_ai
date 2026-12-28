@@ -70,10 +70,11 @@ def compose(reference: np.ndarray, crops: List[np.ndarray], tile: int = 168) -> 
 
 def parse_answer(text: str, n: int) -> Optional[int]:
     """The panel the model picked, as an index into the candidates (0-based), or None."""
-    m = re.search(r"\d+", str(text))
-    if m is None:
+    # only a bare number counts: "none of the 3 panels" must not become panel 3
+    m = re.fullmatch(r"\W*(?:the\s+)?(?:answer\s*(?:is\s*)?:?\s*)?(?:panel\s*)?(\d+)\W*", str(text), re.I)
+    if m is None or "-" in str(text):
         return None
-    k = int(m.group())
+    k = int(m.group(1))
     return k - 1 if 1 <= k <= n else None
 
 

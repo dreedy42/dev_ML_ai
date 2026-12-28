@@ -40,17 +40,20 @@ class TargetSelector:
         self.template: Optional[np.ndarray] = None      # the target's look now, following changes in light
         self.first_look: Optional[np.ndarray] = None    # and at the lock, which never drifts
         self.matched = (None, 0)                # the candidate that has looked right, and how many times running
-        self.beside = set()                     # tracks that were in view together with the target: not the target
+        self.beside = set()                     # tracks seen apart from the target while it was in plain view: not the target
+        self.crossed = set()                    # tracks that touched it since: the two may have swapped
+        self.clear_view = False                 # this picture shows the target itself, alone and looking right
         self.last: Optional[Track] = None
         self.lost_since: Optional[float] = None
-        self.doubt_since: Optional[float] = None
-        self.banned = set()                     # tracks that turned out to be somebody else
+        self.doubt_s = 0.0                      # how long it has looked wrong, counting only views that were checked
+        self.doubt_at: Optional[float] = None   # the last such view
         self.gave_up = False
         self.status = "no target"
 
     # ------------------------------------------------------------------ the three situations
     def update(self, tracks: List[Track], frame, t: float) -> Optional[Track]:
         by_id = {k.id: k for k in tracks}
+        self.clear_view = False
 
         # situation 1: locked on, and that track still exists. Keep it, unless it has stopped
         # looking like the target (the tracker can slide on to another person after a crossing)
@@ -58,17 +61,15 @@ class TargetSelector:
             target = by_id.get(self.locked_id)
             if target is not None and (target.coasting or self._still_the_target(frame, target, tracks, t)):
                 self.last, self.lost_since = target, None
-                if not target.coasting:
-                    self.beside = {k.id for k in tracks if k.id != target.id and k.confirmed and not k.coasting
-                                   and overlap(k.box, target.box) < 0.05}
+                self._note_neighbours(target, tracks)
                 self.status = "coasting" if target.coasting else "locked"
                 return target
             if target is not None:
                 # the track is alive but has drifted on to somebody else
-                self.banned.add(target.id)
-                self.beside = set()             # the two may have swapped, so the one beside it may be the target
+                self.beside -= self.crossed     # the two may have swapped, so the one it met may be the target
             self.matched = (None, 0)
-            self.locked_id, self.seeking, self.lost_since, self.doubt_since = None, True, t, None
+            self.locked_id, self.seeking, self.lost_since, self.doubt_s = None, True, t, 0.0
+            self.doubt_at = None
 
         # situation 2: the target's track is gone. Wait for a new track that looks like it,
         # for up to reacquire_s, then give up
@@ -78,7 +79,7 @@ class TargetSelector:
                 self.status = "gave up"
                 return None
             fresh = [k for k in tracks if k.confirmed and not k.coasting
-                     and k.id not in self.banned and k.id not in self.beside]
+                     and k.id not in self.beside]
             found = self._recognise(fresh, frame)
             if found is None:
                 self.status = "looking"
@@ -88,17 +89,29 @@ class TargetSelector:
             return found
 
         # situation 3: no target yet. Lock on to a steady track (by default the most central one)
-        ready = [k for k in tracks if k.confirmed and not k.coasting and k.age_s >= self.cfg.lock_after_s]
-        if not ready:
+        # Choose first, then wait for that one to be steady: one missed detection must not hand the
+        # lock to somebody else
+        steady = [k for k in tracks if k.confirmed]
+        target = self._first_choice(steady, frame) if steady else None
+        if target is None or target.coasting or target.age_s < self.cfg.lock_after_s:
             self.status = "no target"
             return None
-        target = self._first_choice(ready, frame)
         self.locked_id, self.last = target.id, target
         self.status = "locked"
         self._still_the_target(frame, target, tracks, t)       # takes the first picture of it
+        self._note_neighbours(target, tracks)
         return target
 
     # ------------------------------------------------------------------ helpers
+    def _note_neighbours(self, target: Track, tracks: List[Track]):
+        """Remember who is certainly not the target, and who may have swapped tracks with it."""
+        others = [k for k in tracks if k.id != target.id]
+        if self.clear_view:                     # the target is on its own track, so everybody else is somebody else
+            self.crossed = set()
+            self.beside |= {k.id for k in others if k.confirmed and not k.coasting
+                            and overlap(k.box, target.box) < 0.05}
+        self.crossed |= {k.id for k in others if overlap(k.box, target.box) >= 0.05}
+
     def _first_choice(self, tracks: List[Track], frame) -> Track:
         if self.cfg.policy == "largest":
             return max(tracks, key=lambda k: k.w * k.h)
@@ -115,25 +128,31 @@ class TargetSelector:
         False when the track has looked like somebody else for longer than `audit_s`: after two
         people cross, the tracker can come out the other side holding the wrong one.
         """
+        alone = not any(k.id != target.id and overlap(k.box, target.box) > 0.05 for k in tracks)
         if self.appearance is None or frame is None:
+            self.clear_view = alone
             return True
-        if any(k.id != target.id and overlap(k.box, target.box) > 0.05 for k in tracks):
+        if not alone:
             return True                 # somebody is in front of or behind it: this view proves nothing
         sig = self.appearance.embed(frame, target.box)
         if sig is None:
             return True
         if self.template is None:
             self.template = self.first_look = sig
+            self.clear_view = True
             return True
         alike = self._alike(sig)
         if alike >= self.cfg.min_similarity - self.cfg.audit_slack:
-            self.doubt_since = None
+            self.doubt_s, self.doubt_at = 0.0, None
             if alike >= self.cfg.min_similarity:        # a doubtful view must not teach us a new look
+                self.clear_view = True
                 self.template = self.template + self.cfg.template_rate * (sig - self.template)
             return True
-        if self.doubt_since is None:
-            self.doubt_since = t
-        return t - self.doubt_since <= self.cfg.audit_s
+        # a gap without any check (coasting, somebody in front) says nothing, so it counts for little
+        if self.doubt_at is not None:
+            self.doubt_s += min(t - self.doubt_at, self.cfg.audit_s / 2.0)
+        self.doubt_at = t
+        return self.doubt_s <= self.cfg.audit_s
 
     def _alike(self, sig) -> float:
         """How much a view looks like the target, now or as it was at the lock."""
@@ -142,7 +161,9 @@ class TargetSelector:
     def _recognise(self, candidates: List[Track], frame) -> Optional[Track]:
         if not candidates:
             return None
-        if self.appearance is None or self.template is None or frame is None:
+        if self.appearance is not None and self.template is None:
+            return None                 # lost before it was ever seen clearly: nobody can be recognised as it
+        if self.appearance is None or frame is None:
             # nothing to recognise it by: only take a track that starts where the target vanished
             if self.last is None:
                 return None
@@ -166,9 +187,10 @@ class TargetSelector:
             return None
         if len(scored) > 1 and scored[0][0] - scored[1][0] < self.cfg.margin:
             # two look-alikes: do not guess. A slower judge may decide, otherwise wait
-            if self.resolve is not None:
-                chosen = self.resolve(frame, [k for _s, _i, k in scored], self.template)
-                return next((k for _s, _i, k in scored if k.id == chosen), None)
+            tied = [k for s, _i, k in scored if s >= self.cfg.min_similarity and scored[0][0] - s < self.cfg.margin]
+            if self.resolve is not None and len(tied) > 1:
+                chosen = self.resolve(frame, tied, self.template)
+                return next((k for k in tied if k.id == chosen), None)
             return None
         # one lucky view is not enough: the same candidate has to look right several times running
         best = scored[0][2]
