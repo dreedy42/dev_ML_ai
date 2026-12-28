@@ -147,6 +147,7 @@ def sheet(rgb, mask, care, tris, cam, out_png, crop=None):
 
 
 if __name__ == "__main__":
+    os.makedirs(OUT, exist_ok=True)
     names = sys.argv[1:] or list(PHOTO)
     PARTS, ASSY = as_photographed()
     ml = cadkit.meshes(PARTS, ASSY, "As photographed", tol=0.25, ang=0.5)

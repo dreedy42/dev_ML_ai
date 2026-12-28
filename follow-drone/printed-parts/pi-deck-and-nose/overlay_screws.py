@@ -11,7 +11,8 @@ from cadquery import Vector
 from PIL import Image, ImageDraw, ImageFont
 import cadkit, model as M, nose_opts as NO
 M.build()
-cams = json.load(open("../../cad/results/own_photo_cameras.json"))   # fitted by cad/match_own_photos.py; TARGET = (-40.0, 0.0, 25.0)
+cams = json.load(open("../../cad/results/own_photo_cameras.json"))   # fitted by cad/match_own_photos.py; the cameras look at TARGET
+TARGET = np.array((-40.0, 0.0, 25.0))
 meas = json.load(open("results/screws_measured_from_photos.json"))   # from photo_measure.py
 key = sys.argv[1] if len(sys.argv) > 1 else "4"
 D = [d for d in NO.OPTIONS if d.key == key][0]
