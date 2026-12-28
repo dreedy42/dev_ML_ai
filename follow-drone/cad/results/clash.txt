@@ -1,4 +1,4 @@
-170 placed parts, 313 pairs tested, 30 sharing more than 1.0 mm3
+170 placed parts, 332 pairs tested, 29 sharing more than 1.0 mm3
     433.5 mm3  Frame/Battery pad  <->  Battery strap rear  
     365.1 mm3  Frame/Battery pad  <->  Battery strap front  
      86.2 mm3  Capacitor  <->  XT60 lead/XT60 lead wire -  
@@ -15,13 +15,12 @@
       6.3 mm3  Frame/Battery pad  <->  MAVLink serial lead  
       6.3 mm3  Frame/Top plate  <->  MAVLink serial lead  
       6.0 mm3  Frame/Battery pad  <->  Frame/Neck post screw L top  
+      3.7 mm3  Camera/Camera ribbon connector  <->  Camera cable  
       3.7 mm3  Frame/Battery pad  <->  Frame/Neck post screw R top  
-      3.3 mm3  GPS mast bracket  <->  Receiver antenna  
       2.8 mm3  Motor wires FR  <->  Stack/ESC/ESC board  
       2.8 mm3  Motor wires RR  <->  Stack/ESC/ESC board  
       2.8 mm3  Motor wires RL  <->  Stack/ESC/ESC board  
       2.8 mm3  Motor wires FL  <->  Stack/ESC/ESC board  
-      2.6 mm3  Camera/Camera ribbon connector  <->  Camera cable  
       2.4 mm3  Stack/Flight controller/FC connectors  <->  GPS lead  
       2.2 mm3  Stack/Spacers and nuts  <->  MAVLink serial lead  
       1.2 mm3  Stack/Flight controller/FC connectors  <->  MAVLink serial lead  

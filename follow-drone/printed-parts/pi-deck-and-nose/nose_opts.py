@@ -27,6 +27,8 @@ def lcyl_n(y, u, r, n0, n1):
 
 
 class Design:
+    CAM_TURN = 0             # 180 where the camera goes in the right way up: its connector and ribbon at the bottom
+
     def __init__(self, key, title, radar=True, cam_y=None, deck="plate", t_deck=3.0, t_face=3.0,
                  trim=False, boss_l=2.0, half_w=30.0, rear_x=2.0, bar=7.0, xf=None):
         self.key, self.title = key, title
@@ -248,8 +250,9 @@ class Design:
 
     def camera_and_radar(self):
         out = []
+        turn = Location(Vector(0, 0, 0), Vector(1, 0, 0), self.CAM_TURN)
         for inst, ref, loc in M.ASSY["Arducam IMX219 autofocus camera"]:
-            out.append(("Camera/" + inst, M.PARTS[ref][0].moved(self.face_loc() * Location(Vector(0, self.Y_CAM, B.U_CAM)) * loc)))
+            out.append(("Camera/" + inst, M.PARTS[ref][0].moved(self.face_loc() * Location(Vector(0, self.Y_CAM, B.U_CAM)) * turn * loc)))
         if self.radar:
             for inst, ref, loc in M.ASSY["HLK-LD2450 radar (optional)"]:
                 yc = self.radar_yc()
@@ -382,3 +385,179 @@ class OpenSlideDesign(Design):
 
 
 OPTIONS.append(OpenSlideDesign("4C", "X deck, radar slides in open, held by an M3 bolt and nut", deck="x", trim=True))
+
+class SlideBothDesign(OpenSlideDesign):
+    """Option 4C with the camera held the same way as the radar: no screws (20 Dec, David: "instead of the screw,
+    i want it to slide in the same way that the radar chip did").
+
+    The camera board (25 x 24 mm, 1 mm thick) stays exactly where it was, flat on the face's front. It drops in from
+    above, with its two side edges in grooves that are closed at the bottom, so it rests there under its own weight
+    and the ribbon leaves upwards through the slot the face already has. The grooves run nearly straight up when the
+    part is printed deck-down, so they need no support. The four M2 pilot holes stay, in case a screw is wanted.
+    """
+    CAM_T = 1.0              # camera board thickness
+    CAM_SLOT = 1.35          # groove depth out of the face: board + 0.35
+    CAM_LIP = 1.0            # how far each groove covers the board's side edge (its screw holes start 0.9 mm in)
+    CAM_SIDE = 0.25          # clearance beside each edge
+    CAM_FR = 1.4             # rail material in front of the groove
+    CAM_SEAT = 0.2           # the board rests this far below its screwed position at most
+
+    def face_part(self):
+        f = super().face_part()
+        hw, hh = B.CAM_BOARD[0] / 2, B.CAM_BOARD[1] / 2
+        yc, uc = self.Y_CAM, B.U_CAM
+        RN = self.CAM_SLOT + self.CAM_FR
+        seat = uc - hh - self.CAM_SEAT
+        for s, y_out in ((-1, self.Y_FACE[0]), (1, self.Y_END)):
+            edge = yc + s * hw                                   # the board's side edge
+            y_in = edge - s * self.CAM_LIP                       # the lip reaches this far over the board
+            f = f.union(lbox(0, RN, min(y_out, y_in), max(y_out, y_in), self.U_BOT, 4.0))
+            g0, g1 = sorted((edge + s * self.CAM_SIDE, y_in - s * 0.5))
+            f = f.cut(lbox(-0.01, self.CAM_SLOT, g0, g1, seat, 5.0))
+        return f
+
+    def camera_slide_check(self, others=()):
+        """Volume the camera overlaps the part (and anything in `others`) with as it is lifted out, every 2 mm."""
+        part = self.build().val()
+        cam = [s for n, s in self.camera_and_radar() if n.startswith("Camera")]
+        out = []
+        for du in range(0, 31, 2):
+            mv = self.face_loc() * Location(Vector(0, 0, du)) * self.face_loc().inverse
+            v = sum(part.intersect(c.moved(mv)).Volume() for c in cam)
+            w = sum(o.intersect(c.moved(mv)).Volume() for c in cam for o in others)
+            out.append((du, round(v, 3), round(w, 3)))
+        return out
+
+
+OPTIONS.append(SlideBothDesign("4D", "X deck, radar and camera both slide in, no camera screws", deck="x", trim=True))
+
+
+class SlideBothLooseDesign(SlideBothDesign):
+    """Option 4D after its first print (20 Dec, David: "there is a clearance issue ... i needed to use a drill for it
+    to even slide in"). His photo shows the camera board jammed crooked and standing proud of the deck top: the parts on
+    its back reach nearly edge to edge, but the face was only open 16 mm wide behind it, and the grooves were a
+    0.35 mm fit.
+
+    Here the face is open behind the whole board except a 1.2 mm ledge under each side edge and a 1 mm ledge under its
+    bottom edge, and the grooves are looser all round. The screw bosses go with the opening: this one is slide-in only.
+    """
+    CAM_SLOT = 1.9           # groove depth out of the face: board + 0.9
+    CAM_LIP = 0.8            # front lip over each side edge
+    CAM_SIDE = 0.5           # clearance beside each edge
+    CAM_SEAT = 0.3
+    CAM_LEDGE = 1.2          # face left behind each side edge of the board
+    CAM_FOOT = 1.0           # face left behind the board's bottom edge
+
+    def face_part(self):
+        f = super().face_part()
+        hw, hh = B.CAM_BOARD[0] / 2, B.CAM_BOARD[1] / 2
+        yc, uc = self.Y_CAM, B.U_CAM
+        w = hw - self.CAM_LEDGE
+        return f.cut(lbox(-self.t_face - self.boss_l - 6, 0.01, yc - w, yc + w, uc - hh + self.CAM_FOOT, 5.0))
+
+
+OPTIONS.append(SlideBothLooseDesign("4E", "X deck, radar and camera slide in, camera opening and grooves loosened",
+                                    deck="x", trim=True))
+
+
+class SlideBothSnugDesign(SlideBothLooseDesign):
+    """Option 4E after its print (21 Dec, David: "cable fits weird cant fully seat wo bending the cable ... needs to be
+    like a little tighter to seat, less than 1mm ... on the radar the slide print quality is poor").
+
+    Ribbon: the camera's connector sat level with the deck top, so the ribbon's stiff end stood above the deck and the
+    ribbon had to fold hard over the deck's edge. Here the camera sits CAM_DROP lower on the face and the deck has a
+    longer opening behind it with a sloped rear edge: the stiff end stays inside the opening and the ribbon curves back.
+    Camera grooves: 0.45 mm shallower and 0.4 mm narrower in total than 4E.
+    Radar: the bottom groove's floor is its ceiling as printed, and was a flat lying 15 deg off level. It is peaked
+    here (60 deg flanks), so it prints as two walls. The board's edge sits 0.35 mm deeper on the flanks. The rest of
+    the ragged rail is a print-settings matter (slower outer walls, thinner layers), not geometry.
+    """
+    CAM_SLOT = 1.45
+    CAM_SIDE = 0.3
+    CAM_DROP = 5.0           # camera this much lower on the face than before
+    CHUTE = 9.0              # deck opening for the ribbon, this far behind the face's back
+    ROOF = math.tan(math.radians(60))          # slope of the bottom groove's peaked floor
+
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k)
+        self.U_CAM -= self.CAM_DROP
+        self.U_BOT -= self.CAM_DROP
+        self.LENS = (0.0, self.Y_CAM, self.LENS[2] - self.CAM_DROP)
+
+    def _dropped(self):
+        d = self
+
+        class _Ctx:
+            def __enter__(self):
+                self.old = (B.U_CAM,)
+                B.U_CAM = d.U_CAM
+
+            def __exit__(self, *exc):
+                B.U_CAM, = self.old
+        return _Ctx()
+
+    def face_part(self):
+        with self._dropped():
+            f = super().face_part()
+        # peak the floor of the radar's bottom groove (its ceiling as printed): two 60 deg flanks instead of a flat
+        y0, y1 = self.Y_END, self.Y_FACE[1]
+        ub, _ = self.edges_u()
+        n0 = self.N_BACK - 0.2
+        n1 = n0 + self.SLOT
+        fl = ub - 0.3
+        sec = cq.Workplane("XZ").polyline([(n0, fl + 0.01), (n1, fl + 0.01), ((n0 + n1) / 2, fl - self.SLOT / 2 * self.ROOF)]).close()
+        return f.cut(sec.extrude(-((y1 + 1) - (y0 + B.END))).translate(Vector(0, y0 + B.END, 0)))
+
+    def build(self):
+        with self._dropped():
+            body = super().build()
+        t = math.radians(self.TILT)
+        XF, ZT, Z0, T = self.XF, self.Z_DECKTOP, self.Z_DECK0, self.t_face
+        xb = XF - T / math.cos(t)                       # face's back at deck-top height
+        w = B.CAM_BOARD[0] / 2 - self.CAM_LEDGE
+        x0 = xb - self.CHUTE
+        # opening through the deck, rear edge sloped 45 deg so the ribbon leaves over a ramp, not a corner
+        sec = cq.Workplane("XZ").polyline([(x0, Z0 - 1), (xb + 0.5, Z0 - 1), (xb + 0.5, ZT + 1), (x0 - (ZT - Z0) - 2, ZT + 1)]).close()
+        return body.cut(sec.extrude(-2 * w).translate(Vector(0, self.Y_CAM - w, 0))).clean()
+
+    def camera_and_radar(self):
+        with self._dropped():
+            return super().camera_and_radar()
+
+
+OPTIONS.append(SlideBothSnugDesign("4F", "X deck, camera lower with a ribbon ramp, snugger camera grooves, peaked radar groove",
+                                   deck="x", trim=True))
+
+
+class SlideBothRibbonDownDesign(SlideBothSnugDesign):
+    """Option 4F after its print (23 Dec, David: "the camera when in it stretches it a bit its too skinny, also if the
+    camera is the right way up the cable hits the mount", then "make the bottom have a bar so it doesn't flex").
+    Grooves 26.4 mm wide (board 25 mm), the face open below the camera so the ribbon leaves downwards, and a 3 mm bar
+    under that slot tying both side rails together. The camera is drawn the right way up, connector and ribbon at the
+    bottom; it also fits the other way up (check_opts.py checks both)."""
+    CAM_SIDE = 0.70
+    CAM_LIP = 1.20
+    CAM_SLOT = 1.70
+    BAR_H = 3.0
+    CAM_TURN = 180
+
+    def turn_camera(self, turn):
+        """Which way up the camera goes: 180 the right way up, 0 with the connector on top. Moves the lens with it."""
+        self.CAM_TURN = turn
+        lens = B.CAM_BOARD[1] / 2 - 9.46                       # lens to board centre, away from the connector
+        self.LENS = (0.0, self.Y_CAM, self.U_CAM + (lens if turn else -lens))
+
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k)
+        self.turn_camera(self.CAM_TURN)
+
+    def face_part(self):
+        f = super().face_part()
+        hw, hh = B.CAM_BOARD[0] / 2, B.CAM_BOARD[1] / 2
+        w = hw - self.CAM_LEDGE
+        top = self.U_CAM - hh + self.CAM_FOOT + 0.01
+        y0, y1 = self.Y_CAM - hw - 2.0, self.Y_CAM + hw + 2.0
+        f = f.union(lbox(-self.t_face, self.CAM_SLOT + self.CAM_FR, y0, y1, self.U_BOT - self.BAR_H, self.U_BOT))
+        return f.cut(lbox(-self.t_face - self.boss_l - 6, 0.01, self.Y_CAM - w, self.Y_CAM + w, self.U_BOT, top))
+
+OPTIONS.append(SlideBothRibbonDownDesign("4G", "X deck, camera grooves widened, ribbon can leave downwards", deck="x", trim=True))

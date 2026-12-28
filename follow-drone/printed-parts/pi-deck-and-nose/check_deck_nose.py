@@ -124,5 +124,5 @@ if steep.any():
 for k, v in out.items():
     print(f"{k:38s} {v}")
 json.dump(out, open("results/deck_nose_checks.json", "w"), indent=1, default=str)
-cq.exporters.export(cq.Workplane().add(flat), "stl/Pi deck with camera and radar nose (solid).stl", tolerance=0.01, angularTolerance=0.1)
+cq.exporters.export(cq.Workplane().add(flat), "stl/superseded/Pi deck with camera and radar nose (solid).stl", tolerance=0.01, angularTolerance=0.1)
 print("STL written")

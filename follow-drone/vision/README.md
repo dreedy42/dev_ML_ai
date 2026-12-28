@@ -8,7 +8,7 @@ camera -> detector -> multi-target tracker -> target lock -> controller -> behav
                                         how the target looks   drone's lean, height and speed from the flight controller
 ```
 
-Today it runs on a PC with a webcam, a video file, a built-in test scene, or a **closed-loop simulation** in which a person walks and the real code follows them. It has not run on the drone's computer yet, and nothing has flown.
+Today it runs on a PC with a webcam, a video file, a built-in test scene, or a **closed-loop simulation** in which a person walks and the real code follows them. The whole program has not run on the drone's computer yet. The drone flies by hand, but this code has not flown it.
 
 ## Set up (Windows, VS Code)
 

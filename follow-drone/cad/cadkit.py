@@ -5,11 +5,24 @@ ASSY:  assembly name -> [(instance name, part-or-assembly name, cadquery Locatio
 """
 import itertools
 import math
+import os
 import numpy as np
 from numba import njit
 from PIL import Image
 from scipy.optimize import minimize
 from cadquery import Location, Vector
+
+
+def font_path(bold=False):
+    """A TrueType font for the labels on the pictures: DejaVu Sans (Linux), Segoe UI (Windows) or Arial (Mac)."""
+    names = ("DejaVuSans-Bold.ttf", "segoeuib.ttf", "Arial Bold.ttf") if bold else ("DejaVuSans.ttf", "segoeui.ttf", "Arial.ttf")
+    folders = ("/usr/share/fonts/truetype/dejavu", os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts"),
+               "/System/Library/Fonts/Supplemental")
+    for n in names:
+        for f in folders:
+            if os.path.exists(os.path.join(f, n)):
+                return os.path.join(f, n)
+    raise FileNotFoundError("no label font found: add one to cadkit.font_path")
 
 
 # ------------------------------------------------------------------ assembly tree

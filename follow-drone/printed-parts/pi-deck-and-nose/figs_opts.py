@@ -9,7 +9,7 @@ from PIL import Image, ImageDraw, ImageFont
 import cadkit, model as M, nose_opts as NO, deck_nose as B
 
 PARTS, ASSY = M.build()
-REPL = ("Pi deck", "Nose camera mount", "Camera", "Radar (optional)", "Deck spacers", "Deck screw", "Camera cable")
+REPL = ("Pi deck", "Nose camera mount", "Camera", "Radar", "Deck spacers", "Deck screw")
 HIDE = ("Battery", "Strap", "Raspberry", "AI HAT", "Active Cooler", "Pi 5", "Pi power", "MAVLink", "Remote ID", "HAT screws", "GPS")
 base = [m for m in cadkit.meshes(PARTS, ASSY, "Follow Drone 7-inch", tol=0.15, ang=0.35) if not m[0].startswith(REPL)]
 cols = {"Camera board": (0.08, 0.40, 0.18), "Camera autofocus motor": (0.75, 0.75, 0.78), "Camera lens": (0.1, 0.1, 0.12),
@@ -33,8 +33,8 @@ def tile(part, mounted, label, sub, W=760, H=560, view=(1.0, 0.5, 0.75), zoom=2.
     return im
 
 
-BOLD = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 27)
-FONT = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 23)
+BOLD = ImageFont.truetype(cadkit.font_path(bold=True), 27)
+FONT = ImageFont.truetype(cadkit.font_path(), 23)
 
 if __name__ == "__main__":
     res = json.load(open("results/options_checks.json"))

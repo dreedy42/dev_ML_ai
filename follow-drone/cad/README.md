@@ -1,6 +1,6 @@
 # Follow drone: CAD model
 
-The whole aircraft as code. `model.py` builds every part with [CadQuery](https://github.com/CadQuery/cadquery), and the other scripts check the result and export it. This is revision 6.
+The whole aircraft as code. `model.py` builds every part with [CadQuery](https://github.com/CadQuery/cadquery), and the other scripts check the result and export it. This is revision 6, last updated on 23 December 2026 to match the parts on the drone.
 
 The method behind it is written up in the [CAD modelling guide](../docs/CAD_modeling_guide.md). The parts designed to be 3D-printed have their own folder: [`../printed-parts`](../printed-parts/).
 
@@ -8,16 +8,23 @@ The method behind it is written up in the [CAD modelling guide](../docs/CAD_mode
 
 | File | What it is |
 |---|---|
-| [`step/FollowDrone_7in_v6_grouped.step`](step/FollowDrone_7in_v6_grouped.step) | The full drone. Opens in SolidWorks, Fusion, FreeCAD or Onshape with part names and colours, in five groups that can each be hidden. 18 MB. |
+| [`step/FollowDrone_7in_v6_grouped.step`](step/FollowDrone_7in_v6_grouped.step) | The full drone. Opens in SolidWorks, Fusion, FreeCAD or Onshape with part names and colours, in five groups that can each be hidden. 19 MB. |
 | [`step/Chimera7_ECO_frame_only_v6.step`](step/Chimera7_ECO_frame_only_v6.step) | The frame alone, for designing parts that mount on it. 9 MB. |
-| [`step/printed_parts_v6/`](step/printed_parts_v6/) | Each printed part on its own: nose options 4, 4C and 9, the solid nose, and the GPS bracket. Each sits where it goes on the drone, on the same origin as the full model, so any of them can replace option 4C in an assembly. |
+| [`step/printed_parts_v6/`](step/printed_parts_v6/) | Each printed part on its own: nose option 4G and GPS bracket D3, the two on the model. The ones they replaced are in its `superseded/` folder (nose options 4, 4C and 9, the solid nose, GPS bracket C flush). Each sits where it goes on the drone, on the same origin as the full model, so an older one can be dropped into an assembly to compare. |
 | [`viewer/FollowDrone_v6_3D_viewer.html`](viewer/FollowDrone_v6_3D_viewer.html) | The same model in one web page. Download it and open it in a browser; it works offline. 5 MB. |
 
 The five groups in the STEP file: frame, motors and propellers, electronics and sensors, battery and straps, printed parts.
 
+## What changed on 23 December
+
+- **Nose option 4G** replaces 4C. The camera slides into two side grooves with no screws, sits 5 mm lower and the right way up, and its ribbon leaves through a slot at the bottom. The radar's M3×30 bolt and nut are drawn too.
+- **GPS bracket D3** replaces C flush, which cracked. The GPS sits in the bracket's one-way rim, so the foam pad under it is gone.
+- **Pi power.** The regulator is a Matek BEC12S-PRO, now drawn at its real size (35 × 24 × 5.5 mm). It feeds the Pi through a USB-C cable instead of a lead to the header pins.
+- **The nose comes closer to a propeller:** 8.7 mm from the front-left one, where option 4 left 13.5 mm. Its face is longer on that side to hold the radar bolt.
+
 ## What changed in revision 6
 
-- **The printed parts are in the model.** The nose shown is option 4C (X deck, camera, and the radar sliding into open grooves, held by an M3 bolt and nut; before that it was option 4, with a zip tie), which replaces the revision 5 Pi deck, nose camera mount and deck spacers. The GPS bracket is C flush, the one printed. Both are built by the scripts in `../printed-parts`, so the model and the printed files cannot drift apart.
+- **The printed parts are in the model.** The nose replaces the revision 5 Pi deck, nose camera mount and deck spacers. The nose and the GPS bracket are built by the scripts in `../printed-parts`, so the model and the printed files cannot drift apart.
 - **The front screws are where the photos put them.** The two front posts and the two nose posts now sit at the positions measured on David's top and front photos: front pair at x 46.1 mm, 19.8 mm apart; nose pair at x 80.6 mm, 36.0 mm apart (the averages of the two photos). The camera plates, nose tip and slots moved back 5.1 mm with the nose posts.
 - **The Pi stack moved back 2.7 mm**, because the printed deck sits on the real screws. The battery moved back the same amount, so the gap between them stays 1.7 mm.
 - **Four M3×12 deck screws** are drawn in the posts, and the camera cable is routed to the Pi's camera socket from the board edge, clear of the fan.
@@ -27,22 +34,22 @@ The five groups in the STEP file: frame, motors and propellers, electronics and 
 
 | Check | Result | Script | Output |
 |---|---|---|---|
-| Published and measured dimensions | 30 of 30 within tolerance | `verify.py` | [`results/verify.txt`](results/verify.txt) |
+| Published and measured dimensions | 31 of 31 within tolerance | `verify.py` | [`results/verify.txt`](results/verify.txt) |
 | Frame outline against the maker's 8 product photos | Overlap 0.86 to 0.91 | `match.py` | [`results/match.txt`](results/match.txt) |
 | Frame against David's 4 photos of his own frame | Overlap 0.58 to 0.77 (frame and motors only; loose wires, props and background left out) | `match_own_photos.py` | [`results/match_own_photos.txt`](results/match_own_photos.txt) |
-| Collisions | 170 placed parts, 313 pairs tested, 30 share more than 1 mm³. Four are meant to (the deck screws threading into their posts). The other 26 are soft parts and wires: straps, the rubber battery pad, motor wires, power, serial, GPS and camera leads, and the receiver antenna where it is tied to the GPS bracket. None is between two rigid parts. | `clash.py` | [`results/clash.txt`](results/clash.txt) |
-| Printed nose options on this frame | 10 of 10 pass: no overlap, screw shanks clear, nothing in the camera's view, nothing printed in mid-air | `../printed-parts/pi-deck-and-nose/check_opts.py` | [`../printed-parts/pi-deck-and-nose/results/options_checks.json`](../printed-parts/pi-deck-and-nose/results/options_checks.json) |
+| Collisions | 170 placed parts, 332 pairs tested, 29 share more than 1 mm³. Four are meant to (the deck screws threading into their posts). The other 25 are soft parts and wires: straps, the rubber battery pad, and motor, power, serial, GPS and camera leads. None is between two rigid parts. | `clash.py` | [`results/clash.txt`](results/clash.txt) |
+| Printed nose options on this frame | 15 of 15 pass: no overlap, screw shanks clear, nothing in the camera's view, nothing printed in mid-air | `../printed-parts/pi-deck-and-nose/check_opts.py` | [`../printed-parts/pi-deck-and-nose/results/options_checks.json`](../printed-parts/pi-deck-and-nose/results/options_checks.json) |
 
 `verify.py` also prints propeller clearances, cable and strap lengths, mass, balance and flight time, and saves them to `facts.json`. The figures and the viewer read their numbers from that file. The main ones:
 
 | | Revision 6 |
 |---|---|
-| Size (length × width × height) | 340 × 417 × 109 mm |
-| Mass without battery / with battery | 864 g / 1203 g |
-| Centre of mass | 12.1 mm ahead of the centre of thrust |
-| Nearest thing to a propeller | the nose, 13.5 mm from the front-right propeller |
+| Size (length × width × height) | 340 × 417 × 107 mm |
+| Mass without battery / with battery | 873 g / 1212 g |
+| Centre of mass | 12.8 mm ahead of the centre of thrust |
+| Nearest thing to a propeller | the nose, 8.7 mm from the front-left propeller |
 | Camera | 15° below level; nothing on the drone in its view |
-| Hover power / flight time on 6S 2000 mAh | 237 W / 7.9 to 9.0 min of hovering, from EMAX's thrust table. Plan on 6 to 7 min flights. |
+| Hover power / flight time on 6S 2000 mAh | 240 W / 7.8 to 8.9 min of hovering, from EMAX's thrust table. Plan on 6 to 7 min flights. |
 
 The photo overlap on David's photos is lower than on the maker's because his are phone photos of a bare frame on a table, with wires loose and the battery standing on its edge. They were used to place things and to measure the four front screws, not to measure the outline. The side-on photo fits worst (0.58): from that angle a small error in the camera fit moves the outline a lot.
 
@@ -54,7 +61,7 @@ The photo overlap on David's photos is lower than on the maker's because his are
 - **The frame's flat outlines** (arms, battery pad, slots) come from `ref/trace.json`, traced from the maker's top-view photo and scaled to the published 327 mm wheelbase.
 - **Bought parts** are simple blocks at their published sizes, with the features that decide fit: mounting holes, connectors, tall components.
 - **Orange parts** are the ones to print: the Pi deck with its camera and radar nose, and the GPS bracket.
-- **The printed parts are imported** from `../printed-parts`. The deck is built where its design puts it and then slid back by `PART_DX` (−2.7 mm) to sit on the measured screws. `NOSE_OPTION` picks which of the ten options is shown.
+- **The printed parts are imported** from `../printed-parts`. The deck is built where its design puts it and then slid back by `PART_DX` (−2.7 mm) to sit on the measured screws. `NOSE_OPTION` in `model.py` picks which nose is shown, and `CURRENT` in `../printed-parts/gps-bracket/gps_mast_v2.py` picks the GPS bracket.
 
 ## Run it
 
@@ -67,7 +74,11 @@ python check_grouped.py step/FollowDrone_7in_v6_grouped.step step/Chimera7_ECO_f
 python export_printed_parts.py   # one STEP file per printed part, in step/printed_parts_v6/
 python export.py            # writes mesh.pkl for the renderer, and an ungrouped STEP file
 python share_viewer.py      # the one-page 3D viewer in viewer/
+python viewer_pictures.py   # the main picture and the exploded view, taken from the viewer with Edge, Chrome or Chromium
+python figs.py              # the five labelled pictures (needs mesh.pkl from export.py)
 ```
+
+The pictures go to `../docs/images/`. The iFLIGHT lettering on the frame is drawn with a font from the PC the script runs on, so those letters differ a little between Windows and Linux. Nothing else does.
 
 Three scripts need files that are not in this repository:
 
@@ -77,14 +88,15 @@ Three scripts need files that are not in this repository:
 
 `trace3.py` is kept to show how `ref/trace.json` was made. It needs the top-view product photo and does not need to be run again.
 
-`figs.py` drew the five annotated pictures in `../docs/images/` for revision 4. It still labels the revision 5 deck and nose mount, so it has not been rerun; the main picture, `render.png`, is revision 6.
-
 ## Still estimates
 
 Measure these on the real frame before printing or buying anything that depends on them:
 
 - **The four front screws.** Revision 6 uses positions measured in two photos. The two photos agree to within about 2 mm, so take the averages as about ±1 mm. The printed noses have slots to take up the difference. Calipers across the screw centres would settle it.
 - **Camera plates.** The side-on photo suggests the two camera plates may reach a few millimetres further forward than in the model. They are not used by the printed nose, but check them before designing anything that goes near them.
+- **Nose to the front-left propeller.** 8.7 mm in the model. Turn the propeller by hand past the nose before the first flight with it on.
+- **The regulator's place.** Its size is the maker's; where it sits in the rear bay is a guess.
+- **The inside of the GPS.** The heights of its board and parts are estimates. Set straight on the D3 platform, its board reaches only 0.6 mm below the top of the rim, so any tape under it has to be thin.
 - **Battery to Pi deck.** 1.7 mm in the model. The battery moved back 2.7 mm with the Pi in revision 6; if it rubs on the real drone, slide it back a little more.
 - **Bay width at the ESC.** 44.2 mm in the model against a 44.0 mm board. The 0.2 mm of spare room comes from photos.
 - **Rear battery-strap slot.** Traces at 14 mm long; the strap is drawn 20 mm wide.

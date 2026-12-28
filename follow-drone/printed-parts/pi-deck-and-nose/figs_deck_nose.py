@@ -17,8 +17,8 @@ cols = {"Camera board": (0.08, 0.40, 0.18), "Camera autofocus motor": (0.75, 0.7
         "Camera ribbon connector": M.CREAM, "Radar board": (0.03, 0.18, 0.12), "Radar antenna patches": M.GOLD, "Radar chip": M.CHIP}
 for name, s in D.camera_and_radar():
     ml.append(mesh(s, cols.get(name.split("/")[1], (0.3, 0.3, 0.3)), name, 0.1))
-font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 28)
-bold = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 30)
+font = ImageFont.truetype(cadkit.font_path(), 28)
+bold = ImageFont.truetype(cadkit.font_path(bold=True), 30)
 views = [((1.0, 0.75, 0.6), 1.15, None, "Whole drone"),
          ((1.0, -0.55, 0.25), 2.6, (100.0, 0.0, 28.0), "Nose: camera (right) and radar (left), tilted 15 deg down"),
          ((0.0, 1.0, 0.05), 2.3, (90.0, 0.0, 30.0), "From the left: face clears the camera plates, 15 mm above the bumpers"),
