@@ -14,10 +14,13 @@ signature), and two signatures can be compared: 1.0 means the same look, 0.0 not
 """
 from __future__ import annotations
 
+import time
 from typing import Callable, Optional, Sequence
 
 import cv2
 import numpy as np
+
+from .hailo import ChipError
 
 
 def crop_box(frame, box: Sequence[float], x_keep=(0.2, 0.8), y_keep=(0.15, 0.6)):
@@ -54,6 +57,8 @@ class HsvHistogram:
             return None
         hsv = cv2.cvtColor(patch, cv2.COLOR_BGR2HSV)
         hue, sat, val = (hsv[:, :, i].ravel() for i in range(3))
+        # red is hue 179 and hue 0: move the bins half a bin along, so it falls inside one and not on the seam
+        hue = (hue.astype(np.int32) + 90 // self.bins[0]) % 180
         parts = [
             np.histogram(hue, bins=self.bins[0], range=(0, 180), weights=sat.astype(np.float32))[0],
             np.histogram(sat, bins=self.bins[1], range=(0, 256))[0],
@@ -75,12 +80,20 @@ class CallableEmbedding:
 
     def __init__(self, encode: Callable[[np.ndarray], np.ndarray]):
         self.encode = encode
+        self.failed, self.rest_until = 0, 0.0
 
     def embed(self, frame, box) -> Optional[np.ndarray]:
         patch = crop_box(frame, box, x_keep=(0.0, 1.0), y_keep=(0.0, 1.0))
         if patch is None:
             return None
-        v = np.asarray(self.encode(patch), dtype=np.float32).ravel()
+        if time.monotonic() < self.rest_until:
+            return None
+        try:
+            v = np.asarray(self.encode(patch), dtype=np.float32).ravel()
+        except ChipError:                # an extra check only: no opinion, and do not hold the loop up again soon
+            self.failed += 1
+            self.rest_until = time.monotonic() + 1.0
+            return None
         n = float(np.linalg.norm(v))
         return v / n if n > 0 else None
 

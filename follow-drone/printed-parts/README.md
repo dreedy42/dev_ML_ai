@@ -126,7 +126,7 @@ Each script prints its results and saves them in `results/`:
 | Check | What it measures | Script |
 |---|---|---|
 | Fit | Overlap with every other part of the drone model (0 for every part here), gaps to the camera plates and posts, room for the screws and the screw thread left in the standoffs | `check_deck_nose.py`, `check_opts.py`, `gps-bracket/check_v2.py` |
-| Camera view | Every part of the drone and the propeller discs, tested against the camera's 62.1 × 46.5° view out to 1 m | `check_deck_nose.py`, `check_opts.py` |
+| Camera view | Every part of the drone and the propeller discs, tested against the camera's measured 103 × 75° view out to 1 m | `check_deck_nose.py`, `check_opts.py` |
 | Propellers | Clearance from the part to each propeller disc, in plan view at propeller height | same |
 | Printing | The part is sliced the way the printer will slice it (0.2 mm layers, a 0.1 mm grid). Every region of a layer with nothing under it in the layer below is listed. All the parts here have none. Overhangs steeper than about 50° are listed too: on these parts they are short bridges over windows. | `pi-deck-and-nose/island_check.py` |
 | Screws in photos | Screw heads found in the photos and traced back to the frame along the fitted camera rays | `pi-deck-and-nose/photo_measure.py`, `overlay_screws.py` |

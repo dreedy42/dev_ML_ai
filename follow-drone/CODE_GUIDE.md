@@ -51,7 +51,9 @@ All in [`vision/followdrone/`](vision/followdrone/). Each file starts with a doc
 | `controller.py` | The three PID loops and the feed-forward. | `FollowController`, `Pid`, `Command` |
 | `behaviour.py` | Follow, search, hold, and the safety limits. | `Behaviour` |
 | `mavlink_io.py` | Talking to ArduPilot: commands out, state in. | `MavlinkVehicle`, `DryRunVehicle` |
-| `telemetry.py` | The overlay and the CSV log. | `draw_overlay`, `RunLog` |
+| `telemetry.py` | The overlay, the live page's numbers and the CSV log. | `draw_overlay`, `live_state`, `RunLog` |
+| `people.py` | Short, lasting numbers for everybody in view, for the page and the overlay only. | `People` |
+| `stream.py` | Serves the live page (`web/live.html`) and sends it each picture with its numbers. | `LiveView` |
 | `app.py` | The loop that joins everything, and the command-line options. | `run`, `main` |
 | `sim.py` | A pretend world: a walking person and a drone that moves like a quadcopter, with the real code in the loop. | `simulate` |
 | `calibration.py` | Measuring the real camera from chessboard pictures. | `calibrate` |
@@ -104,12 +106,18 @@ ArduPilot only acts on these messages in GUIDED mode, and the code also refuses 
 | Never arms, takes off, lands or changes mode | `mavlink_io.py` (there is no code for it) |
 | Sends only with `--live`, only in GUIDED, only while ArduPilot's own heartbeat is arriving | `MavlinkVehicle.send`, `poll` |
 | Never moves towards the target inside 4 m (`follow.min_range_m`) | `FollowController.step` |
+| Does not close in on a person who is partly hidden or cut off by the picture edge | `FollowController._distance` |
+| Holds still when the height or the attitude is missing or old | `MavlinkVehicle.alt_m`, `attitude_ok`, `Behaviour.step` |
+| Holds still when the AI HAT does not answer | `HailoNetwork.run`, `app.run` |
+| Climbs back to `behaviour.min_alt_m` when pushed or handed over below it (not below 1 m) | `Behaviour.limit` |
+| Warns when `GUID_TIMEOUT` on the flight controller is above 1 s | `MavlinkVehicle.poll` |
+| Never waits long for a frozen camera | `Picamera2Source.read` |
 | Never descends below `behaviour.min_alt_m` or climbs above `max_alt_m` | `Behaviour._limit` |
-| Battery below `battery_min_pct`: holds still until the pilot takes over, even if the reading recovers | `Behaviour.step` |
+| Battery below `battery_min_v` for `battery_low_s`, or below `battery_min_pct`: holds still until the pilot takes over, even if the reading recovers | `Behaviour.step` |
 | Target lost: turns to look for 8 s at most, never more than one full turn, then holds | `Behaviour.step` |
 | Two people who look alike: does not guess | `TargetSelector._recognise` |
 | Camera stops: holds still, then ends the run | `app.run` |
-| On exit, sends one last zero command | `MavlinkVehicle.close` |
+| On exit, also when the terminal closes, sends one last zero command before anything else | `app.run`, `MavlinkVehicle.close` |
 
 And one rule the pilot must follow: **centre the throttle stick before switching out of GUIDED.** LOITER reads a low stick as "descend"; in ArduPilot's simulator that landed the drone hard.
 
@@ -117,12 +125,12 @@ And one rule the pilot must follow: **centre the throttle stick before switching
 
 Open the repository folder (File > Open Folder) and pick a Python that has `vision/requirements.txt` installed, with the interpreter button at the bottom right. On David's laptop, the **Open the code in VS Code** file in the Follow Drone folder on the Desktop does both: it opens this project with the Python already set up in `Downloads\follow-drone\.venv`.
 
-- **Tests:** the flask icon on the left (Testing), then run all. 73 should pass.
+- **Tests:** the flask icon on the left (Testing), then run all. All of them should pass.
 - **Terminal** (Terminal > New Terminal), then:
 
 ```
 cd follow-drone\vision
-python -m pytest                              # all the tests, about 25 s
+python -m pytest                              # all the tests, one to two minutes
 python scripts\simulate.py --display          # watch the code follow a simulated person
 python scripts\simulate.py --all              # every walking pattern, scored
 python -m followdrone.app --source synthetic  # the whole loop on a drawn test scene

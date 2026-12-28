@@ -63,6 +63,8 @@ for module, need in (("serial", "radar"), ("pymavlink", "flight controller link"
         report("OK", module, f"for the {need}")
     except ImportError:
         report("WARN", module, f"not installed: only needed for the {need}")
+    except Exception as e:      # there but broken, for example built for another numpy
+        report("FAIL", module, f"installed but does not load: {e}")
 
 if args.config:
     try:
@@ -74,13 +76,18 @@ if args.config:
         while time.monotonic() - t0 < 5.0 and got < 30:
             frame_now, _t = source.read()
             if frame_now is not None:
+                if frame is None:
+                    t0 = time.monotonic()               # do not count the camera's start-up
                 frame, got = frame_now, got + 1
+        took = time.monotonic() - t0
         source.release()
         if frame is None:
             report("FAIL", "camera", f"'{cfg.camera.source}' opened but gave no frames in 5 s")
+        elif got < 30 and getattr(source, "live", False):
+            report("FAIL", "camera", f"'{cfg.camera.source}' gave only {got} pictures in 5 s")
         else:
             h, w = frame.shape[:2]
-            rate = got / max(time.monotonic() - t0, 1e-3)
+            rate = (got - 1) / max(took, 1e-3)
             report("OK", "camera", f"'{cfg.camera.source}' gives {w} x {h}, about {rate:.0f} frames a second")
     except Exception as e:      # any failure here is the answer the user needs
         report("FAIL", "camera", str(e))

@@ -22,7 +22,9 @@ p.add_argument("--seconds", type=float, default=70.0)
 p.add_argument("--gust", type=float, default=SimConfig.gust, help="wind push, m/s^2")
 p.add_argument("--lag", type=int, default=SimConfig.latency_frames, help="camera delay in frames")
 p.add_argument("--hfov", type=float, help="camera field of view in degrees (default: the config's)")
-p.add_argument("--config", help="settings file to start from (default: the built-in defaults)")
+p.add_argument("--config", default=str(pathlib.Path(__file__).resolve().parents[1] / "config" / "pi5.yaml"),
+               help="settings file to fly with (default: the drone's, config/pi5.yaml)")
+p.add_argument("--seed", type=int, default=SimConfig.seed, help="which random wind: try several")
 p.add_argument("--display", action="store_true", help="show what the drone's camera sees")
 p.add_argument("--all", action="store_true", help="run every walking pattern")
 p.add_argument("--plot", help="save a plot of the run to this PNG (needs matplotlib)")
@@ -30,13 +32,17 @@ args = p.parse_args()
 
 
 def one(path):
-    cfg = sim_config(load_config(args.config) if args.config else None)
+    cfg = sim_config(load_config(args.config))
     if args.hfov:
-        cfg.camera.hfov_deg = args.hfov
-    return simulate(cfg, SimConfig(duration_s=args.seconds, path=path, gust=args.gust, latency_frames=args.lag),
+        cam = cfg.camera
+        cam.hfov_deg, cam.fx, cam.fy, cam.cx, cam.cy, cam.dist = args.hfov, 0.0, 0.0, 0.0, 0.0, []   # not the calibrated lens
+    return simulate(cfg, SimConfig(duration_s=args.seconds, path=path, gust=args.gust, latency_frames=args.lag, seed=args.seed),
                     display=args.display), cfg
 
 
+cfg = load_config(args.config)
+print(f"{pathlib.Path(args.config).name}: top speed {cfg.follow.forward.limit} m/s, floor {cfg.behaviour.min_alt_m} m, "
+      f"lens {args.hfov or cfg.camera.hfov_deg:.0f} deg, wind {args.gust}, seed {args.seed}")
 if args.all:
     for path in ("walk", "zigzag", "stop_go", "jog"):
         rep, _ = one(path)

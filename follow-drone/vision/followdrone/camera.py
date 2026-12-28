@@ -14,13 +14,35 @@ from __future__ import annotations
 
 import math
 import os
+import sys
+import threading
 import time
+from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 import cv2
 import numpy as np
 
 from .config import CameraConfig
+
+
+@lru_cache(maxsize=8)
+def lens_limit(dist: tuple) -> tuple:
+    """How far from the middle the distortion formula can be used: (undistorted, distorted) distance, focal length 1.
+
+    The formula is a polynomial fitted to the pictures of the chessboard. For a wide lens it turns round
+    somewhere outside them: further out would then land nearer the middle, and something beyond the edge
+    of the picture would seem to be inside it.
+    """
+    k1, k2, k3 = dist[0], dist[1], dist[4] if len(dist) > 4 else 0.0
+    r = np.linspace(0.0, 5.0, 5001)
+    bent = r * (1 + k1 * r ** 2 + k2 * r ** 4 + k3 * r ** 6)
+    turns = np.flatnonzero(np.diff(bent) <= 0)
+    if not len(turns):
+        return math.inf, math.inf
+    end = int(0.95 * turns[0])                  # a little before it, where the formula is still well behaved
+    return float(r[end]), float(bent[end])
 
 
 @dataclass
@@ -39,6 +61,10 @@ class Intrinsics:
     def normalize(self, u: float, v: float) -> tuple:
         """Pixel to the point on the plane one unit in front of the lens, with distortion removed."""
         if self.dist:
+            # past the lens formula's limit there is no answer, and OpenCV returns a wrong one: use the limit
+            x, y = (u - self.cx) / self.fx, (v - self.cy) / self.fy
+            k = min(1.0, lens_limit(self.dist)[1] / max(math.hypot(x, y), 1e-9))
+            u, v = self.cx + k * x * self.fx, self.cy + k * y * self.fy
             pt = cv2.undistortPoints(np.array([[[u, v]]], dtype=np.float64), self.K, np.array(self.dist, dtype=np.float64))
             return float(pt[0, 0, 0]), float(pt[0, 0, 1])
         return (u - self.cx) / self.fx, (v - self.cy) / self.fy
@@ -46,6 +72,8 @@ class Intrinsics:
     def pixel(self, x: float, y: float) -> tuple:
         """The opposite of normalize: a point on that plane to its pixel, distortion added."""
         if self.dist:
+            k = min(1.0, lens_limit(self.dist)[0] / max(math.hypot(x, y), 1e-9))
+            x, y = k * x, k * y
             pts, _ = cv2.projectPoints(np.array([[x, y, 1.0]]), np.zeros(3), np.zeros(3), self.K,
                                        np.array(self.dist, dtype=np.float64))
             return float(pts[0, 0, 0]), float(pts[0, 0, 1])
@@ -65,6 +93,10 @@ class Intrinsics:
         """
         w, h = width or cfg.width, height or cfg.height
         if cfg.fx > 0:
+            if ((cfg.cx and abs(cfg.cx / cfg.width - 0.5) > 0.08)
+                    or (cfg.cy and abs(cfg.cy / cfg.height - 0.5) > 0.08)):
+                raise ValueError(f"camera.fx, fy, cx, cy are not for {cfg.width} x {cfg.height} pictures: "
+                                 "calibrate at this size, or scale them with it")
             sx, sy = w / float(cfg.width), h / float(cfg.height)
             return Intrinsics(fx=cfg.fx * sx, fy=(cfg.fy or cfg.fx) * sy,
                               cx=(cfg.cx or cfg.width / 2.0) * sx, cy=(cfg.cy or cfg.height / 2.0) * sy,
@@ -93,7 +125,8 @@ class OpenCVSource:
             raise RuntimeError(f"could not open camera source '{cfg.source}'")
         self.is_file = cfg.source == "file"
         self.live = not self.is_file            # a live camera can miss a frame and carry on
-        self.file_dt = 1.0 / max(cfg.fps, 1.0)
+        fps = self.cap.get(cv2.CAP_PROP_FPS) if self.is_file else 0.0
+        self.file_dt = 1.0 / (fps if 1.0 <= fps <= 1000.0 else max(cfg.fps, 1.0))
         self.frame_no = 0
 
     def read(self):
@@ -110,32 +143,115 @@ class OpenCVSource:
         self.cap.release()
 
 
+class BigPicture:
+    """The camera's big picture, still in the camera's own memory.
+
+    Copying it out takes a few milliseconds that the follow loop does not have, so that is left to the thread
+    that shows it. The camera has only a few of these buffers: each one is handed back by take() or drop().
+    """
+
+    def __init__(self, request):
+        request.acquire()                       # keep the buffer after the loop has let go of it
+        self.request = request
+        self.lock = threading.Lock()
+
+    def take(self):
+        """The picture as an array, or None when it was already taken or dropped."""
+        with self.lock:
+            request, self.request = self.request, None
+            if request is None:
+                return None
+            try:
+                return request.make_array("main")
+            finally:
+                request.release()
+
+    def drop(self, wait: bool = False):
+        """Hand the buffer back unseen. While it is being taken there is nothing to do; wait: until that is over."""
+        if not self.lock.acquire(blocking=wait):
+            return
+        try:
+            request, self.request = self.request, None
+            if request is not None:
+                request.release()
+        finally:
+            self.lock.release()
+
+
 class Picamera2Source:
     """The Pi camera on a Raspberry Pi 5. Needs the picamera2 library (sudo apt install python3-picamera2).
 
     Frames come in BGR order, as OpenCV expects: picamera2's "RGB888" format is stored B, G, R.
     The time stamp is the sensor's own, so frame-to-frame times are exact even when Python is busy.
+
+    With camera.view_size the camera delivers two sizes of the same picture: the follow code's own and a
+    bigger one for people to look at. Both are made by the Pi's camera hardware. For pictures where
+    want_view is set the big one is then in view, as a BigPicture that whoever shows it has to take or drop.
     """
 
     live = True
 
     def __init__(self, cfg: CameraConfig):
+        if cfg.rotation not in (0, 180):
+            raise ValueError(f"camera.rotation must be 0 or 180, not {cfg.rotation}")
         from picamera2 import Picamera2          # imported here so the rest of the code runs without it
-        self.cam = Picamera2()
+        if cfg.lens_shading:
+            self.cam = Picamera2()
+        else:
+            # the tuning file that belongs to the installed camera software, without its lens part
+            tuning = Picamera2.load_tuning_file("imx219.json")
+            tuning["algorithms"] = [a for a in tuning["algorithms"] if "rpi.alsc" not in a]
+            self.cam = Picamera2(tuning=tuning)
+        extra = {}
+        if cfg.sensor_size:
+            # read the whole sensor and scale down; left alone, picamera2 picks the mode nearest the
+            # output size, and the IMX219's 640 x 480 mode only covers the middle 39 % of the width
+            extra["sensor"] = {"output_size": tuple(cfg.sensor_size)}
+            if cfg.sensor_bit_depth:
+                extra["sensor"]["bit_depth"] = cfg.sensor_bit_depth
+        if cfg.rotation == 180:
+            from libcamera import Transform
+            extra["transform"] = Transform(hflip=1, vflip=1)
+        small = {"size": (cfg.width, cfg.height), "format": "RGB888"}
+        self.stream = "main"
+        self.want_view, self.view = False, None
+        if cfg.view_size:
+            # the second stream may not be the bigger one, so the follow code's picture moves there
+            self.stream, extra["lores"] = "lores", small
         config = self.cam.create_video_configuration(
-            main={"size": (cfg.width, cfg.height), "format": "RGB888"},
-            controls={"FrameRate": float(cfg.fps)}, buffer_count=4)
+            main={"size": tuple(cfg.view_size), "format": "RGB888"} if cfg.view_size else small,
+            controls={"FrameRate": float(cfg.fps)}, buffer_count=6 if cfg.view_size else 4, **extra)
         self.cam.configure(config)
         if cfg.focus_dioptres is not None:
             # a camera that refocuses mid-flight changes its own focal length: lock it for calibration and flight
-            from libcamera import controls
-            self.cam.set_controls({"AfMode": controls.AfModeEnum.Manual, "LensPosition": float(cfg.focus_dioptres)})
+            if "LensPosition" in self.cam.camera_controls:
+                from libcamera import controls
+                self.cam.set_controls({"AfMode": controls.AfModeEnum.Manual, "LensPosition": float(cfg.focus_dioptres)})
+            else:
+                # without its focus motor driver the lens cannot move, so there is nothing to lock
+                print("WARNING: the camera has no focus control, so camera.focus_dioptres is ignored. For the "
+                      "Arducam autofocus IMX219, add ',vcm' to its dtoverlay line in /boot/firmware/config.txt "
+                      "and reboot.", file=sys.stderr)
+        self.read_timeout_s = cfg.read_timeout_s
+        self.job = None                  # the picture being waited for
         self.cam.start()
 
     def read(self):
-        request = self.cam.capture_request()
+        # Never wait without a limit: a camera that has stopped would freeze the whole loop while the
+        # drone flies on at its last speed. After a miss the same job is waited for again; asking
+        # afresh each time would leave pictures nobody hands back, and the camera has only a few buffers.
+        self.view = None
+        if self.job is None:
+            self.job = self.cam.capture_request(wait=False)
         try:
-            frame = request.make_array("main")
+            request = self.job.get_result(timeout=self.read_timeout_s)
+        except (TimeoutError, FutureTimeout):      # two different classes before Python 3.11
+            return None, time.monotonic()
+        self.job = None
+        try:
+            frame = request.make_array(self.stream)
+            if self.want_view and self.stream == "lores":
+                self.view = BigPicture(request)
             stamp_ns = request.get_metadata().get("SensorTimestamp")
         finally:
             request.release()
@@ -143,7 +259,9 @@ class Picamera2Source:
         return frame, t
 
     def release(self):
-        self.cam.stop()
+        # Not cam.stop() first: picamera2 queues that behind the picture still being waited for, so after a
+        # camera failure it would never return. close() ends picamera2's own thread and then stops the camera.
+        self.job = None
         self.cam.close()
 
 

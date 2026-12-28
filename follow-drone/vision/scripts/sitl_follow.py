@@ -3,25 +3,29 @@
 This closes the loop that sim.py leaves open. The drone here is ArduCopter itself: its GUIDED mode,
 its velocity controller, its attitude and EKF. The follow code talks to it over MAVLink exactly as
 it will on the drone (followdrone/mavlink_io.py, with live sending on). Only the camera picture is
-drawn: sim.py's camera draws the walking person from where SITL says the drone is and how it leans.
+drawn: sim.py's camera draws the walking person from where ArduPilot BELIEVES the drone is and how it leans.
+So a position or heading that ArduPilot has wrong (bad GPS, a disturbed compass) does not show up here.
 
 Two MAVLink links:
     pilot   tcp:127.0.0.1:5760 (SERIAL0)   plays the pilot: arms, takes off, flips the mode switch,
-                                            and reads the true position for scoring
+                                            and reads ArduPilot's own position for scoring
     follow  tcp:127.0.0.1:5762 (SERIAL1)   the follow code, as on the drone's companion-computer port
 
 The run, in seconds after following starts:
     0-28     follow the walk (north, a 90 degree turn, east)
     28-33    the pilot switches to LOITER and back: nothing may be sent outside GUIDED
     33-55    back in GUIDED: the target must be picked up again and followed
-    55-65    the battery reads 25 %: the code must stop following and hold
-    65       the pilot lands
+    55-68    the pack reads 21.2 V, under the 21.4 V in config/pi5.yaml: after battery_low_s the
+             code must stop following and hold
+    68       the pilot lands
 
 The pilot link holds the radio sticks in the middle once airborne (RC override), as a pilot would
 before flipping out of GUIDED: SITL has no radio, and LOITER with the throttle stick low descends.
 
 Start SITL first, for example from an ArduPilot checkout:
     sim_vehicle.py -v ArduCopter --no-mavproxy           (or run the arducopter binary directly)
+The bare binary needs BATT_MONITOR 4, FRAME_CLASS 1 and the simulated compass and accelerometer
+offsets from ArduPilot's copter.parm, passed with --defaults.
 then:
     python scripts/sitl_follow.py
 """
@@ -42,6 +46,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from pymavlink import mavutil                                 # noqa: E402
 
 from followdrone.app import run                               # noqa: E402
+from followdrone.config import load_config                    # noqa: E402
 from followdrone.geometry import LEVEL, Attitude, project, rot_z   # noqa: E402
 from followdrone.mavlink_io import MavlinkVehicle             # noqa: E402
 from followdrone.sim import SimCamera, SimConfig, person_path, sim_config   # noqa: E402
@@ -50,11 +55,12 @@ p = argparse.ArgumentParser()
 p.add_argument("--pilot", default="tcp:127.0.0.1:5760")
 p.add_argument("--follow", default="tcp:127.0.0.1:5762")
 p.add_argument("--alt", type=float, default=3.5, help="take-off height, m")
-p.add_argument("--seconds", type=float, default=65.0)
-p.add_argument("--record", metavar="DIR", help="save the camera view with the tracking overlay (mp4) and every frame's state (json) for scripts/make_video.py")
+p.add_argument("--seconds", type=float, default=68.0)
+p.add_argument("--record", metavar="DIR", help="save the camera view with the tracking overlay (avi) and every frame's state (json) for scripts/make_video.py")
 args = p.parse_args()
 
 LOITER_AT, GUIDED_AT, BATTERY_AT = 28.0, 33.0, 55.0
+PACK_V, LOW_V = 24.0, 21.2           # what the pack reads during the follow, then when it runs low
 
 
 def say(text):
@@ -73,12 +79,12 @@ class Pilot:
         self.att = LEVEL
         self.mode = self.c.flightmode
         self.armed = False
-        self.battery_pct = None
-        self.consumed_mah = None
+        self.battery_v = None
+        self.params = {}
         self.sticks_centred = False
         self.t_sticks = 0.0
         m = self.c.mav
-        for msg_id, hz in ((30, 50), (32, 50), (1, 2), (147, 2)):   # ATTITUDE, LOCAL_POSITION_NED, SYS_STATUS, BATTERY_STATUS
+        for msg_id, hz in ((30, 50), (32, 50), (1, 5)):   # ATTITUDE, LOCAL_POSITION_NED, SYS_STATUS
             m.command_long_send(self.c.target_system, self.c.target_component,
                                 mavutil.mavlink.MAV_CMD_SET_MESSAGE_INTERVAL, 0, msg_id, 1e6 / hz, 0, 0, 0, 0, 0)
 
@@ -111,10 +117,10 @@ class Pilot:
             elif k == "HEARTBEAT" and msg.type != mavutil.mavlink.MAV_TYPE_GCS:
                 self.mode = self.c.flightmode
                 self.armed = bool(msg.base_mode & mavutil.mavlink.MAV_MODE_FLAG_SAFETY_ARMED)
-            elif k == "SYS_STATUS" and msg.battery_remaining >= 0:
-                self.battery_pct = msg.battery_remaining
-            elif k == "BATTERY_STATUS" and msg.current_consumed >= 0:
-                self.consumed_mah = msg.current_consumed
+            elif k == "SYS_STATUS" and 0 < msg.voltage_battery < 65535:
+                self.battery_v = msg.voltage_battery / 1000.0
+            elif k == "PARAM_VALUE":
+                self.params[msg.param_id] = msg.param_value
             elif k == "STATUSTEXT":
                 say(f"ArduPilot: {msg.text}")
 
@@ -134,6 +140,15 @@ class Pilot:
     def set_param(self, name, value):
         self.c.mav.param_set_send(self.c.target_system, self.c.target_component, name.encode(), float(value),
                                   mavutil.mavlink.MAV_PARAM_TYPE_REAL32)
+
+    def show_voltage(self, volts):
+        """Make the pack read this voltage by scaling the sensor, which leaves the simulated motors alone."""
+        name = "BATT_VOLT_MULT"
+        if name not in self.params:
+            self.c.mav.param_request_read_send(self.c.target_system, self.c.target_component, name.encode(), -1)
+            self.wait(lambda: name in self.params and self.battery_v, 10, name)
+        self.params[name] *= volts / self.battery_v
+        self.set_param(name, self.params[name])
 
     def take_off(self, alt):
         say("waiting for the EKF and GPS, then arming in GUIDED")
@@ -171,6 +186,9 @@ class SitlWorld:
         self.rot = rot_z(h)[:2, :2]            # the walk is drawn relative to where the drone first points
         self.events = []
         self.done = set()
+
+    def clock(self):
+        return time.monotonic()                # as the Pi camera stamps its pictures, even if this PC falls behind
 
     # the drone, as ArduPilot has it
     @property
@@ -214,12 +232,11 @@ class SitlWorld:
             pl.c.set_mode("GUIDED")
             self.events.append((self.t, "pilot switches back to GUIDED"))
             say("pilot: GUIDED")
-        if self.t >= BATTERY_AT and "battery" not in self.done and pl.consumed_mah:
+        if self.t >= BATTERY_AT and "battery" not in self.done:
             self.done.add("battery")
-            capacity = max(int(pl.consumed_mah / 0.75), 1)      # leaves 25 %
-            pl.set_param("BATT_CAPACITY", capacity)
-            self.events.append((self.t, f"battery set to read 25 % (BATT_CAPACITY {capacity} mAh)"))
-            say(f"battery: BATT_CAPACITY {capacity} mAh, {pl.consumed_mah} mAh used")
+            pl.show_voltage(LOW_V)
+            self.events.append((self.t, f"battery set to read {LOW_V} V"))
+            say(f"battery: reads {LOW_V} V")
 
     def to_level(self, p_world):
         return rot_z(self.psi).T @ (np.asarray(p_world) - self.pos)
@@ -237,16 +254,15 @@ class SitlWorld:
 def main():
     pilot = Pilot(args.pilot)
     say(f"pilot link up, vehicle mode {pilot.mode}")
+    pilot.show_voltage(PACK_V)
     pilot.take_off(args.alt)
 
     logdir = args.record or tempfile.mkdtemp(prefix="sitl_follow_")
     os.makedirs(logdir, exist_ok=True)
-    cfg = sim_config()
+    cfg = sim_config(load_config(str(pathlib.Path(__file__).resolve().parents[1] / "config" / "pi5.yaml")))
     cfg.log.csv, cfg.log.dir = True, logdir
     cfg.log.video = bool(args.record)
     cfg.mavlink.url, cfg.mavlink.live = args.follow, True
-    cfg.behaviour.battery_min_pct = 30.0          # as in config/pi5.yaml
-    cfg.behaviour.min_alt_m = 3.0
     vehicle = MavlinkVehicle(cfg.mavlink)
     say(f"follow link up on {args.follow}, mode {vehicle.mode}")
 
@@ -262,7 +278,7 @@ def main():
         rows.append(dict(t=world.t, n=world.pos[0], e=world.pos[1], alt=-world.pos[2], dist=world.ground_distance(),
                          tn=float(tgt[0]), te=float(tgt[1]), psi=world.psi, vn=float(world.vel[0]), ve=float(world.vel[1]),
                          bearing=math.degrees(world.bearing_error()), tracked=track is not None, in_view=in_view,
-                         speed=math.hypot(world.vel[0], world.vel[1]), mode=pilot.mode, battery=pilot.battery_pct,
+                         speed=math.hypot(world.vel[0], world.vel[1]), mode=pilot.mode, battery=pilot.battery_v,
                          tilt=math.degrees(max(abs(world.attitude.roll), abs(world.attitude.pitch)))))
 
     say("following")
@@ -280,8 +296,8 @@ def main():
         import json
         clean = [{k: (bool(v) if isinstance(v, np.bool_) else float(v) if isinstance(v, (np.floating,)) else v) for k, v in r.items()} for r in rows]
         json.dump({"rows": clean, "events": world.events, "target_range_m": cfg.follow.target_range_m,
-                   "min_range_m": cfg.follow.min_range_m, "fps": cfg.camera.fps,
-                   "video": sorted(glob.glob(os.path.join(logdir, "*.mp4")))[-1]},
+                   "min_range_m": cfg.follow.min_range_m, "fps": cfg.camera.fps, "hfov_deg": cfg.camera.hfov_deg,
+                   "video": sorted(glob.glob(os.path.join(logdir, "*.avi")))[-1]},
                   open(os.path.join(logdir, "run.json"), "w"))
         say(f"recorded to {logdir}")
 
@@ -310,6 +326,9 @@ def report(rows, events, cfg, wall):
     print(f"Pilot to LOITER: last command sent {late[-1]['t'] - LOITER_AT:.2f} s after the switch (ArduPilot ignores them outside GUIDED)"
           if late else "Pilot to LOITER: no command sent after the switch")
     lo = window(rows, LOITER_AT + 1.2, GUIDED_AT)            # a heartbeat may take up to a second to report the switch
+    if not lo:
+        print("The run was too short to test LOITER and what comes after it (needs about 68 s)")
+        return
     print(f"In LOITER, {LOITER_AT + 1.2:.1f}-{GUIDED_AT:.0f} s: commands sent {sum(r['sent'] for r in lo)} of {len(lo)} frames, "
           f"states {sorted(set(r['state'] for r in lo))}, flight controller mode {sorted(set(r['fc_mode'] for r in lo))}, "
           f"height {min(r['alt'] for r in lo):.1f}-{max(r['alt'] for r in lo):.1f} m, top ground speed {max(r['speed'] for r in lo):.2f} m/s")
@@ -323,11 +342,11 @@ def report(rows, events, cfg, wall):
     if hold:
         settled = [r for r in b if r["t"] > hold[0]["t"] + 3.0]
         print(f"Battery low: HOLD {hold[0]['t'] - BATTERY_AT:.1f} s after the battery dropped "
-              f"(battery read {hold[0]['battery']} %); afterwards top ground speed "
+              f"(battery read {hold[0]['battery']} V); afterwards top ground speed "
               f"{max((r['speed'] for r in settled), default=float('nan')):.2f} m/s, "
               f"person {b[-1]['dist']:.1f} m away at the end")
     else:
-        print(f"Battery low: never went to HOLD (battery read {b[-1]['battery'] if b else '?'} %)")
+        print(f"Battery low: never went to HOLD (battery read {b[-1]['battery'] if b else '?'} V)")
     guided = [r for r in rows if r["mode"] == "GUIDED"]
     print(f"Whole run: {len(rows)} frames in {wall:.0f} s, commands sent {sum(r['sent'] for r in rows)}, "
           f"lowest height in GUIDED {min(r['alt'] for r in guided):.1f} m (floor {cfg.behaviour.min_alt_m} m)")

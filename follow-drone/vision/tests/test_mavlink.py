@@ -26,8 +26,14 @@ class PretendVehicle:
         self.conn = mavutil.mavlink_connection(f"tcpin:127.0.0.1:{port}", source_system=1)
         self.custom_mode = LOITER
         self.beating = True
+        self.position = True        # False: height and speed stop, everything else goes on
+        self.attitude = True        # False: the lean and heading stop
+        self.battery_mv = 22200     # None: no battery message at all
+        self.guid_timeout = None    # answered when somebody asks for the parameter
+        self.asked = []             # the message numbers asked for, and the parameters
         self.peripheral = False     # True: a camera on the same system id also sends heartbeats
         self.received = []
+        self.commands = []      # the number of every COMMAND_LONG that arrived
         self.seen = []          # every message type that arrived, for diagnosis
         self.error = None       # an exception that stopped the loop, if any
         self.running = True
@@ -46,9 +52,12 @@ class PretendVehicle:
                     self.conn.mav.srcComponent = m.MAV_COMP_ID_CAMERA
                     self.conn.mav.heartbeat_send(m.MAV_TYPE_CAMERA, m.MAV_AUTOPILOT_INVALID, 0, 0, 0)
                     self.conn.mav.srcComponent = own
-                self.conn.mav.attitude_send(0, 0.1, -0.2, 1.5, 0, 0, 0)
-                self.conn.mav.global_position_int_send(0, 0, 0, 0, 4200, 120, -50, 10, 0)
-                self.conn.mav.sys_status_send(0, 0, 0, 0, 22200, 0, 77, 0, 0, 0, 0, 0, 0)
+                if self.attitude:
+                    self.conn.mav.attitude_send(0, 0.1, -0.2, 1.5, 0, 0, 0)
+                if self.position:
+                    self.conn.mav.global_position_int_send(0, 0, 0, 0, 4200, 120, -50, 10, 0)
+                if self.battery_mv is not None:
+                    self.conn.mav.sys_status_send(0, 0, 0, 0, self.battery_mv, 0, 77, 0, 0, 0, 0, 0, 0)
                 end = time.monotonic() + 0.05
                 while time.monotonic() < end:
                     msg = self.conn.recv_match(blocking=True, timeout=0.01)
@@ -57,6 +66,13 @@ class PretendVehicle:
                     self.seen.append(msg.get_type())
                     if msg.get_type() == "SET_POSITION_TARGET_LOCAL_NED":
                         self.received.append(msg)
+                    elif msg.get_type() == "COMMAND_LONG":
+                        self.commands.append(msg.command)
+                        self.asked.append(int(msg.param1))
+                    elif msg.get_type() == "PARAM_REQUEST_READ":
+                        self.asked.append(msg.param_id)
+                        if self.guid_timeout is not None:
+                            self.conn.mav.param_value_send(b"GUID_TIMEOUT", self.guid_timeout, 9, 1, 0)
         except Exception as e:      # reported by the test instead of dying silently in a thread
             self.error = e
 
@@ -137,6 +153,7 @@ def test_reads_attitude_height_velocity_and_battery_and_stops_when_the_link_goes
         assert vehicle.alt_m == pytest.approx(4.2)
         assert vehicle.velocity == pytest.approx((1.2, -0.5, 0.1))
         assert vehicle.battery_pct == 77
+        assert vehicle.battery_v == pytest.approx(22.2)
         fake.custom_mode = GUIDED
         assert wait_for(lambda: (vehicle.poll(), vehicle.mode == "GUIDED")[1])
         assert vehicle.link_ok and vehicle.send(Command(0.1, 0, 0, 0))
@@ -186,3 +203,96 @@ def test_another_devices_heartbeat_does_not_keep_the_link_alive():
         vehicle.close()
     finally:
         fake.stop()
+
+
+def test_without_live_the_only_thing_sent_is_the_request_for_telemetry():
+    port = free_port()
+    fake = PretendVehicle(port)
+    fake.custom_mode = GUIDED               # even with the mode switch in GUIDED
+    try:
+        vehicle = MavlinkVehicle(MavlinkConfig(url=f"tcp:127.0.0.1:{port}"), heartbeat_timeout_s=3)
+        for _ in range(20):
+            vehicle.poll()
+            assert vehicle.send(Command(vx=1.0, yaw_rate=0.5)) is False
+            time.sleep(0.02)
+        vehicle.close()
+        time.sleep(0.2)
+        assert set(fake.seen) == {"COMMAND_LONG"}, fake.state(vehicle)
+        assert fake.commands == [mavutil.mavlink.MAV_CMD_SET_MESSAGE_INTERVAL] * 3
+    finally:
+        fake.stop()
+
+
+def test_a_height_that_stops_arriving_is_reported_as_missing_and_asked_for_again():
+    port = free_port()
+    fake = PretendVehicle(port)
+    try:
+        vehicle = MavlinkVehicle(MavlinkConfig(url=f"tcp:127.0.0.1:{port}", height_timeout_s=0.3), heartbeat_timeout_s=3)
+        assert wait_for(lambda: (vehicle.poll(), vehicle.alt_m is not None)[1])
+        fake.position = False                                   # heartbeats go on, the height does not
+        assert wait_for(lambda: (vehicle.poll(), vehicle.alt_m is None)[1])
+        assert vehicle.velocity is None and vehicle.link_ok
+        assert wait_for(lambda: (vehicle.poll(), len(fake.commands) >= 6)[1], timeout=4.0), fake.state(vehicle)
+        fake.position = True
+        assert wait_for(lambda: (vehicle.poll(), vehicle.alt_m == pytest.approx(4.2))[1])
+        vehicle.close()
+    finally:
+        fake.stop()
+
+
+@pytest.fixture
+def pair():
+    """A pretend flight controller in GUIDED, and a function that connects to it."""
+    port, made = free_port(), []
+    fake = PretendVehicle(port)
+    fake.custom_mode = GUIDED
+
+    def connect(**kw):
+        made.append(MavlinkVehicle(MavlinkConfig(url=f"tcp:127.0.0.1:{port}", **kw), heartbeat_timeout_s=3))
+        return made[-1]
+    yield fake, connect
+    for v in made:
+        v.close()
+    fake.stop()
+
+
+def test_a_missing_attitude_is_noticed_and_asked_for_again(pair):
+    fake, connect = pair
+    fake.attitude = False
+    vehicle = connect(height_timeout_s=0.5)
+    assert wait_for(lambda: (vehicle.poll(), vehicle.alt_m is not None)[1])
+    assert vehicle.attitude_ok is False
+    assert wait_for(lambda: (vehicle.poll(), fake.asked.count(30) >= 2)[1], timeout=4.0), fake.state(vehicle)
+    fake.attitude = True
+    assert wait_for(lambda: (vehicle.poll(), vehicle.attitude_ok)[1])
+
+
+@pytest.mark.parametrize("then", [None, 0])          # the message stops, or says "not measured"
+def test_an_old_battery_voltage_is_not_believed(pair, monkeypatch, then):
+    fake, connect = pair
+    monkeypatch.setattr("followdrone.mavlink_io.BATTERY_TIMEOUT_S", 0.4)
+    vehicle = connect()
+    assert wait_for(lambda: (vehicle.poll(), vehicle.battery_v == 22.2)[1])
+    fake.battery_mv = then
+    assert wait_for(lambda: (vehicle.poll(), vehicle.battery_v is None)[1])
+    assert vehicle.alt_m is not None
+
+
+@pytest.mark.parametrize("seconds, warns", [(3.0, True), (1.0, False)])
+def test_a_long_guid_timeout_is_warned_about_once(pair, capsys, seconds, warns):
+    fake, connect = pair
+    fake.guid_timeout = seconds
+    vehicle = connect(live=True)
+    assert wait_for(lambda: (vehicle.poll(), vehicle.guid_timeout_s is not None)[1], timeout=3.0), fake.state(vehicle)
+    vehicle.poll()
+    assert capsys.readouterr().err.count("GUID_TIMEOUT") == warns
+    assert "PARAM_SET" not in fake.seen                       # only ever read
+
+
+def test_an_unknown_guid_timeout_is_warned_about_once(pair, capsys):
+    fake, connect = pair
+    vehicle = connect(live=True)
+    for _ in range(6):
+        vehicle.t_param = -1e9
+        vehicle.poll()
+    assert capsys.readouterr().err.count("could not read GUID_TIMEOUT") == 1

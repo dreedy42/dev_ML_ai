@@ -146,7 +146,8 @@ for i, r in enumerate(rows):
     cv2.circle(over, pe, int(want * S), (70, 110, 80), 2, cv2.LINE_AA)
     h = r["psi"]
     wedge = [de]
-    for a in np.linspace(h - math.radians(31), h + math.radians(31), 16):
+    half = math.radians(run.get("hfov_deg", 62) / 2)
+    for a in np.linspace(h - half, h + half, 16):
         wedge.append(to_map(r["n"] + 14 * math.cos(a), r["e"] + 14 * math.sin(a)))
     cv2.fillPoly(over, [np.array(wedge, np.int32)], (70, 80, 110))
     img = cv2.addWeighted(over, 0.55, img, 0.45, 0)
@@ -167,7 +168,7 @@ for i, r in enumerate(rows):
     for label, value, col in (("ArduPilot mode", mode, MODE_COL.get(mode, WHITE)), ("Follow code", state, STATE_COL.get(state, WHITE)),
                               ("Distance", f"{r['dist']:.1f} m", WHITE), ("Height", f"{r['alt']:.1f} m", WHITE),
                               ("Speed", f"{math.hypot(r['vn'], r['ve']):.1f} m/s", WHITE),
-                              ("Battery", f"{r['battery']} %" if r.get("battery") is not None else "-", RED if (r.get("battery") or 100) < 30 else WHITE)):
+                              ("Battery", f"{r['battery']:.1f} V" if r.get("battery") is not None else "-", RED if (r.get("battery") or 100) < 21.4 else WHITE)):
         text(dd, (x, yb), label, f_small, GREY)
         text(dd, (x, yb + 30), value, f_big, col)
         x += 250

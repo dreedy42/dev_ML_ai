@@ -91,6 +91,14 @@ def test_detector_on_the_chip_returns_people_with_a_rough_range():
     assert img[320, 320, 2] == 255 and img[320, 320, 0] == 0   # the chip got R, G, B
 
 
+def test_unsure_people_are_passed_on_and_marked():
+    chip = FakeChip([hailo_box(300, 100, 340, 220, 0.85), hailo_box(100, 100, 140, 220, 0.3),
+                     hailo_box(500, 100, 540, 220, 0.1)])
+    cfg = DetectorConfig(type="hailo_yolo", yolo=YoloConfig(model="x.hef", conf=0.4, low_conf=0.2))
+    found = HailoYoloDetector(cfg, Intrinsics(500, 500, 320, 240), network=chip).detect_all(np.zeros((H, W, 3), np.uint8))
+    assert [(round(d.cx), d.weak) for d in found] == [(320, False), (120, True)]
+
+
 def test_hailo_yolo_needs_a_hef_file():
     cfg = DetectorConfig(type="hailo_yolo", yolo=YoloConfig(model="yolov8n.onnx"))
     with pytest.raises(ValueError, match=".hef"):

@@ -21,7 +21,7 @@ import numpy as np
 
 from .camera import Intrinsics
 from .config import CameraConfig, FollowConfig, PidConfig
-from .geometry import LEVEL, Attitude, Bearing, ground_range, pixel_bearing
+from .geometry import LEVEL, Attitude, Bearing, ground_distance_to_height, ground_range, pixel_bearing, wrap
 from .tracker import Track
 
 
@@ -133,10 +133,13 @@ class FollowController:
         self.climb = Pid(cfg.climb)
         self.forward = Pid(replace(cfg.forward, slew=0.0))      # the rate limit goes on the total, below
         self.motion = TargetMotion()
-        self.last_vx = 0.0
+        self.was_held = False                        # the drone was told to stand still since the last step
+        self.last_vx = 0.0                           # forward speed while the target was last seen
+        self.sent_vx = 0.0                           # forward speed last asked for, faded or not
         self.last_heading: Optional[np.ndarray] = None
         self.bearing: Optional[Bearing] = None       # where the target was on the last step, for the log
         self.ground_range_m: Optional[float] = None
+        self.nearest_m: Optional[float] = None       # the closest the target may be; the minimum range uses this
         self.target_velocity: Optional[np.ndarray] = None
 
     def reset(self):
@@ -144,15 +147,67 @@ class FollowController:
         self.climb.reset()
         self.forward.reset()
         self.motion.reset()
-        self.last_vx = 0.0
+        self.last_vx = self.sent_vx = 0.0
+        self.was_held = False
         self.last_heading = None
         self.target_velocity = None
-        self.ground_range_m = None
+        self.ground_range_m = self.nearest_m = None
+
+    def held(self):
+        """Call this when zero speed was sent instead of this controller's command (no picture, or a safety
+        hold). The next step then builds up from the speed the drone really has, not from the old command."""
+        self.was_held = True
+
+    def _distance(self, track: Track, b: Bearing, intr: Intrinsics, frame_h: int, attitude: Attitude,
+                  alt_m: Optional[float]) -> tuple:
+        """(distance to steer by, nearest the target may be, distance as measured), in metres along the ground.
+
+        The last one is for estimating the target's own speed. The distance to steer by will not do: it can
+        stand still at target_range_m while the drone closes in, which looks like a target moving along with
+        the drone, and matching that speed would keep the drone going.
+
+        A person's range comes from how tall their box is, so a person whose legs are hidden, or cut
+        off by the edge of the picture, looks farther away than they are. The top of the head gives
+        a second opinion that needs no legs: the flight controller knows the drone's height, so the
+        angle down to the head gives the distance.
+
+        The second opinion takes the ground to be level with the take-off point, so it may only make
+        the drone more careful. It can stop it from closing in; it never makes it back away, because
+        on a downhill slope that would send the drone backwards for no reason.
+        """
+        distance = ground_range(track.range_m, b)
+        if track.label != "person":
+            return distance, distance, distance             # a marker's size is exact, or it is not seen at all
+        # The range takes the box as if it stood square in the middle of the picture. Looking down at somebody,
+        # that reads too far; the angles to the head and the feet do not. Whichever says nearer counts.
+        top, tilt = track.cy - track.h / 2.0, self.camera.tilt_down_deg
+        head = pixel_bearing(track.cx, top, intr, tilt, attitude)
+        feet = pixel_bearing(track.cx, track.cy + track.h / 2.0, intr, tilt, attitude)
+        span = math.tan(feet.depression) - math.tan(head.depression)
+        if span > 1e-3:
+            distance = min(distance, track.range_m * track.h / intr.fy / span)
+        nearest = distance
+        if alt_m is not None:
+            by_head = ground_distance_to_height(head.depression, alt_m - self.cfg.person_height_m)
+            if by_head is not None:
+                nearest = min(nearest, by_head)
+        measured = nearest
+        # 6 pixels: YOLO's box round a person who is cut off can stop up to 5 short of the edge
+        if track.cy + track.h / 2.0 >= frame_h - 6 or top <= 6:
+            # part of the person is outside the picture: whatever the numbers say, do not close in
+            nearest = min(nearest, self.cfg.min_range_m - 0.01)
+        return min(distance, max(nearest, self.cfg.target_range_m)), nearest, measured
 
     def step(self, track: Optional[Track], frame_w: int, frame_h: int, dt: float,
              attitude: Attitude = LEVEL, intr: Optional[Intrinsics] = None,
-             velocity: Optional[tuple] = None) -> Command:
-        """velocity: the drone's own north, east, down speed from the flight controller, if known."""
+             velocity: Optional[tuple] = None, alt_m: Optional[float] = None,
+             heading_now: Optional[float] = None, age_s: float = 0.0) -> Command:
+        """attitude: the drone's lean and heading when the picture was taken.
+        velocity: the drone's own north, east, down speed from the flight controller, if known.
+        alt_m: its height above the take-off point, if known.
+        heading_now: its heading at this moment. The drone has kept turning since the picture, and
+        turning by the old angle would overshoot.
+        age_s: how old the picture is. The target has kept moving since, too."""
         if track is None:
             # no target: stop and hold position; the flight controller does the holding
             self.reset()
@@ -163,6 +218,8 @@ class FollowController:
         intr = intr or Intrinsics.from_config(self.camera, frame_w, frame_h)
         tilt = self.camera.tilt_down_deg
         b = pixel_bearing(track.cx, track.cy, intr, tilt, attitude)
+        yaw_now = attitude.yaw if heading_now is None else heading_now
+        b = Bearing(wrap(b.azimuth + attitude.yaw - yaw_now), b.elevation)
         self.bearing = b
 
         # loop 1, yaw: turn until the target is straight ahead
@@ -181,29 +238,36 @@ class FollowController:
             # hard either. A target that drops out for a few frames is usually still moving the
             # same way, and stopping dead puts the drone further behind every time it happens.
             fade = max(0.0, 1.0 - track.since_seen_s / max(self.cfg.coast_fade_s, 1e-3))
-            # last_vx is deliberately left as it was before the gap: when the target comes back
-            # the drone picks up its old speed at once. Making it start again from the faded
-            # speed was tried, and in the windy simulation the drone fell behind after every
-            # gap and lost the person (63 % in view instead of 98 %).
-            vx = self.last_vx
+            # last_vx is left as it was before the gap, so a gap of any length fades from the same
+            # speed. When the target comes back the speed builds up again from sent_vx: jumping
+            # straight to the old speed tips the drone hard, which can throw the target out of
+            # the picture again, and so on until it is lost.
+            full = 0.0 if self.was_held else self.last_vx
+            vx = full
             if self.target_velocity is not None and self.last_heading is not None:
                 # never keep closing on a target that was itself coming towards the drone
                 away = float(self.target_velocity @ self.last_heading)
                 vx = min(vx, max(away, 0.0))
-            if self.ground_range_m is not None and self.ground_range_m < self.cfg.min_range_m + 1.0:
+            vx *= fade
+            if self.cfg.forward.slew > 0:
+                # ease down to that at the normal rate, inside the fade: one missed picture of a person
+                # standing still must not stop the drone dead
+                vx = max(vx, min(full * fade, self.sent_vx - self.cfg.forward.slew * min(dt, 0.1)))
+            if self.nearest_m is not None and self.nearest_m < self.cfg.min_range_m + 1.0:
                 vx = min(vx, 0.0)
-            return Command(vx * fade, 0.0, 0.0, yaw_rate)
+            self.sent_vx = vx
+            return Command(self.sent_vx, 0.0, 0.0, yaw_rate)
 
         # loop 3, forward: hold the distance (from the range if the detector gives one,
         # otherwise from how big the target looks)
         if track.range_m is not None:
-            distance = ground_range(track.range_m, b)
+            distance, self.nearest_m, measured = self._distance(track, b, intr, frame_h, attitude, alt_m)
             self.ground_range_m = distance
             range_error = distance - self.cfg.target_range_m               # metres, + = too far
         else:
             # no range: use apparent size. Half the wanted size means twice the wanted distance
-            distance = None
-            self.ground_range_m = None
+            distance = measured = None
+            self.ground_range_m = self.nearest_m = None
             frac = max(track.h / float(frame_h), 1e-3)
             range_error = (self.cfg.target_height_frac / frac - 1.0) * self.cfg.target_range_m
         vx = self.forward.step(range_error, dt)
@@ -211,17 +275,19 @@ class FollowController:
         # feed-forward: add the target's own speed, so the drone keeps pace instead of trailing
         ff_forward = 0.0
         if distance is not None and velocity is not None and self.cfg.feed_forward > 0:
-            los = attitude.yaw + b.azimuth                                  # direction to the target, from north
-            rel = distance * np.array([math.cos(los), math.sin(los)])
+            los = yaw_now + b.azimuth                                  # direction to the target, from north
+            rel = measured * np.array([math.cos(los), math.sin(los)])
             drone_v = np.array(velocity[:2], dtype=float)
-            v_t = self.motion.update(rel, drone_v, max(dt, 1e-3), max(0.06 * distance, 0.15))
+            v_t = self.motion.update(rel, drone_v, max(dt, 1e-3), max(0.06 * measured, 0.15))
             self.target_velocity = v_t
-            heading = np.array([math.cos(attitude.yaw), math.sin(attitude.yaw)])
+            heading = np.array([math.cos(yaw_now), math.sin(yaw_now)])
             self.last_heading = heading
             ff_forward = self.cfg.feed_forward * float(v_t @ heading)
             # the line of sight turns as the target moves across it: turn with it
             across = np.array([-math.sin(los), math.cos(los)])
-            yaw_rate += self.cfg.feed_forward * float((v_t - drone_v) @ across) / max(distance, 1.0)
+            sight_rate = float((v_t - drone_v) @ across) / max(measured, 1.0)
+            # and make up the angle it has turned since the picture was taken, as the yaw loop would
+            yaw_rate += self.cfg.feed_forward * sight_rate * (1.0 + self.cfg.yaw.kp * age_s)
             yaw_rate = max(-self.cfg.yaw.limit, min(self.cfg.yaw.limit, yaw_rate))
 
         # last, the limits: top speed, turn before going forward, minimum range, acceleration
@@ -229,10 +295,19 @@ class FollowController:
         vx = max(-lim, min(lim, vx + ff_forward))
         # "forward" is along the nose: with the target well off to one side, turn first
         vx *= max(math.cos(b.azimuth), 0.0)
-        if distance is not None and distance < self.cfg.min_range_m:
+        if self.nearest_m is not None and self.nearest_m < self.cfg.min_range_m:
             vx = min(vx, 0.0)                                               # never close in further
         if self.cfg.forward.slew > 0 and dt > 0:
-            step = self.cfg.forward.slew * dt                               # an acceleration limit
-            vx = max(self.last_vx - step, min(self.last_vx + step, vx))
-        self.last_vx = vx
+            if self.was_held:
+                now = 0.0 if velocity is None else velocity[0] * math.cos(yaw_now) + velocity[1] * math.sin(yaw_now)
+                self.sent_vx = max(min(self.sent_vx, 0.0), min(max(self.sent_vx, 0.0), now))
+            step = self.cfg.forward.slew * min(dt, 0.1)                     # an acceleration limit; dt can span a gap
+            vx = max(self.sent_vx - step, min(self.sent_vx + step, vx))
+        if measured is not None and measured < self.cfg.min_range_m:
+            # really inside the minimum range: stop at once, whatever the acceleration limit. Not for a person who
+            # is only cut off by the picture edge: that happens at 8 m in a gust, and braking hard there swings
+            # the camera up and off them
+            vx = min(vx, 0.0)
+        self.was_held = False
+        self.last_vx = self.sent_vx = vx
         return Command(vx, 0.0, vz, yaw_rate)

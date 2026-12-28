@@ -1,0 +1,14 @@
+# The drone settings (pi5.yaml) with YOLO finding people on the AI HAT+ 2, and nothing else on the chip.
+# A lost target is recognised by its colours (the default), so no CLIP or VLM file is needed.
+# UNTESTED on the real drone. See HAILO.md for setting up the Pi.
+# Run with:  python3 -m followdrone.app --config config/pi5_yolo.yaml --no-display
+# Check the chip and the model first with:  python3 scripts/check_hailo.py --config config/pi5_yolo.yaml
+
+extends: pi5.yaml
+
+detector:
+  type: hailo_yolo
+  yolo:
+    model: /usr/share/hailo-models/yolov8m_h10.hef      # installed by hailo-h10-all
+    conf: 0.4
+    class_id: 0                     # person

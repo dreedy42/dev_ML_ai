@@ -57,17 +57,32 @@ def test_picamera2_source_configures_the_camera_and_locks_focus(monkeypatch):
 
     class FakeRequest:
         def make_array(self, name):
-            return np.zeros((480, 640, 3), np.uint8)
+            calls.setdefault("copied", []).append(name)
+            w, h = calls[name]["size"]
+            return np.zeros((h, w, 3), np.uint8)
 
         def get_metadata(self):
             return {"SensorTimestamp": 2_500_000_000}
 
+        def acquire(self):
+            calls["held"] = calls.get("held", 1) + 1
+
         def release(self):
             calls["released"] = True
+            calls["held"] = calls.get("held", 1) - 1
 
     class FakeCam:
-        def create_video_configuration(self, main, controls, buffer_count):
-            calls["main"], calls["controls"] = main, controls
+        def __init__(self, tuning=None):
+            calls["tuning"] = tuning
+
+        @staticmethod
+        def load_tuning_file(name):
+            return {"version": 2.0, "algorithms": [{"rpi.awb": {}}, {"rpi.alsc": {}}, {"rpi.ccm": {}}]}
+
+        camera_controls = {"AfMode": None, "LensPosition": None}
+
+        def create_video_configuration(self, main, controls, buffer_count, sensor=None, lores=None):
+            calls.update(main=main, controls=controls, sensor=sensor, lores=lores)
             return "config"
 
         def configure(self, c):
@@ -79,14 +94,15 @@ def test_picamera2_source_configures_the_camera_and_locks_focus(monkeypatch):
         def start(self):
             calls["started"] = True
 
-        def capture_request(self):
-            return FakeRequest()
+        def capture_request(self, wait=None):
+            assert wait is False                    # waiting without a limit could freeze the loop
+            return types.SimpleNamespace(get_result=lambda timeout: FakeRequest())
 
         def stop(self):
             calls["stopped"] = True
 
         def close(self):
-            pass
+            calls["closed"] = True
 
     AfModeEnum = types.SimpleNamespace(Manual="manual")
     monkeypatch.setitem(sys.modules, "picamera2", types.SimpleNamespace(Picamera2=FakeCam))
@@ -97,7 +113,34 @@ def test_picamera2_source_configures_the_camera_and_locks_focus(monkeypatch):
     assert calls["main"] == {"size": (640, 480), "format": "RGB888"}
     assert calls["controls"] == {"FrameRate": 30.0}
     assert calls["set"] == {"AfMode": "manual", "LensPosition": 0.1}
-    assert frame.shape == (480, 640, 3) and t == pytest.approx(2.5) and calls["released"] and calls["stopped"]
+    assert frame.shape == (480, 640, 3) and t == pytest.approx(2.5) and calls["released"] and calls["closed"]
+    assert calls["tuning"] is None                 # the stock colours
+    assert calls["sensor"] is None                 # nothing asked for: picamera2 picks the mode
+    open_source(CameraConfig(source="picamera2", sensor_size=[1640, 1232], sensor_bit_depth=8)).release()
+    assert calls["sensor"] == {"output_size": (1640, 1232), "bit_depth": 8}
+
+    open_source(CameraConfig(source="picamera2", lens_shading=False)).release()
+    assert calls["tuning"]["algorithms"] == [{"rpi.awb": {}}, {"rpi.ccm": {}}]
+
+    # with a bigger picture for the live page: the follow code's own stays the same size, and the big
+    # one is only copied when somebody wants it
+    src = open_source(CameraConfig(source="picamera2", width=640, height=480, view_size=[1280, 960]))
+    assert calls["main"]["size"] == (1280, 960) and calls["lores"] == {"size": (640, 480), "format": "RGB888"}
+    calls["copied"] = []
+    assert src.read()[0].shape == (480, 640, 3) and src.view is None and calls["copied"] == ["lores"]
+    src.want_view = True
+    calls["held"] = 1                              # the camera hands a request over with one hold on it
+    assert src.read()[0].shape == (480, 640, 3) and calls["copied"] == ["lores", "lores"]
+    assert calls["held"] == 1                      # the loop has let go, the big picture has not
+    big = src.view
+    assert big.take().shape == (960, 1280, 3) and calls["held"] == 0
+    assert big.take() is None
+    big.drop()
+    assert calls["held"] == 0                      # handed back once, not twice
+    calls["held"] = 1
+    src.read()
+    src.view.drop()
+    assert calls["held"] == 0 and src.view.take() is None
 
 
 def test_calibration_recovers_a_known_camera_from_chessboard_pictures():
@@ -125,3 +168,19 @@ def test_calibration_recovers_a_known_camera_from_chessboard_pictures():
     assert result.cx == pytest.approx(330.0, abs=8) and result.cy == pytest.approx(235.0, abs=8)
     assert result.rms_px < 0.5
     assert "fx:" in result.yaml()
+
+
+def test_the_wide_lens_gives_sensible_directions_right_into_the_corners():
+    """Without a limit, OpenCV put the picture's corners 40 degrees out: nearer the middle than the edge beside them."""
+    from pathlib import Path
+    from followdrone.config import load_config
+    intr = Intrinsics.from_config(load_config(Path(__file__).resolve().parents[1] / "config" / "pi5.yaml").camera)
+    away = lambda u, v: math.degrees(math.atan(math.hypot(*intr.normalize(u, v))))
+    assert away(0, intr.cy) + away(639, intr.cy) == pytest.approx(103, abs=2)
+    assert away(intr.cx, 0) + away(intr.cx, 479) == pytest.approx(75, abs=2)
+    for corner in ((0, 0), (639, 0), (0, 479), (639, 479)):
+        assert away(*corner) > 50
+    for u, v in ((40, 60), (320, 20), (600, 100), (560, 440)):
+        assert intr.pixel(*intr.normalize(u, v)) == pytest.approx((u, v), abs=4)
+    # far outside the picture stays outside it, instead of coming back in on the way to the middle
+    assert intr.pixel(3.0, 0.0)[0] > 639

@@ -11,6 +11,8 @@ import pathlib
 import sys
 import time
 
+import cv2
+
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
 from followdrone.camera import Intrinsics, SyntheticSource      # noqa: E402
@@ -25,6 +27,9 @@ args = p.parse_args()
 
 print(f"{'detector':10s} {'ms/frame':>9s} {'fps':>7s} {'found':>7s} {'error px':>9s}")
 for name, target in (("aruco", "aruco"), ("color", "ball"), ("person", "ball")):
+    if name == "person" and not hasattr(cv2, "HOGDescriptor"):
+        print(f"{name:10s} not in OpenCV {cv2.__version__}")
+        continue
     cfg = Config()
     cfg.camera.width, cfg.camera.height = args.width, args.height
     cfg.camera.synthetic_target = target

@@ -70,13 +70,13 @@ for _, s in mounted:
 piece = allp.intersect(cq.Solid.makeBox(1000, 1000, zt - zb, Vector(-500, -500, zb)))
 out["prop_clearance_mm"] = {k: round(piece.distance(cq.Edge.makeLine(Vector(*M.MOTORS[k], zb), Vector(*M.MOTORS[k], zt))) - M.PROP_R, 1) for k in ("FL", "FR")}
 
-# camera view: is anything inside the 62.1 x 46.5 degree view (Arducam B0393), out to 1 m?
+# camera view: is anything inside the 103.0 x 75.0 degree view (Arducam B0393), out to 1 m?
 t = math.radians(D.TILT)
 lens = np.array(D.to_drone(6.2, D.Y_CAM, D.LENS[2])) + np.array([DX, 0.0, 0.0])
 fwd = np.array([math.cos(t), 0, -math.sin(t)])
 up = np.array([math.sin(t), 0, math.cos(t)])
 right = np.cross(fwd, up)
-H, V = math.radians(62.1 / 2), math.radians(46.5 / 2)
+H, V = math.radians(103.0 / 2), math.radians(75.0 / 2)
 pts = []
 for path, o, ob in others:
     v, _ = o.tessellate(0.5, 0.5)

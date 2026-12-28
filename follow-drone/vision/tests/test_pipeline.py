@@ -1,5 +1,6 @@
 """End to end on the synthetic scene: the detector finds the target where it really is,
 and the whole loop runs without a camera, a screen or a flight controller."""
+import csv
 import math
 
 import pytest
@@ -130,3 +131,27 @@ def test_a_live_camera_that_stops_ends_the_run_and_holds_still(tmp_path):
     stats = run(cfg, display=False, max_frames=500, source=FlakyCamera(cfg.camera, last=30), vehicle=vehicle)
     assert stats.frames == 30 and stats.dropped > 0
     assert vehicle.last.is_zero                     # while waiting it asked the drone to hold still
+
+
+class PilotFlying(DryRunVehicle):
+    """The pilot is flying by hand and the code rides along."""
+
+    def __init__(self):
+        super().__init__()
+        self.mode = "STABILIZE"
+
+
+def test_watch_only_run_logs_what_following_would_ask_for(tmp_path):
+    cfg = Config()
+    cfg.camera.source = "synthetic"
+    cfg.log.dir = str(tmp_path)
+    vehicle = PilotFlying()
+    stats = run(cfg, display=False, max_frames=150, vehicle=vehicle)
+    assert stats.sent == 0
+    with next(tmp_path.glob("run_*.csv")).open() as f:
+        rows = list(csv.DictReader(f))
+    assert {r["state"] for r in rows} == {"IDLE"}
+    assert all(float(r[c]) == 0 for r in rows for c in ("vx", "vy", "vz", "yaw_rate"))
+    turning = [r for r in rows if r["azimuth_deg"] and abs(float(r["azimuth_deg"])) > 5]
+    agree = [float(r["want_yaw_rate"]) * float(r["azimuth_deg"]) > 0 for r in turning]
+    assert len(agree) > 30 and sum(agree) / len(agree) > 0.95

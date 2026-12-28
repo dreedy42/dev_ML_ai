@@ -63,7 +63,7 @@ def in_view(D, part, mounted, DX):
     t = math.radians(D.TILT)
     lens = np.array(D.to_drone(6.2, D.Y_CAM, D.LENS[2])) + np.array([DX, 0.0, 0.0])
     fwd = np.array([math.cos(t), 0, -math.sin(t)]); up = np.array([math.sin(t), 0, math.cos(t)]); right = np.cross(fwd, up)
-    H, V = math.radians(62.1 / 2), math.radians(46.5 / 2)
+    H, V = math.radians(103.0 / 2), math.radians(75.0 / 2)
     vp, _ = part.tessellate(0.3, 0.3)
     seen = {}
     for path, P in view_pts + [("printed part", np.array([[p.x, p.y, p.z] for p in vp]))] + \
@@ -157,3 +157,8 @@ if __name__ == "__main__":
         res[D.key] = r
         print(json.dumps(r, default=str))
         json.dump(res, open("results/options_checks.json", "w"), indent=1, default=str)
+    BAD = ("error", "overlaps_with_drone", "camera_radar_inside_part", "things_in_camera_view", "mid_air_regions")
+    failed = [k for k in keys if k not in res or not res[k].get("valid", True) or any(res[k].get(b) for b in BAD)]
+    if failed:
+        print("FAILED:", ", ".join(failed))
+        sys.exit(1)

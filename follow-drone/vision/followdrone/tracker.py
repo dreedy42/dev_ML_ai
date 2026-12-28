@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import List, Optional
+from typing import Callable, List, Optional, Sequence
 
 import numpy as np
 
@@ -42,6 +42,18 @@ class Track:
     def box(self) -> tuple:
         """(x0, y0, x1, y1) in pixels."""
         return (self.cx - self.w / 2, self.cy - self.h / 2, self.cx + self.w / 2, self.cy + self.h / 2)
+
+
+def overlap(a: Sequence[float], b: Sequence[float]) -> float:
+    """Shared area of two boxes divided by their combined area (0..1)."""
+    x0, y0, x1, y1 = max(a[0], b[0]), max(a[1], b[1]), min(a[2], b[2]), min(a[3], b[3])
+    inter = max(x1 - x0, 0.0) * max(y1 - y0, 0.0)
+    union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter
+    return inter / union if union > 0 else 0.0
+
+
+def _box(d) -> tuple:
+    return (d.cx - d.w / 2, d.cy - d.h / 2, d.cx + d.w / 2, d.cy + d.h / 2)
 
 
 class _Filter:
@@ -81,6 +93,16 @@ class _Filter:
         self.x = F @ self.x                          # the predicted state
         self.P = F @ self.P @ F.T + G @ G.T * q      # the predicted uncertainty: always grows
 
+    def turn(self, moved: Callable[[float, float], Optional[tuple]]):
+        """Shift the prediction by how far the camera's own turning has moved the picture."""
+        new = moved(float(self.x[0]), float(self.x[1]))
+        if new is None:                              # now behind the lens: leave the prediction alone
+            return
+        shift = np.array(new) - self.x[:2]
+        self.x[:2] = new
+        # the attitude and the picture are never timed perfectly, so a big turn leaves some doubt
+        self.P[[0, 1], [0, 1]] += (0.1 * shift) ** 2
+
     def correct(self, det: Detection, t: float):
         H = np.zeros((2, 4))                         # the detector measures cx and cy, not the velocity
         H[0, 0] = H[1, 1] = 1.0
@@ -100,6 +122,11 @@ class _Filter:
             self.range_m = det.range_m if self.range_m is None else self.range_m + a * (det.range_m - self.range_m)
         if det.label:
             self.label = det.label
+
+    @property
+    def box(self) -> tuple:
+        cx, cy = self.x[:2]
+        return (cx - self.w / 2, cy - self.h / 2, cx + self.w / 2, cy + self.h / 2)
 
     def expired(self, t: float) -> bool:
         return t - self.t_seen > self.cfg.max_coast_s
@@ -162,10 +189,16 @@ class MultiTracker:
             return None
         return distance + 0.5 * grow
 
-    def update(self, dets: List[Detection], t: float) -> List[Track]:
-        # 1. move every track on to this frame's time
+    def update(self, dets: List[Detection], t: float,
+               moved: Optional[Callable[[float, float], Optional[tuple]]] = None) -> List[Track]:
+        """moved, if given, says where a pixel of the last picture is in this one because the camera turned."""
+        # 1. move every track on to this frame's time, and by the camera's own turning. Without the
+        #    second part a gust that tips the drone throws the target several box sizes across the
+        #    picture, and the detection no longer matches its own track.
         for f in self.filters:
             f.predict(t)
+            if moved is not None:
+                f.turn(moved)
 
         # 2. pair detections with tracks, cheapest pairs first (closest, most similar size);
         #    a handful of targets does not need anything cleverer
@@ -176,12 +209,29 @@ class MultiTracker:
                 if cost is not None:
                     pairs.append((cost, i, j))
         used_f, used_d = set(), set()
-        for cost, i, j in sorted(pairs):
-            if i in used_f or j in used_d:
+
+        def pair_up(pairs):
+            for cost, i, j in sorted(pairs):
+                if i in used_f or j in used_d:
+                    continue
+                self.filters[i].correct(dets[j], t)
+                used_f.add(i)
+                used_d.add(j)
+
+        pair_up([p for p in pairs if not dets[p[2]].weak])
+        #    then the detections the network was unsure about (a person half behind a car), but only for
+        #    steady tracks still without one, and only where they overlap: the idea of ByteTrack
+        #    (Zhang et al., github.com/FoundationVision/ByteTrack, MIT)
+        weak = []
+        for i, f in enumerate(self.filters):
+            if i in used_f or f.hits < self.cfg.confirm_hits:
                 continue
-            self.filters[i].correct(dets[j], t)
-            used_f.add(i)
-            used_d.add(j)
+            for j, det in enumerate(dets):
+                if det.weak and (not det.label or not f.label or det.label == f.label):
+                    shared = overlap(f.box, _box(det))
+                    if shared >= self.cfg.weak_overlap:
+                        weak.append((-shared, i, j))
+        pair_up(weak)
 
         # 3. tracks with no detection this frame coast on their prediction; drop the stale ones
         for i, f in enumerate(self.filters):
@@ -193,7 +243,7 @@ class MultiTracker:
 
         # 4. every detection left over starts a new track, with a new number
         for j, det in enumerate(dets):
-            if j not in used_d and len(self.filters) < self.cfg.max_tracks:
+            if j not in used_d and not det.weak and len(self.filters) < self.cfg.max_tracks:
                 self.filters.append(_Filter(self.cfg, det, t, self.next_id))
                 self.next_id += 1
         return [f.track(t) for f in self.filters]

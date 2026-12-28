@@ -13,6 +13,7 @@ Every detector has the same two methods:
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import List, Optional
 
@@ -52,9 +53,12 @@ class Detection:
     confidence: float = 1.0
     range_m: Optional[float] = None  # distance to the target when the detector can estimate it
     label: str = ""
+    weak: bool = False               # too unsure to start a track, good enough to continue one
 
 
 class _Base:
+    intr: Optional[Intrinsics] = None    # the lens at the size the pictures really have; app.run keeps it current
+
     def detect_all(self, frame) -> List[Detection]:
         raise NotImplementedError
 
@@ -77,7 +81,7 @@ class ArucoDetector(_Base):
         self.find = aruco_finder(aruco_dictionary(a.dictionary))
         self.marker_id = a.marker_id
         self.marker_size_m = a.marker_size_m
-        self.fx = intr.fx
+        self.intr = intr
 
     def detect_all(self, frame) -> List[Detection]:
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY) if frame.ndim == 3 else frame
@@ -95,9 +99,23 @@ class ArucoDetector(_Base):
             w = float(pts[:, 0].max() - pts[:, 0].min())
             h = float(pts[:, 1].max() - pts[:, 1].min())
             # pinhole model: an object of known size looks smaller in proportion to distance
-            range_m = self.fx * self.marker_size_m / side_px if side_px > 1 else None
+            range_m = self._range(pts, side_px)
             found.append(Detection(float(cx), float(cy), w, h, 1.0, range_m, f"marker {self.marker_id}"))
         return sorted(found, key=lambda d: -d.w * d.h)
+
+    def _range(self, pts, side_px: float) -> Optional[float]:
+        """Metres along the line of sight. The board's pose, so that a slanted view or the lens does not make it look far."""
+        if side_px <= 1:
+            return None
+        s, i = self.marker_size_m / 2.0, self.intr
+        board = np.array([[-s, s, 0], [s, s, 0], [s, -s, 0], [-s, -s, 0]])
+        try:
+            ok, _turn, place = cv2.solvePnP(board, pts.astype(np.float64), i.K, np.array(i.dist) if i.dist else None,
+                                            flags=cv2.SOLVEPNP_IPPE_SQUARE)
+        except cv2.error:
+            ok = False
+        distance = float(np.linalg.norm(place)) if ok else math.nan
+        return distance if math.isfinite(distance) else i.fx * self.marker_size_m / side_px
 
 
 class ColorDetector(_Base):
@@ -128,11 +146,14 @@ class ColorDetector(_Base):
 class PersonDetector(_Base):
     def __init__(self, cfg: DetectorConfig, intr: Intrinsics):
         p = cfg.person
+        if not hasattr(cv2, "HOGDescriptor"):
+            raise ValueError("this OpenCV has no built-in person detector (version 5 dropped it): "
+                             "use yolo, or pip install 'opencv-python<5'")
         self.hog = cv2.HOGDescriptor()
         self.hog.setSVMDetector(cv2.HOGDescriptor_getDefaultPeopleDetector())
         self.scale, self.stride, self.min_h = p.scale, p.stride, p.min_height_px
         self.person_height_m = p.person_height_m
-        self.fy = intr.fy
+        self.intr = intr
 
     def detect_all(self, frame) -> List[Detection]:
         boxes, weights = self.hog.detectMultiScale(
@@ -144,24 +165,30 @@ class PersonDetector(_Base):
         for k in keep:
             x, y, w, h = boxes[tall[k]]
             # the HOG box is looser than the person (about 1.25 times taller), so this range is rough
-            range_m = self.fy * self.person_height_m * 1.25 / float(h)
+            range_m = self.intr.fy * self.person_height_m * 1.25 / float(h)
             found.append(Detection(x + w / 2.0, y + h / 2.0, float(w), float(h), float(weights[tall[k]]), range_m, "person"))
         return found
 
 
-def letterbox(frame, size: int):
+def letterbox(frame, size: int, rgb: bool = False):
     """Scale the frame to fit a size x size square, padding the rest. Returns (image, scale, pad_x, pad_y).
 
     YOLO was trained on square pictures. Squashing a 640 x 480 frame into a square would make
     people look fatter than they are, so the frame is shrunk whole and grey bars fill the rest.
     decode_yolov8 uses the scale and the bars to put the boxes back on the original frame.
+    rgb: also swap OpenCV's B, G, R to R, G, B, straight into the result, which saves a copy.
     """
     h, w = frame.shape[:2]
     scale = min(size / float(w), size / float(h))
     nw, nh = int(round(w * scale)), int(round(h * scale))
     pad_x, pad_y = (size - nw) // 2, (size - nh) // 2
     out = np.full((size, size, 3), 114, dtype=np.uint8)
-    out[pad_y:pad_y + nh, pad_x:pad_x + nw] = cv2.resize(frame, (nw, nh), interpolation=cv2.INTER_LINEAR)
+    small = frame if (nw, nh) == (w, h) else cv2.resize(frame, (nw, nh), interpolation=cv2.INTER_LINEAR)
+    inside = out[pad_y:pad_y + nh, pad_x:pad_x + nw]
+    if rgb:
+        cv2.cvtColor(small, cv2.COLOR_BGR2RGB, dst=inside)
+    else:
+        inside[:] = small
     return out, scale, pad_x, pad_y
 
 
@@ -203,15 +230,16 @@ class YoloDetector(_Base):
             raise ValueError("detector.yolo.model must point at a YOLOv8 .onnx file")
         self.net = cv2.dnn.readNetFromONNX(y.model)
         self.size, self.conf, self.iou, self.class_id = y.input_size, y.conf, y.iou, y.class_id
+        self.low_conf = min(y.low_conf, y.conf)
         self.person_height_m = cfg.person.person_height_m
-        self.fy = intr.fy
+        self.intr = intr
 
     def detect_all(self, frame) -> List[Detection]:
         img, scale, px, py = letterbox(frame, self.size)
         self.net.setInput(cv2.dnn.blobFromImage(img, 1 / 255.0, (self.size, self.size), swapRB=True))
-        boxes = decode_yolov8(self.net.forward(), self.conf, self.iou, self.class_id, scale, px, py)
-        return [Detection(cx, cy, w, h, score, self.fy * self.person_height_m / max(h, 1.0), "person")
-                for cx, cy, w, h, score in boxes]
+        boxes = decode_yolov8(self.net.forward(), self.low_conf, self.iou, self.class_id, scale, px, py)
+        return [Detection(cx, cy, w, h, score, self.intr.fy * self.person_height_m / max(h, 1.0), "person",
+                          score < self.conf) for cx, cy, w, h, score in boxes]
 
 
 def decode_hailo_nms(output, class_id: int, conf: float, size: int, scale: float, pad_x: float, pad_y: float):
@@ -281,22 +309,25 @@ class HailoYoloDetector(_Base):
             raise ValueError(f"expected a square network input, got {self.net.input_shape}")
         self.size = int(h)
         self.conf, self.class_id = y.conf, y.class_id
+        self.low_conf = min(y.low_conf, y.conf)
         self.person_height_m = cfg.person.person_height_m
-        self.fy = intr.fy
+        self.intr = intr
 
     def detect_all(self, frame) -> List[Detection]:
-        img, scale, px, py = letterbox(frame, self.size)
-        out = self.net.run(np.ascontiguousarray(img[:, :, ::-1]))       # B, G, R -> R, G, B
-        boxes = decode_hailo_nms(out, self.class_id, self.conf, self.size, scale, px, py)
-        return [Detection(cx, cy, w, h, score, self.fy * self.person_height_m / max(h, 1.0), "person")
-                for cx, cy, w, h, score in boxes]
+        img, scale, px, py = letterbox(frame, self.size, rgb=True)
+        out = self.net.run(img)
+        boxes = decode_hailo_nms(out, self.class_id, self.low_conf, self.size, scale, px, py)
+        return [Detection(cx, cy, w, h, score, self.intr.fy * self.person_height_m / max(h, 1.0), "person",
+                          score < self.conf) for cx, cy, w, h, score in boxes]
 
 
 DETECTORS = {"aruco": ArucoDetector, "color": ColorDetector, "person": PersonDetector, "yolo": YoloDetector,
              "hailo_yolo": HailoYoloDetector}
 
 
-def make_detector(cfg: DetectorConfig, intr: Intrinsics):
+def make_detector(cfg: DetectorConfig, intr: Intrinsics, hailo_timeout_ms: int = 1000):
     if cfg.type not in DETECTORS:
         raise ValueError(f"unknown detector '{cfg.type}', choose from {sorted(DETECTORS)}")
+    if cfg.type == "hailo_yolo":
+        return HailoYoloDetector(cfg, intr, timeout_ms=hailo_timeout_ms)
     return DETECTORS[cfg.type](cfg, intr)

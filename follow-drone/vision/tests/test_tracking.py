@@ -165,7 +165,48 @@ def test_a_lock_that_drifts_on_to_somebody_else_is_dropped():
         sel.update([tk(320, i)], scene([(320, RED)]), i / 30)
     for i in range(30, 60):                                          # track 7 is now on a BLUE person
         out = sel.update([tk(320, i)], scene([(320, BLUE)]), i / 30)
-    assert out is None and 7 in sel.banned
+    assert out is None and sel.status == "looking"
+
+
+def unsure(cx, **k):
+    d = person(cx, **k)
+    d.confidence, d.weak = 0.25, True
+    return d
+
+
+def test_unsure_detections_keep_a_track_alive_but_never_start_one():
+    mt = MultiTracker(TrackerConfig(max_coast_s=0.7))
+    for i in range(10):
+        first = mt.update([person(300)], i / 30.0)[0].id
+    for i in range(10, 70):                      # 2 s of low scores: longer than a track may coast
+        tracks = mt.update([unsure(300), unsure(500)], i / 30.0)
+    assert [k.id for k in tracks] == [first] and not tracks[0].coasting
+
+
+def test_an_unsure_detection_must_overlap_its_track_and_never_beats_a_sure_one():
+    mt = MultiTracker(TrackerConfig())
+    for i in range(10):
+        mt.update([person(300)], i / 30.0)
+    assert mt.update([unsure(360)], 10 / 30.0)[0].coasting          # a box width away: somebody else
+    tracks = mt.update([unsure(300), person(306)], 11 / 30.0)
+    assert len(tracks) == 1 and tracks[0].cx > 301                  # the sure one was used
+
+
+def look(sel, seen, frame, t):
+    tracks = [Track(cx, 260, 0, 0, 60, 150, None, False, 1.0, i, 10, True) for i, cx in seen]
+    got = sel.update(tracks, frame, t)
+    return got.id if got else None
+
+
+def test_somebody_who_stood_next_to_the_target_is_not_taken_for_it():
+    sel = TargetSelector(SelectorConfig(policy="center", reacquire_checks=3), HsvHistogram())
+    both = scene([(320, RED), (470, RED)])
+    for i in range(10):                          # both wear red
+        assert look(sel, [(1, 320), (2, 470)], both, i / 30.0) == 1
+    for i in range(10, 40):                      # 1 goes behind a tree, 2 stays in view
+        assert look(sel, [(2, 470)], scene([(470, RED)]), i / 30.0) is None
+    got = [look(sel, [(2, 470), (3, 200)], scene([(200, RED), (470, RED)]), i / 30.0) for i in range(40, 45)]
+    assert got == [None, None, 3, 3, 3]          # back under a new number, after three looks
 
 
 def test_overlap():

@@ -1,6 +1,7 @@
 """Check the 7-inch model (revision 6): published sizes, clearances, cable and strap lengths, mass, balance and flight time."""
 import math
 import json
+import sys
 import numpy as np
 import cadquery as cq
 from cadquery import Location, Vector
@@ -225,12 +226,12 @@ facts = {
     "top_slots": model._slots,
     "prop_clearance": out,
 }
-# ---- camera view: nothing of the drone, and no propeller disc, inside the camera's 62.1 x 46.5 deg view out to 1 m
+# ---- camera view: nothing of the drone, and no propeller disc, inside the camera's 103.0 x 75.0 deg view out to 1 m
 cm = mat(model.NOSE["camera"])
 lens = cm[:3, :3] @ np.array([model.CAM_BOARD[0] + model.CAM_VCM[2], 0.0, model.CAM_LENS_Z]) + cm[:3, 3]
 fwd, upv = cm[:3, :3] @ np.array([1.0, 0, 0]), cm[:3, :3] @ np.array([0, 0, 1.0])
 rgt = np.cross(fwd, upv)
-H, V = math.radians(62.1 / 2), math.radians(46.5 / 2)
+H, V = math.radians(103.0 / 2), math.radians(75.0 / 2)
 seen = {}
 pts = [(p, v) for p, ref, v, t in inst if t != "Camera"]
 for tag, (mx, my) in motors.items():
@@ -255,3 +256,4 @@ print("\n=== MASS ===")
 for k, (m_, x) in model.mass_table(model.BATT_X).items():
     print(f"{k:40s} {m_:6.0f} g  at x = {x:7.1f}")
 json.dump({"facts": facts, "mass": {k: v for k, v in model.mass_table(model.BATT_X).items()}}, open("facts.json", "w"), indent=1)
+sys.exit(1 if bad else 0)

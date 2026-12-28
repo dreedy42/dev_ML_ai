@@ -27,7 +27,7 @@ import numpy as np
 from .camera import Intrinsics
 from .config import Config
 from .controller import Command
-from .geometry import Attitude, project, rot_z
+from .geometry import Attitude, AttitudeHistory, project, rot_z
 
 G = 9.81
 
@@ -37,7 +37,7 @@ class SimConfig:
     duration_s: float = 60.0
     path: str = "walk"                  # walk | zigzag | jog | stop_go | still
     target: str = "aruco"               # aruco (a board carried at chest height) | ball
-    board_m: float = 0.45               # printed marker size on the board, edge to edge of the black square
+    board_m: float = 0.45               # with no settings file: marker size on the board, edge to edge of the black square
     target_height_m: float = 1.2        # centre of the board above the ground
     start_behind_m: float = 8.0         # where the drone starts, behind the person
     start_alt_m: float = 3.5
@@ -97,6 +97,11 @@ class World:
         self.gust = np.zeros(3)
         self.cmd = Command()
         self.t_cmd = -1e9
+        self.history = AttitudeHistory()
+
+    def clock(self) -> float:
+        """The time stamped on a picture taken now."""
+        return self.t
 
     @property
     def attitude(self) -> Attitude:
@@ -128,6 +133,7 @@ class World:
         self.yaw_rate += (cmd.yaw_rate - self.yaw_rate) * min(dt / s.yaw_tau_s, 1.0)
         self.psi += self.yaw_rate * dt
         self.t += dt
+        self.history.add(self.t, self.attitude)
 
     def to_level(self, p_world: np.ndarray) -> np.ndarray:
         return rot_z(self.psi).T @ (np.asarray(p_world) - self.pos)
@@ -188,7 +194,7 @@ class SimCamera:
         d = wd.pos[:2] - tgt[:2]
         d = d / max(np.linalg.norm(d), 1e-6)
         across = np.array([-d[1], d[0], 0.0])
-        half = 0.75 * s.board_m                          # the white border makes the board 1.5 x the marker
+        half = 0.75 * wd.cfg.detector.aruco.marker_size_m   # the white border makes the board 1.5 x the marker
         up = np.array([0.0, 0.0, -half])                  # z is down
         # seen from the drone, `across` points to its left: top-left, top-right, bottom-right, bottom-left
         corners_w = [tgt + half * across + up, tgt - half * across + up, tgt - half * across - up, tgt + half * across - up]
@@ -209,12 +215,13 @@ class SimCamera:
     def read(self):
         wd = self.world
         wd.step(self.dt)
-        self.frames.append((self._draw(), wd.t))
+        stamp = wd.clock()
+        self.frames.append((self._draw(), stamp))
         while len(self.frames) > wd.sim.latency_frames + 1:
             self.frames.popleft()
-        frame, _t_drawn = self.frames[0]
+        frame, t_drawn = self.frames[0]
         self.truth = (wd.ground_distance(), wd.bearing_error())
-        return frame, wd.t
+        return frame, t_drawn            # stamped when it was taken, as the Pi camera does
 
     def release(self):
         pass
@@ -233,6 +240,12 @@ class SimVehicle:
     @property
     def attitude(self) -> Attitude:
         return self.world.attitude
+
+    def attitude_at(self, t: float) -> Attitude:
+        return self.world.history.at(t) or self.world.attitude
+
+    def picture_age(self, t: float) -> float:
+        return self.world.t - t
 
     @property
     def alt_m(self) -> float:
@@ -322,9 +335,12 @@ def simulate(cfg: Config, sim: Optional[SimConfig] = None, display: bool = False
 def sim_config(base: Optional[Config] = None) -> Config:
     """Settings for the simulation: the drone's camera, tilted down, and a large marker board."""
     cfg = base or Config()
+    if base is None:
+        cfg.camera.tilt_down_deg = 15.0
+        cfg.detector.aruco.marker_size_m = SimConfig.board_m
+    elif cfg.detector.type != "aruco":
+        print(f"simulating with a marker board: the {cfg.detector.type} detector and its distances are NOT tested")
     cfg.camera.source = "synthetic"
-    cfg.camera.tilt_down_deg = 15.0
     cfg.detector.type = "aruco"
-    cfg.detector.aruco.marker_size_m = SimConfig.board_m
     cfg.log.csv = False
     return cfg

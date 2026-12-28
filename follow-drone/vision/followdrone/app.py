@@ -5,23 +5,29 @@ Run it with:  python -m followdrone.app --help
 from __future__ import annotations
 
 import argparse
+import signal
+import socket
 import sys
 import time
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 
 import cv2
 
 from .appearance import make_appearance
-from .behaviour import FOLLOW, Behaviour, VehicleState
+from .behaviour import FOLLOW, HOLD, IDLE, Behaviour, VehicleState
 from .camera import Intrinsics, open_source
 from .config import Config, load_config
 from .controller import Command, FollowController
 from .detector import make_detector
+from .geometry import pixel_after_turn
+from .hailo import ChipError
 from .judge import make_judge
 from .mavlink_io import open_vehicle
+from .people import People
 from .selector import TargetSelector
-from .telemetry import RunLog, draw_overlay
+from .telemetry import RunLog, draw_overlay, live_state
 from .tracker import MultiTracker
 
 
@@ -33,41 +39,59 @@ class RunStats:
     following: int = 0
     sent: int = 0
     dropped: int = 0             # times a live camera had no picture ready
-    mean_loop_ms: float = 0.0
+    chip_missed: int = 0         # pictures the AI HAT gave no answer for
+    mean_loop_ms: float = 0.0    # one time round the loop, waiting for the camera included
+    mean_work_ms: float = 0.0    # the part after the picture has arrived: the detector and everything else
+    mean_age_ms: float = 0.0     # from the picture being taken to its command; 0 when the source has no real clock
 
     def summary(self) -> str:
         n = max(self.frames, 1)
         return (f"{self.frames} frames, detected {100 * self.detected / n:.0f}%, "
                 f"target locked {100 * self.tracked / n:.0f}%, following {100 * self.following / n:.0f}%, "
-                f"{self.sent} commands sent, {self.mean_loop_ms:.1f} ms per frame"
-                + (f", camera missed {self.dropped} pictures" if self.dropped else ""))
+                f"{self.sent} commands sent, {self.mean_loop_ms:.1f} ms per frame "
+                f"({self.mean_work_ms:.1f} ms of it work)"
+                + (f", commands {self.mean_age_ms:.0f} ms behind the picture" if self.mean_age_ms else "")
+                + (f", camera missed {self.dropped} pictures" if self.dropped else "")
+                + (f", AI HAT missed {self.chip_missed} pictures" if self.chip_missed else ""))
+
+
+def warn(text: str):
+    """Print a warning. A terminal that has gone away must not end a flight."""
+    try:
+        print(f"WARNING: {text}", file=sys.stderr, flush=True)
+    except (OSError, ValueError):
+        pass
 
 
 def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: int = 0,
-        on_frame=None, source=None, vehicle=None) -> RunStats:
+        on_frame=None, source=None, vehicle=None, live_view=None) -> RunStats:
     """Run the loop until the source ends, max_frames is reached or the user presses q.
 
     on_frame, if given, is called with (source, detection, track, command) every frame;
     the tests use it to compare against the synthetic scene's ground truth.
     source and vehicle can be given directly; the simulation does that.
+    live_view, if given, is a stream.LiveView that shows the run in a browser.
     """
     source = source or open_source(cfg.camera)
     intr = Intrinsics.from_config(cfg.camera)
-    detector = make_detector(cfg.detector, intr)
+    detector = make_detector(cfg.detector, intr, cfg.hailo.timeout_ms)
     tracker = MultiTracker(cfg.tracker)
     judge = make_judge(cfg.selector.judge, cfg.hailo)        # None unless a VLM settles look-alike ties
     selector = TargetSelector(cfg.selector, make_appearance(cfg.selector.appearance, cfg.hailo), resolve=judge)
     controller = FollowController(cfg.follow, cfg.camera)
     behaviour = Behaviour(cfg.behaviour)
+    people = People() if live_view is not None or display or cfg.log.video else None     # numbers for people to read
     vehicle = vehicle or open_vehicle(cfg.mavlink, connect)
     log = RunLog(cfg.log.dir, cfg.log.csv)
     writer = None
     stats = RunStats()
     t_prev = None
-    loop_total = 0.0
+    lean_prev = None                        # how the drone was leaning in the last picture
+    loop_total = work_total = age_total = 0.0
     fps = 0.0
     live = getattr(source, "live", False)   # a live camera can miss a picture; a file just ends
-    t_last_frame = time.monotonic()
+    t_last_frame = t_last_dets = time.monotonic()
+    done_prev = None                        # when the last command went out
 
     try:
         while True:
@@ -76,21 +100,28 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
             # 1. Get a picture. A file or a test scene that runs out ends the run. A live camera
             #    that misses a picture is given dropout_s to come back, with the drone told to
             #    hold still meanwhile, because one bad read should not end a flight.
+            streaming = live_view is not None and live_view.wants_frame()
+            source.want_view = streaming           # a camera that has a bigger picture to show copies it only then
             frame, t = source.read()
             if frame is None:
-                if not live or time.monotonic() - t_last_frame > cfg.camera.dropout_s:
+                patience = cfg.camera.dropout_s if stats.frames else cfg.camera.start_timeout_s
+                if not live or time.monotonic() - t_last_frame > patience:
+                    if live:
+                        warn(f"no picture from the camera for {patience:.0f} s, stopping")
                     break
                 stats.dropped += 1
                 vehicle.poll()
                 vehicle.send(Command())
+                controller.held()
                 time.sleep(0.005)
                 continue
             t_last_frame = time.monotonic()
+            got = time.perf_counter()
             h, w = frame.shape[:2]
             if (w, h) != (cfg.camera.width, cfg.camera.height):
                 intr = Intrinsics.from_config(cfg.camera, w, h)      # the camera chose another size
+                detector.intr = intr                         # it works out distances with it
             dt = 0.0 if t_prev is None else max(t - t_prev, 1e-3)
-            t_prev = t
 
             # 2. Read what the flight controller has sent since the last picture: mode, lean,
             #    height, speed, battery. A fresh switch into GUIDED starts a new lock.
@@ -98,28 +129,72 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
             state = VehicleState.of(vehicle)
             if behaviour.entered_guided(state) and cfg.behaviour.relock_on_guided:
                 selector.release()                 # each time the pilot hands over, pick the target afresh
+                if people is not None:
+                    people.followed = None         # the next target may be somebody else: keep both numbers
                 if judge is not None:
                     judge.reset()
                 controller.reset()
                 behaviour.reset()
 
+            elif selector.gave_up and (state.mode == "DRY-RUN" or (state.mode not in ("GUIDED", "SIM")
+                                                                        and cfg.behaviour.relock_on_guided)):
+                # In flight, a lost target stays lost until the pilot hands over again. On the bench there
+                # is no pilot to do that, and the run would never lock on to anybody again.
+                selector.release()
+                behaviour.reset()
+
             # 3. The pipeline, one stage after another:
-            dets = detector.detect_all(frame)              # everything that looks like a target
-            tracks = tracker.update(dets, t)               # smoothed, numbered, gaps bridged
+            try:
+                dets = detector.detect_all(frame)          # everything that looks like a target
+            except ChipError as e:
+                # treated like a missed picture: hold still, try the next one, give up after a while
+                vehicle.send(Command())
+                controller.held()
+                if getattr(source, "view", None) is not None:
+                    source.view.drop()                     # nobody will show it, and the camera needs it back
+                if not stats.chip_missed:
+                    warn(f"the AI HAT did not answer ({e}), holding still")
+                stats.chip_missed += 1
+                patience = cfg.camera.dropout_s if stats.frames else cfg.camera.start_timeout_s
+                if time.monotonic() - t_last_dets > patience:
+                    warn(f"no answer from the AI HAT for {patience:.0f} s, stopping")
+                    break
+                continue
+            t_last_dets = time.monotonic()
+            t_prev = t
+            # the lean when this picture was taken, not the lean now: the picture is already old
+            lean = vehicle.attitude_at(t) if hasattr(vehicle, "attitude_at") else vehicle.attitude
+            age_s = vehicle.picture_age(t) if hasattr(vehicle, "picture_age") else 0.0
+            moved = None
+            if lean_prev is not None and lean != lean_prev:
+                moved = partial(pixel_after_turn, intr=intr, tilt_down_deg=cfg.camera.tilt_down_deg,
+                                before=lean_prev, after=lean)
+            lean_prev = lean
+            tracks = tracker.update(dets, t, moved)        # smoothed, numbered, gaps bridged
             track = selector.update(tracks, frame, t)      # the one target being followed, or None
-            if judge is not None:
+            if judge is not None and selector.clear_view:
                 judge.observe(frame, track, selector.status, t)   # keep a clear picture of the target
-            follow_cmd = controller.step(track, w, h, dt, vehicle.attitude, intr,
-                                         getattr(vehicle, "velocity", None))   # the speeds that would follow it
+            follow_cmd = controller.step(track, w, h, dt, lean, intr,
+                                         getattr(vehicle, "velocity", None), state.alt_m,
+                                         vehicle.attitude.yaw, age_s)       # the speeds that would follow it
             azimuth = controller.bearing.azimuth if controller.bearing is not None else None
             cmd = behaviour.step(follow_cmd, track is not None, selector.gave_up, azimuth,
                                  state, t, dt)             # follow, search or hold, inside the limits
+            if behaviour.state == HOLD:
+                controller.held()                          # the drone was told to stop, not to follow
+            want = behaviour.limit(follow_cmd, state)      # what following would ask for, in any flight mode
             sent = vehicle.send(cmd)                       # goes out only when live and in GUIDED
 
             # 4. Bookkeeping: statistics, the CSV log, the picture with its overlay.
 
-            loop_ms = (time.perf_counter() - tic) * 1000.0
+            done = time.perf_counter()
+            # from the last command to this one, so that saving and drawing the last picture count too
+            loop_ms, work_ms = (done - (done_prev or tic)) * 1000.0, (done - got) * 1000.0
+            done_prev = done
+            age_ms = (time.monotonic() - t) * 1000.0 if live else None
             loop_total += loop_ms
+            work_total += work_ms
+            age_total += age_ms or 0.0
             fps = 0.9 * fps + 0.1 * (1000.0 / max(loop_ms, 0.01)) if fps else 1000.0 / max(loop_ms, 0.01)
             stats.frames += 1
             stats.detected += bool(dets)
@@ -128,17 +203,29 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
             stats.sent += bool(sent)
             det = dets[0] if dets else None
             log.write(t, det, track, cmd, sent, vehicle.mode, loop_ms, behaviour.state, selector.status,
-                      controller, vehicle.attitude, state.alt_m, len(tracks))
+                      controller, lean, state.alt_m, len(tracks), want, state.battery_v,
+                      work_ms, age_ms)
             if on_frame is not None:
                 on_frame(source, det, track, cmd)
 
+            # while the pilot flies, the picture shows what following would ask for
+            shown = want if behaviour.state == IDLE else cmd
+            numbers = {}
+            if people is not None:
+                numbers = people.update(tracks, track, selector.status in ("locked", "coasting", "looking"), frame, t)
+            if streaming:                                  # before the overlay: the browser draws its own
+                bigger = getattr(source, "view", None)
+                live_view.show(frame.copy() if bigger is None else bigger, live_state(
+                    frame, intr, dets, tracks, track, shown, vehicle, behaviour,
+                    selector.status, controller, lean, sent, fps, work_ms, age_ms, cfg, numbers))
             if display or cfg.log.video:
-                view = draw_overlay(frame, dets, tracks, track, cmd, fps, vehicle.mode, sent,
-                                    behaviour.state, controller.ground_range_m)
+                view = draw_overlay(frame, dets, tracks, track, shown, fps, vehicle.mode, sent,
+                                    behaviour.state, controller.ground_range_m, numbers)
                 if cfg.log.video:
                     if writer is None and log.path is not None:
                         fourcc = cv2.VideoWriter_fourcc(*"mp4v")
-                        writer = cv2.VideoWriter(str(log.path.with_suffix(".mp4")), fourcc,
+                        # .avi, not .mp4: an mp4 cannot be opened at all if the power goes before it is closed
+                        writer = cv2.VideoWriter(str(log.path.with_suffix(".avi")), fourcc,
                                                  cfg.camera.fps, (w, h))
                     if writer is not None:
                         writer.write(view)
@@ -149,23 +236,36 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
                         break
                     if key == ord("r"):            # pick the target again
                         selector.release()
+                        if people is not None:
+                            people.followed = None
                         if judge is not None:
                             judge.reset()
             if max_frames and stats.frames >= max_frames:
                 break
+    except KeyboardInterrupt:
+        print("stopped by the user")            # the finally block below still closes the log and the video
     finally:
+        # stopping the drone comes first, and one step that fails does not keep the others from running
+        steps = [vehicle.close]
         if judge is not None:
-            judge.close()
-            print(judge.summary())
-        vehicle.close()
-        source.release()
-        log.close()
+            steps.append(judge.close)
+        if live_view is not None:
+            steps.append(live_view.let_go)      # a picture nobody took is still in the camera's memory
+        steps += [source.release, log.close]
         if writer is not None:
-            writer.release()
+            steps.append(writer.release)
         if display:
-            cv2.destroyAllWindows()
+            steps.append(cv2.destroyAllWindows)
+        if judge is not None:
+            steps.append(lambda: print(judge.summary()))
+        for step in steps:
+            try:
+                step()
+            except Exception as e:
+                warn(f"while closing: {type(e).__name__}: {e}")
 
-    stats.mean_loop_ms = loop_total / max(stats.frames, 1)
+    n = max(stats.frames, 1)
+    stats.mean_loop_ms, stats.mean_work_ms, stats.mean_age_ms = loop_total / n, work_total / n, age_total / n
     return stats
 
 
@@ -182,6 +282,8 @@ def main(argv=None) -> int:
                    "(only while the vehicle is in GUIDED mode)")
     p.add_argument("--no-display", action="store_true", help="run without a window")
     p.add_argument("--record", action="store_true", help="save the overlay video next to the log")
+    p.add_argument("--stream", metavar="PORT", type=int, nargs="?", const=8080, help="show the picture live in a "
+                   "browser on the same network (default port 8080); for the bench, not with --live")
     p.add_argument("--max-frames", type=int, default=0, help="stop after this many frames")
     args = p.parse_args(argv)
 
@@ -205,13 +307,54 @@ def main(argv=None) -> int:
         config_path = None                      # run from another folder: fall back to the defaults
     cfg = load_config(config_path, overrides)
 
+    if cfg.mavlink.live and not args.live:
+        print("mavlink.live is on in the settings file: set it to false there and use --live", file=sys.stderr)
+        return 2
     if cfg.mavlink.live and not args.mavlink:
         print("--live needs --mavlink URL", file=sys.stderr)
+        return 2
+    if cfg.mavlink.live and args.stream is not None:
+        print("--stream is for the bench: leave it out with --live", file=sys.stderr)
+        return 2
+    if cfg.mavlink.live and cfg.selector.judge == "vlm":
+        print("selector.judge: vlm can stop the follow loop while it answers: set it to none with --live", file=sys.stderr)
         return 2
     if cfg.mavlink.live:
         print("LIVE: velocity commands will be sent whenever the vehicle is in GUIDED mode.")
 
-    stats = run(cfg, connect=bool(args.mavlink), display=not args.no_display, max_frames=args.max_frames)
+    # a plain kill (pkill -f followdrone.app) ends the run as cleanly as Ctrl+C, so that a run left
+    # in the background still finishes its video file. The same when the terminal or the SSH session goes
+    # away (SIGHUP), unless nohup asked to ignore that. It can come twice, from the kernel and from the
+    # shell: the second one must not interrupt the closing down. Ctrl+C still can.
+    signals = [signal.SIGTERM]
+    if hasattr(signal, "SIGHUP") and signal.getsignal(signal.SIGHUP) != signal.SIG_IGN:
+        signals.append(signal.SIGHUP)
+
+    def end_run(signum, _frame):
+        for s in signals:
+            signal.signal(s, signal.SIG_IGN)
+        raise KeyboardInterrupt
+
+    for s in signals:
+        signal.signal(s, end_run)
+    live_view = None
+    if args.stream is not None:
+        from .stream import LiveView
+        try:
+            live_view = LiveView(args.stream, fps=cfg.camera.fps)
+        except (OSError, OverflowError) as e:
+            print(f"cannot use port {args.stream} for the live page ({e}). Is another run still going? "
+                  f"Another port: --stream 8081", file=sys.stderr)
+            return 2
+        cfg.camera.view_size = (cfg.camera.view_size or cfg.camera.sensor_size
+                                or [2 * cfg.camera.width, 2 * cfg.camera.height])
+        print(f"live view: http://{socket.gethostname()}.local:{live_view.port}", flush=True)
+    try:
+        stats = run(cfg, connect=bool(args.mavlink), display=not args.no_display, max_frames=args.max_frames,
+                    live_view=live_view)
+    finally:
+        if live_view is not None:
+            live_view.close()
     print(stats.summary())
     return 0
 

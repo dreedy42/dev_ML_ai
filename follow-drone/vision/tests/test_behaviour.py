@@ -1,6 +1,8 @@
 """The layer above the controller: when to follow, search, hold, and the hard limits."""
 import math
 
+import pytest
+
 from followdrone.behaviour import FOLLOW, HOLD, IDLE, SEARCH, WAITING, Behaviour, VehicleState
 from followdrone.config import BehaviourConfig
 from followdrone.controller import Command
@@ -8,8 +10,8 @@ from followdrone.controller import Command
 GO = Command(1.0, 0.0, 0.3, 0.2)        # what the follow controller would like to do
 
 
-def guided(**kw):
-    return VehicleState(mode="GUIDED", **kw)
+def guided(alt_m=5.0, **kw):
+    return VehicleState(mode="GUIDED", alt_m=alt_m, **kw)
 
 
 def test_outside_guided_nothing_moves():
@@ -61,6 +63,20 @@ def test_never_descends_below_the_floor_or_climbs_above_the_ceiling():
     assert b.step(down, True, False, 0.0, guided(alt_m=10.0), 0.0, 0.05).vz == 0.5
 
 
+def test_climbs_back_when_a_gust_has_pushed_it_to_the_floor():
+    b = Behaviour(BehaviourConfig(min_alt_m=3.0, floor_margin_m=0.3, floor_climb_rate=0.5))
+
+    def vz(alt, asked=0.0, locked=True, t=0.0):
+        return b.step(Command(0.0, 0.0, asked, 0.0), locked, False, 0.0, guided(alt_m=alt), t, 0.05).vz
+
+    assert vz(2.0) == -0.5                             # well under: climb at the full rate
+    assert vz(3.1) == pytest.approx(-0.2)              # just over the floor: ease back up to the margin
+    assert vz(3.5, asked=1.0) == pytest.approx(0.2)    # coming down: slower as the floor nears
+    assert vz(10.0) == 0.0                             # well above: nothing added
+    assert vz(2.0, locked=False, t=0.1) == -0.5        # and while looking for a lost target
+    assert vz(0.5) == 0.0                              # but following never becomes a take-off
+
+
 def test_low_battery_and_lost_link_hold():
     b = Behaviour(BehaviourConfig(battery_min_pct=20))
     assert b.step(GO, True, False, 0.0, guided(battery_pct=15.0), 0.0, 0.05).is_zero and b.state == HOLD
@@ -87,3 +103,107 @@ def test_low_battery_stays_latched_until_the_pilot_takes_over():
     # the pilot switches to LOITER and back: following is allowed again
     b.step(GO, True, False, 0.0, VehicleState(mode="LOITER", battery_pct=23.0), 0.3, 0.05)
     assert b.step(GO, True, False, 0.0, guided(battery_pct=23.0), 0.4, 0.05) == GO
+
+
+def test_low_voltage_holds_only_when_it_lasts():
+    cfg = BehaviourConfig(battery_min_pct=0, battery_min_v=21.4, battery_low_s=5.0)
+    b = Behaviour(cfg)
+
+    def step(t, volts, mode="GUIDED"):
+        return b.step(GO, True, False, 0.0, VehicleState(mode=mode, alt_m=5.0, battery_v=volts, battery_pct=90.0), t, 0.05)
+
+    assert step(0.0, 22.5) == GO
+    assert step(1.0, 21.0) == GO                    # a dip under hard throttle
+    assert step(3.0, 22.0) == GO                    # it recovers, so the wait starts again
+    assert step(4.0, 21.3) == GO
+    assert step(8.9, 21.3) == GO
+    assert step(9.0, 21.3).is_zero and b.state == HOLD
+    assert step(10.0, 22.0).is_zero                 # latched, even though the reading recovers
+    step(11.0, 21.3, "LOITER")
+    step(17.0, 21.3, "LOITER")
+    assert step(17.1, 21.3).is_zero                 # handing over again with a low pack: no new wait
+
+
+def test_unknown_voltage_does_not_stop_the_follow():
+    b = Behaviour(BehaviourConfig(battery_min_v=21.4))
+    assert b.step(GO, True, False, 0.0, guided(), 0.0, 0.05) == GO
+    assert b.step(GO, True, False, 0.0, guided(), 60.0, 0.05) == GO
+
+
+def test_holds_still_when_the_height_is_unknown_and_carries_on_when_it_returns():
+    b = Behaviour(BehaviourConfig())
+    assert b.step(GO, True, False, 0.0, guided(alt_m=None), 0.0, 0.05).is_zero
+    assert b.state == HOLD and "height" in b.reason
+    assert b.step(GO, True, False, 0.0, guided(), 0.1, 0.05) == GO
+
+
+def test_warns_once_when_the_voltage_stop_is_on_but_no_voltage_arrives(capsys):
+    b = Behaviour(BehaviourConfig(battery_min_v=21.4, battery_low_s=5.0))
+    for t in (0.0, 4.0):
+        b.step(GO, True, False, 0.0, guided(), t, 0.05)
+    assert capsys.readouterr().err == ""
+    for t in (5.1, 6.0, 20.0):
+        b.step(GO, True, False, 0.0, guided(), t, 0.05)
+    assert capsys.readouterr().err.count("no battery voltage") == 1
+    quiet = Behaviour(BehaviourConfig(battery_min_v=21.4))
+    for t in (0.0, 60.0):
+        quiet.step(GO, True, False, 0.0, guided(battery_v=23.0), t, 0.05)
+    assert capsys.readouterr().err == ""
+
+
+FLOOR = BehaviourConfig(min_alt_m=3.0, floor_climb_rate=0.5, battery_min_v=21.4, search_s=1.0)
+
+
+def waiting(b, v):
+    return b.step(GO, False, False, None, v, 10.0, 0.05)
+
+
+def search_over(b, v):
+    b.step(GO, True, False, 0.1, v, 0.0, 0.05)
+    b.step(GO, False, False, None, v, 0.1, 0.05)
+    return b.step(GO, False, False, None, v, 10.0, 0.05)
+
+
+def gave_up(b, v):
+    return b.step(GO, False, True, None, v, 10.0, 0.05)
+
+
+def low_battery(b, v):
+    v.battery_v = 20.0
+    b.step(GO, True, False, 0.1, v, 0.0, 0.05)
+    return b.step(GO, True, False, 0.1, v, 10.0, 0.05)
+
+
+@pytest.mark.parametrize("situation, state", [(waiting, WAITING), (search_over, HOLD), (gave_up, HOLD), (low_battery, HOLD)])
+def test_the_floor_is_kept_while_holding_still_too(situation, state):
+    for alt_m, vz in ((2.0, -0.5), (0.5, 0.0), (5.0, 0.0)):
+        b = Behaviour(FLOOR)
+        assert situation(b, guided(alt_m)) == Command(0.0, 0.0, vz, 0.0) and b.state == state
+
+
+def test_a_voltage_that_goes_missing_has_not_recovered():
+    b = Behaviour(FLOOR)
+    b.step(GO, True, False, 0.1, guided(battery_v=20.0), 0.0, 0.05)
+    b.step(GO, True, False, 0.1, guided(battery_v=None), 2.0, 0.05)
+    b.step(GO, True, False, 0.1, guided(battery_v=None), 6.0, 0.05)
+    assert b.state == HOLD
+
+
+GAPS = [dict(link_ok=False), dict(alt_m=None), dict(attitude_ok=False)]
+
+
+@pytest.mark.parametrize("gap", GAPS)
+def test_a_gap_in_the_telemetry_holds_and_then_the_search_goes_on(gap):
+    b = Behaviour(BehaviourConfig())
+    b.step(GO, True, False, -0.5, guided(), 0.0, 0.05)
+    assert b.step(GO, True, False, -0.5, guided(**gap), 0.1, 0.05).is_zero and b.state == HOLD
+    assert b.step(GO, False, False, None, guided(), 1.2, 0.05).yaw_rate < 0 and b.state == SEARCH
+
+
+def test_a_gap_is_forgotten_when_the_pilot_takes_over():
+    b = Behaviour(BehaviourConfig())
+    b.step(GO, True, False, -0.5, guided(), 0.0, 0.05)
+    b.step(GO, True, False, -0.5, guided(link_ok=False), 0.1, 0.05)
+    b.step(GO, False, False, None, VehicleState(mode="LOITER"), 0.2, 0.05)
+    b.step(GO, False, False, None, guided(), 0.3, 0.05)
+    assert b.state == WAITING

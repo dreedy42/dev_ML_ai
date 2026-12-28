@@ -6,11 +6,21 @@ camera:
   source: picamera2
   width: 640
   height: 480
+  sensor_size: [1640, 1232]   # read the full view and scale it down; the 640 x 480 sensor mode is a crop
+  rotation: 180           # the camera sits upside down on the mount
+  lens_shading: false     # the wide lens is not the one the stock colour correction was made for
   fps: 30
-  hfov_deg: 62.2          # the IMX219's standard lens; replace with the calibration below
-  # fx: ...               # paste the output of scripts/calibrate_camera.py here
+  hfov_deg: 103           # what the calibration below works out to (75 up and down). Not used while fx is set
+  # scripts/calibrate_camera.py, 25 chessboard views on 2026-12-27, error 0.26 px. For this picture size and
+  # sensor mode with rotation 180: a camera turned on its side needs its own numbers
+  fx: 379.470
+  fy: 378.971
+  cx: 315.243
+  cy: 246.423
+  dist: [-0.371091, 0.134798, 0.000670, 0.002610, -0.021322]
   tilt_down_deg: 15.0     # measure on the real mount
-  focus_dioptres: 0.1     # lock the autofocus at about 10 m (1 / 10); calibrate at the same setting
+  focus_dioptres: 0.1     # lock the autofocus at about 10 m (1 / 10); calibrate at the same setting.
+                          # needs dtoverlay=imx219,vcm,... in /boot/firmware/config.txt
 
 detector:
   type: aruco             # first flights follow a large marker board on a pole
@@ -26,10 +36,18 @@ follow:
 behaviour:
   min_alt_m: 3.0
   max_alt_m: 20.0
-  battery_min_pct: 30.0
+  floor_climb_rate: 0.5   # m/s: climb back when a gust pushes the drone below min_alt_m
+  # By voltage, not percent: percent counts from a full pack, so it reads too high after a part charge.
+  # 0.4 V above the flight controller's own low-battery failsafe (BATT_LOW_VOLT 21.0), so following
+  # stops first. An estimate: check it against a flight log with the Pi on board.
+  battery_min_v: 21.4
+  battery_low_s: 5.0
+  battery_min_pct: 0        # off
 
 mavlink:
-  # the flight controller's UART4 (TELEM2, MAVLink2) to the Pi's GPIO UART; check the port name on the Pi
+  # the flight controller's UART1 (SERIAL1: MAVLink2, 921600 baud) to the Pi's GPIO UART:
+  # FC TX1 to pin 10, FC RX1 to pin 8, GND to pin 6. The Pi 5 needs dtparam=uart0=on in
+  # /boot/firmware/config.txt, and the login console on the serial port turned off (raspi-config).
   url: /dev/ttyAMA0
   baud: 921600
   live: false             # use --live only once the bench and simulator tests pass

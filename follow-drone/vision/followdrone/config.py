@@ -5,6 +5,7 @@ Every value has a default here, so a YAML file only needs the values it changes.
 from __future__ import annotations
 
 import dataclasses
+import math
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Optional
@@ -30,7 +31,17 @@ class CameraConfig:
     tilt_down_deg: float = 0.0      # how far the camera points below the drone's nose
     focus_dioptres: Optional[float] = None     # picamera2 only: lock the focus (1 / distance in metres,
                                                # 0 = infinity). None leaves autofocus alone
+    rotation: int = 0               # picamera2 only: 180 when the camera is mounted upside down, else 0
+    sensor_size: Optional[list] = None  # picamera2 only: the sensor mode to read, [width, height]. None lets
+                                        # picamera2 choose, which for 640 x 480 is a crop of the middle
+    sensor_bit_depth: int = 0       # picamera2 only: 8 reads the IMX219's binned mode about twice as fast; 0: automatic
+    view_size: Optional[list] = None    # picamera2 only: also deliver a bigger picture, [width, height], for the live page.
+                                        # The follow code keeps using width x height. --stream asks for sensor_size
     synthetic_target: str = "aruco"  # aruco | ball
+    lens_shading: bool = True       # picamera2 only: the stock correction for the Raspberry Pi's own lens. With another
+                                    # lens it tints the picture pink towards the edges: then false
+    read_timeout_s: float = 0.2     # picamera2 only: wait this long for a picture before calling it missed
+    start_timeout_s: float = 10.0   # a live camera may take this long to send its first picture
     dropout_s: float = 1.0          # a live camera that sends no picture for this long ends the run;
                                     # shorter gaps are waited out with the drone told to hold still
 
@@ -62,6 +73,8 @@ class YoloConfig:
     model: str = ""                 # path to a YOLOv8 .onnx file
     input_size: int = 640           # the size the model was exported at
     conf: float = 0.4               # lowest score kept
+    low_conf: float = 0.2           # boxes between this and conf only keep an existing track alive (ByteTrack's idea).
+                                    # Hailo's own models drop everything under 0.2 on the chip
     iou: float = 0.5                # boxes overlapping more than this are one target
     class_id: int = 0               # 0 is "person" in the COCO classes YOLOv8 is trained on
 
@@ -83,6 +96,7 @@ class TrackerConfig:
     max_coast_s: float = 0.7        # keep predicting this long after losing the target
     size_smoothing: float = 0.4     # 0..1, higher follows size changes faster
     gate: float = 1.5               # a detection can join a track this many box sizes from its prediction
+    weak_overlap: float = 0.5       # an unsure detection must overlap its track's prediction by this much
     confirm_hits: int = 3           # detections needed before a new track counts as real
     max_tracks: int = 16
 
@@ -95,8 +109,9 @@ class SelectorConfig:
     appearance: str = "hsv"         # hsv | clip | none: how a lost target is recognised again
                                     # (clip runs CLIP's image encoder on the AI HAT+ 2; see the hailo block)
     judge: str = "none"             # none | vlm: who settles a tie between two look-alikes
-                                    # (vlm asks a vision-language model on the AI HAT+ 2, in the background)
+                                    # (vlm asks a vision-language model on the AI HAT+ 2; bench only, refused with --live)
     min_similarity: float = 0.6     # appearance match needed to take a target back (0..1)
+    reacquire_checks: int = 3       # it must look right this many times running
     margin: float = 0.08            # the best candidate must beat the next one by this much
     template_rate: float = 0.05     # how fast the stored appearance follows the target
     reacquire_gate: float = 2.0     # with no appearance model: box sizes from where it was last seen
@@ -119,13 +134,13 @@ class PidConfig:
 class FollowConfig:
     target_range_m: float = 8.0         # hold this distance along the ground when a range is available
     min_range_m: float = 4.0            # never move towards the target inside this distance
+    person_height_m: float = 1.7        # used with the drone's height to check a person's distance
     target_height_frac: float = 0.35    # with no range: hold the target at this fraction of frame height
     target_depression_deg: Optional[float] = None   # keep the target this far below the horizon;
                                                     # None means the camera's own tilt (image centre in level flight)
     hold_altitude: bool = False         # True: never climb or descend, the flight controller keeps the height
     feed_forward: float = 1.0           # 0..1: how much of the target's own estimated motion to match directly
     coast_fade_s: float = 0.7           # while the target is briefly unseen, the forward speed fades to zero over this
-    motion_smoothing_s: float = 0.6     # smoothing time of that estimate
     # yaw: error is the target's bearing in radians (+ right), output is rad/s
     yaw: PidConfig = field(default_factory=lambda: PidConfig(kp=2.0, ki=0.0, kd=0.25, limit=1.0, deadband=0.015))
     # climb: error is radians below the wanted sight line, output is m/s, positive down
@@ -139,9 +154,15 @@ class FollowConfig:
 class BehaviourConfig:
     search_s: float = 8.0               # after losing the target, turn and look for this long
     search_yaw_rate: float = 0.5        # rad/s while looking
+    search_ahead_deg: float = 20.0      # a target lost within this angle of straight ahead is waited for first,
+    search_wait_s: float = 1.5          # for this long, before turning to look elsewhere
     min_alt_m: float = 2.5              # never descend below this height above the take-off point
+    floor_climb_rate: float = 0.0       # m/s: climb back this fast when a gust has pushed the drone to the floor. 0: off
+    floor_margin_m: float = 0.3         # start climbing back this far above the floor
     max_alt_m: float = 30.0             # never climb above this
-    battery_min_pct: float = 20.0       # stop following below this; the pilot brings it home
+    battery_min_pct: float = 20.0       # stop following below this; the pilot brings it home. 0: off
+    battery_min_v: float = 0.0          # the same, by pack voltage. 0: off
+    battery_low_s: float = 5.0          # the voltage must stay low this long: hard throttle dips it briefly
     relock_on_guided: bool = True       # entering GUIDED picks the target afresh
 
 
@@ -153,6 +174,7 @@ class MavlinkConfig:
     rate_hz: float = 30.0               # most commands per second; one per camera frame at 30 fps
     telemetry_hz: float = 20.0          # how often to ask the flight controller for attitude and height
     heartbeat_timeout_s: float = 2.5    # no heartbeat for this long: stop sending
+    height_timeout_s: float = 1.0       # a height or speed older than this counts as missing: hold still
 
 
 @dataclass
@@ -165,7 +187,7 @@ class HailoConfig:
     vlm_max_age_s: float = 3.0      # an answer older than this is thrown away: the scene has moved on
     vlm_min_interval_s: float = 1.0 # never ask the VLM more often than this
     vlm_max_tokens: int = 8         # the answer is one number; a short limit keeps it quick
-    timeout_ms: int = 1000          # longest wait for one YOLO or CLIP inference
+    timeout_ms: int = 200           # longest wait for one YOLO or CLIP inference (about 30 ms); no command goes out meanwhile
 
 
 @dataclass
@@ -190,7 +212,7 @@ class Config:
 
 def _apply(obj: Any, values: dict, where: str = "") -> None:
     """Copy a nested dict onto a nested dataclass, rejecting names that do not exist."""
-    names = {f.name for f in dataclasses.fields(obj)}
+    names = {f.name: f.type for f in dataclasses.fields(obj)}
     for key, value in values.items():
         if key not in names:
             raise KeyError(f"unknown setting '{where}{key}'")
@@ -199,8 +221,32 @@ def _apply(obj: Any, values: dict, where: str = "") -> None:
             if not isinstance(value, dict):
                 raise TypeError(f"'{where}{key}' must be a block of settings")
             _apply(current, value, f"{where}{key}.")
+        elif not _fits(names[key], value):
+            raise TypeError(f"'{where}{key}' must be {names[key]}, not {value!r}")
         else:
             setattr(obj, key, value)
+
+
+def _fits(kind: str, value: Any) -> bool:
+    """kind is the setting's annotation as text, such as "float" or "Optional[list]"."""
+    if kind.startswith("Optional["):
+        return value is None or _fits(kind[9:-1], value)
+    if isinstance(value, bool) or kind == "bool":       # Python counts True as the number 1
+        return isinstance(value, bool) and kind == "bool"
+    if kind == "float":
+        return isinstance(value, (int, float)) and math.isfinite(value)
+    return isinstance(value, {"int": int, "str": str, "list": (list, tuple)}[kind])
+
+
+class _Loader(yaml.SafeLoader):
+    """PyYAML keeps the last of two equal keys without a word: refuse them instead."""
+
+    def construct_mapping(self, node, deep=False):
+        keys = [k.value for k, _ in node.value]
+        twice = sorted({k for k in keys if keys.count(k) > 1})
+        if twice:
+            raise ValueError(f"{', '.join(twice)} is given twice in one block{node.start_mark}")
+        return super().construct_mapping(node, deep)
 
 
 def _read(path: Path, cfg: Config, seen: tuple = ()) -> None:
@@ -209,7 +255,7 @@ def _read(path: Path, cfg: Config, seen: tuple = ()) -> None:
     path = Path(path).resolve()
     if path in seen:
         raise ValueError(f"config files extend each other in a loop: {path}")
-    values = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    values = yaml.load(path.read_text(encoding="utf-8"), Loader=_Loader) or {}
     base = values.pop("extends", None)
     if base:
         _read(path.parent / base, cfg, seen + (path,))
@@ -223,4 +269,9 @@ def load_config(path: str | Path | None = None, overrides: dict | None = None) -
         _read(Path(path), cfg)
     if overrides:
         _apply(cfg, overrides)
+    b, f = cfg.behaviour, cfg.follow
+    if not 0 < b.min_alt_m < b.max_alt_m:
+        raise ValueError("behaviour.min_alt_m must be above 0 and below behaviour.max_alt_m")
+    if not 0 < f.min_range_m <= f.target_range_m:
+        raise ValueError("follow.min_range_m must be above 0 and not above follow.target_range_m")
     return cfg
