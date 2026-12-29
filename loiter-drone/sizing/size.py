@@ -45,7 +45,10 @@ LAYOUTS = [
     ("Quad, 14-inch", 4, MN4006_14, 68, 15, 15, 476),   # Tarot Iron Man 650
     ("Quad, 16-inch", 4, HW4006_16, 66.1, 22, 15, 600),  # custom or larger frame (est)
     ("Hex, 13-inch", 6, MN4006_13, 68, 13, 15, 810),    # Tarot 680 Pro
+    ("X8, 14-inch", 8, MN4006_14, 68, 15, 15, 516),     # quad frame, motors stacked in pairs
 ]
+# Stacked propellers work in each other's wash (est): efficiency and maximum thrust are cut.
+COAX_EFF, COAX_THRUST = 0.80, 0.85
 
 
 def size(n, table, motor, prop, esc, frame, pack, packs=2, extra=1.05):
@@ -54,14 +57,17 @@ def size(n, table, motor, prop, esc, frame, pack, packs=2, extra=1.05):
     per = mass / n
     # Below the table's lowest point, hold the lowest-thrust efficiency (conservative).
     gw = float(np.interp(per, *table))
+    if n == 8:
+        gw *= COAX_EFF
     hover = mass / gw
     total = hover * MARGIN + AVIONICS_W
     minutes = packs * pack_wh * USABLE / total * 60
-    tmax = table[0][-1]
+    tmax = table[0][-1] * (COAX_THRUST if n == 8 else 1)
     return dict(mass=mass, per=per, gw=gw, hover=hover, total=total, min=minutes,
                 worn=minutes * 0.8, tw=n * tmax / mass,
-                # One motor lost on a hex: the opposite motor idles to hold yaw, so count four.
-                out=(4 * tmax / mass) if n == 6 else None)
+                # Thrust left, level and not turning, with one motor dead: a hex keeps the
+                # equal of 4 motors, an X8 keeps 6, a quad keeps none.
+                out={6: 4, 8: 6}.get(n, 0) * tmax / mass)
 
 
 if __name__ == "__main__":
@@ -70,6 +76,6 @@ if __name__ == "__main__":
     for name, n, *rest in LAYOUTS:
         for pack in PACKS:
             r = size(n, *rest, pack)
-            out = f"{r['out']:.2f}" if r["out"] else "none"
+            out = f"{r['out']:.1f}" if r["out"] else "none"
             print(f"{name:15s} {pack:12s}  {r['mass']:6.0f}  {r['per']:6.0f}  {r['gw']:5.1f}  {r['hover']:6.0f}"
                   f"  {r['total']:6.0f}   {r['min']:7.1f}   {r['worn']:7.1f}   {r['tw']:.1f}   {out}")

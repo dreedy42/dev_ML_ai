@@ -1,0 +1,37 @@
+layout,heavy,scen,motor,result,tilt,yawrate,drop,drift,vz,vh,t,msgs
+quad,1,hover,0,CRASH,106,107,12.5,4,11.0,1.6,2.0,SIM Hit ground at 11.10601 m/s
+quad,1,fwd+wind,0,CRASH,95,98,12.5,13,10.6,7.3,1.9,SIM Hit ground at 10.68374 m/s
+quad,1,hover,1,CRASH,106,106,12.7,4,11.1,1.5,2.0,Potential Thrust Loss (2)|SIM Hit ground at 11.12153 m/s
+quad,1,fwd+wind,1,CRASH,91,105,12.6,6,10.3,1.9,2.2,SIM Hit ground at 10.34999 m/s
+quad,1,hover,2,CRASH,106,106,12.6,4,11.1,1.6,2.0,SIM Hit ground at 11.11086 m/s
+quad,1,fwd+wind,2,CRASH,97,95,12.5,12,10.8,5.3,2.0,SIM Hit ground at 10.83825 m/s
+quad,1,hover,3,CRASH,106,106,12.5,4,11.0,1.6,2.0,SIM Hit ground at 11.12560 m/s
+quad,1,fwd+wind,3,CRASH,83,119,12.6,6,10.7,2.4,2.2,SIM Hit ground at 10.80932 m/s
+hex,1,hover,0,hard/unclear,26,23,3.6,50,0.5,2.6,23.3,Potential Thrust Loss (1)|SIM Hit ground at 0.496490 m/s
+hex,1.15,fwd+wind,0,hard/unclear,49,43,7.7,49,0.5,5.1,14.8,Potential Thrust Loss (1)|SIM Hit ground at 0.534258 m/s
+hex,1,hover,1,hard/unclear,26,23,3.6,54,0.5,2.8,23.3,Potential Thrust Loss (2)|SIM Hit ground at 0.499077 m/s
+hex,1.15,fwd+wind,1,CRASH,29,21,1.7,17,4.2,9.6,10.1,"Crash: Disarming: AngErr=35>30, Accel=1.4<3.0|Potential Thrust Loss (2)"
+hex,1,hover,2,hard/unclear,22,22,3.4,2,0.5,0.0,23.6,Potential Thrust Loss (3)|SIM Hit ground at 0.499025 m/s
+hex,1.15,fwd+wind,2,landed,47,27,9.8,27,0.6,0.1,11.4,Potential Thrust Loss (3)|SIM Hit ground at 0.410497 m/s
+hex,1,hover,3,hard/unclear,23,21,3.4,2,0.5,0.0,23.6,Potential Thrust Loss (4)|SIM Hit ground at 0.499932 m/s
+hex,1.15,fwd+wind,3,landed,24,42,8.8,20,0.6,0.0,13.2,Potential Thrust Loss (4)|SIM Hit ground at 0.455826 m/s
+hex,1,hover,4,hard/unclear,23,21,3.4,2,0.5,0.0,23.5,Potential Thrust Loss (5)|SIM Hit ground at 0.499382 m/s
+hex,1.15,fwd+wind,4,landed,50,21,5.5,26,0.6,0.0,18.4,Potential Thrust Loss (5)|SIM Hit ground at 0.553171 m/s
+hex,1,hover,5,hard/unclear,22,21,3.5,2,0.5,0.0,23.5,Potential Thrust Loss (6)|SIM Hit ground at 0.498937 m/s
+hex,1.15,fwd+wind,5,hard/unclear,23,28,7.9,12,0.6,0.0,14.3,Potential Thrust Loss (6)|SIM Hit ground at 0.438767 m/s
+x8,1,hover,0,landed,7,7,1.5,0,0.5,0.0,24.3,SIM Hit ground at 0.499769 m/s
+x8,1.15,fwd+wind,0,landed,29,12,1.5,22,0.6,0.0,24.3,SIM Hit ground at 0.503564 m/s
+x8,1,hover,1,landed,7,7,1.4,0,0.5,0.0,24.3,SIM Hit ground at 0.499110 m/s
+x8,1.15,fwd+wind,1,landed,26,15,1.5,22,0.6,0.0,24.3,SIM Hit ground at 0.498466 m/s
+x8,1,hover,2,landed,7,7,1.5,0,0.5,0.0,24.3,SIM Hit ground at 0.499471 m/s
+x8,1.15,fwd+wind,2,landed,24,6,1.5,22,0.6,0.0,24.3,SIM Hit ground at 0.499321 m/s
+x8,1,hover,3,landed,7,7,1.4,0,0.5,0.0,24.3,SIM Hit ground at 0.499103 m/s
+x8,1.15,fwd+wind,3,landed,23,6,1.5,22,0.6,0.0,24.3,SIM Hit ground at 0.502408 m/s
+x8,1,hover,4,landed,7,7,1.5,0,0.5,0.0,24.3,SIM Hit ground at 0.499705 m/s
+x8,1.15,fwd+wind,4,landed,26,5,1.5,22,0.6,0.0,24.3,SIM Hit ground at 0.503850 m/s
+x8,1,hover,5,landed,7,7,1.5,0,0.5,0.0,24.3,SIM Hit ground at 0.499715 m/s
+x8,1.15,fwd+wind,5,landed,30,5,1.5,22,0.6,0.0,24.4,SIM Hit ground at 0.499800 m/s
+x8,1,hover,6,landed,7,7,1.4,0,0.5,0.0,24.3,SIM Hit ground at 0.498876 m/s
+x8,1.15,fwd+wind,6,landed,21,16,1.5,22,0.6,0.0,24.3,SIM Hit ground at 0.500428 m/s
+x8,1,hover,7,landed,7,7,1.5,0,0.5,0.0,24.3,SIM Hit ground at 0.499135 m/s
+x8,1.15,fwd+wind,7,landed,25,12,1.5,22,0.5,0.0,24.4,SIM Hit ground at 0.432039 m/s
