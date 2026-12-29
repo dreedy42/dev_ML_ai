@@ -4,8 +4,8 @@ Needs pymavlink, the ArduCopter 4.7.3 SITL binary and copter.parm in one folder 
   https://firmware.ardupilot.org/Copter/stable/SITL_x86_64_linux_gnu/arducopter  (save as ac_stable)
   https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.7.3/Tools/autotest/default_params/copter.parm
 
-Run: python motor_failure.py full|esc|octo WORKERS FOLDER
-full: every motor in turn. octo: every motor of the flat eight in turn. esc: all four motors on one 4-in-1 ESC of the X8 at once.
+Run: python motor_failure.py full|esc|octo|A WORKERS FOLDER
+full: every motor in turn. octo: every motor of the light flat eight in turn. A: the same for the all-criteria design. esc: all four motors on one 4-in-1 ESC of the X8 at once.
 Each run climbs to 12 m, kills the motor, waits 2 s and commands LAND.
 "fwd+wind" is 6 m/s forward in a 7 m/s wind, with the drone 15% over its planned weight.
 A 1000+ motor number is a mask: 1015 is motors 1 to 4, 1240 is motors 5 to 8.
@@ -18,7 +18,8 @@ from pymavlink import mavutil
 os.environ['MAVLINK20']='1'
 D=os.path.abspath(sys.argv[3])
 # name: model, FRAME_CLASS, n, mass, T/W, hoverW, radius m, disc m2, Ixx, Izz
-L={'octo':('octa',3,8,2.61,6.9,175,.557,8*math.pi*.2032**2,.17,.32),
+L={'A':('octa',3,8,4.34,4.2,345,.557,8*math.pi*.2032**2,.17,.31),
+   'octo':('octa',3,8,2.61,6.9,175,.557,8*math.pi*.2032**2,.17,.32),
    'quad':('x',1,4,2.29,3.4,195,.325,4*math.pi*.1778**2,.04,.07),
    'hex': ('hexax',2,6,2.834,3.46,250,.3475,6*math.pi*.1651**2,.06,.11),
    'x8':  ('octa-quad',4,8,2.744,4.9,292,.325,4*math.pi*.1778**2,.062,.115)}
@@ -30,7 +31,7 @@ def run(job):
     json.dump(dict(mass=m,diagonal_size=r,refVoltage=22.2,refCurrent=W/22.2,refAlt=30,maxVoltage=25.2,hoverThrOut=1/tw,
         disc_area=area,moment_inertia=[ix*heavy,ix*heavy,iz*heavy],num_motors=n,refBatRes=0.03,battCapacityAh=4.0),open(d+'/f.json','w'),indent=1)
     open(d+'/p.parm','w').write(f"""FRAME_CLASS {fc}
-FRAME_TYPE {0 if name=='octo' else 1}
+FRAME_TYPE {0 if name in('octo','A') else 1}
 MOT_BAT_VOLT_MAX 25.2
 MOT_BAT_VOLT_MIN 19.8
 MOT_THST_HOVER {1/tw:.3f}
@@ -114,7 +115,8 @@ SIM_WIND_DIR 60
     finally: p.kill();p.wait()
     return res
 if __name__=='__main__':
-    if sys.argv[1]=='octo': jobs=[(60+i,'octo',i//2,('hover','fwd+wind')[i%2],(1,1.15)[i%2]) for i in range(16)]
+    if sys.argv[1]=='A': jobs=[(80+i,sys.argv[1],i//2,('hover','fwd+wind')[i%2],(1,1.15)[i%2]) for i in range(16)]
+    elif sys.argv[1]=='octo': jobs=[(60+i,'octo',i//2,('hover','fwd+wind')[i%2],(1,1.15)[i%2]) for i in range(16)]
     elif sys.argv[1]=='esc': jobs=[(51,'x8',1015,'hover',1),(52,'x8',1240,'hover',1),(53,'x8',1015,'fwd+wind',1.15),(54,'x8',1240,'fwd+wind',1.15)]
     elif sys.argv[1]=='t': jobs=[(1,'quad',9,'hover',1),(2,'hex',9,'hover',1),(3,'x8',9,'hover',1),(4,'quad',0,'hover',1),(5,'hex',0,'hover',1),(6,'x8',0,'hover',1)]
     else:

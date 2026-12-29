@@ -4,6 +4,8 @@ A second, larger drone, built to stay in the air longer on less power. It starts
 
 **Status: first sizing only, 29 December 2026. Nothing is drawn, bought or flown.** Weights marked "est" in the script are guesses to replace with scale readings.
 
+> **Latest: [One design for every criterion](ALL_CRITERIA.md).** It replaces the layouts below, which are kept to show how the design got here. Its frame weights are more careful, so the 105 minutes quoted below for the light flat eight is optimistic: about 98 minutes on the same basis.
+
 ## Target: 2 hours in the air
 
 Set by David on 29 December: about 2 hours, very light, big propellers. He also wants it to land after a motor failure. Together these replace the X8 recommendation below, which carries all the security equipment and flies 12 to 26 minutes.

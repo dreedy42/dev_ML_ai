@@ -1,0 +1,23 @@
+group,item,qty,unit_usd,tag,source
+shell,"6 mm twin-wall polycarbonate 4x8 ft, fixed roof",2,99,SOURCED,homedepot 205202473
+shell,"Plywood walls and drawer front",1,80,ESTIMATE,
+shell,"Treated frame timber",1,70,ESTIMATE,
+shell,"Gasket, paint, fasteners, vents",1,50,ESTIMATE,
+shell,"Ground anchors",1,30,ESTIMATE,
+shell,"Cement board and steel sheet around charge bay",1,35,ESTIMATE,
+drawer,"Track, wheels",1,60,ESTIMATE,
+drawer,"Tray frame and mesh",1,45,ESTIMATE,
+drawer,"Wiper-class worm motor, chain, sprockets",1,65,ESTIMATE,
+drawer,"Driver and limit switches",1,25,ESTIMATE,
+dock,"PETG/ASA for four cones and contact lift",1,50,ESTIMATE,
+dock,"Power pins CPG-85-TH-B",8,1.28,SOURCED,digikey CPG highlight
+dock,"Sense pins Mill-Max 1578-0-57",14,0.62,SOURCED,digikey short/4rt4m59w
+dock,"Contact lift actuator 50 mm",1,35,ESTIMATE,
+dock,"Dock and aircraft contact boards",1,25,ESTIMATE,
+dock,"Tag panel and lighting",1,20,ESTIMATE,
+charge,"Mean Well HLG-150H-24A",2,55.30,SOURCED,bravoelectro
+charge,"JK-B1A8S10P BMS",2,76.27,SOURCED,ebay 156928916034
+control,"ESP32, relays, RS485",1,35,ESTIMATE,
+control,"Smoke, temperature, wind, rain sensors",1,45,ESTIMATE,
+control,"GFCI inlet, fuses, IP box, cable",1,70,ESTIMATE,
+control,"12 V supply and backup battery",1,50,ESTIMATE,
