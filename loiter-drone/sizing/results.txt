@@ -1,0 +1,9 @@
+Common equipment 635 g; two packs; 5% contingency on everything
+
+layout          packs         mass_g  g/motor  g/W  hover_W  total_W  loiter_min  worn_min  T/W  T/W_motor_out
+Quad, 14-inch   owned 2000      2290     573   11.7     195     250      17.1      13.7   3.4   none
+Quad, 14-inch   Li-ion 5000     2626     657   11.7     224     283      36.7      29.3   3.0   none
+Quad, 16-inch   owned 2000      2442     610   12.2     200     255      16.7      13.4   3.7   none
+Quad, 16-inch   Li-ion 5000     2778     694   11.7     237     297      34.9      27.9   3.2   none
+Hex, 13-inch    owned 2000      2834     472   11.3     250     313      13.6      10.9   3.5   2.30
+Hex, 13-inch    Li-ion 5000     3170     528   11.3     280     347      29.9      23.9   3.1   2.06
