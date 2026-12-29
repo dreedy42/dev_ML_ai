@@ -2,9 +2,37 @@
 
 A second, larger drone, built to stay in the air longer on less power. It starts from the [follow drone](../follow-drone/) and is measured against the 17 requirements in the "Requirements" tab of the Guard Dog Drone sheet.
 
-**Status: first sizing only, 28 December 2026. Nothing is drawn, bought or flown.** Weights marked "est" in the script are guesses to replace with scale readings.
+**Status: first sizing only, 29 December 2026. Nothing is drawn, bought or flown.** Weights marked "est" in the script are guesses to replace with scale readings.
 
-## Recommended layout
+## Target: 2 hours in the air
+
+Set by David on 29 December: about 2 hours, very light, big propellers. He also wants it to land after a motor failure. Together these replace the X8 recommendation below, which carries all the security equipment and flies 12 to 26 minutes.
+
+**Recommended: a flat eight.** Eight motors around one ring, 16-inch propellers, 18 Li-ion cells, small AI camera. About 2.6 kg and 1.5 m across, propeller tip to tip.
+
+| Layout, small AI camera, 18 cells | Weight | Expected minutes | At the maker's bench figures | Lands after a motor failure, simulated |
+|---|---|---|---|---|
+| Quad, 17-inch | 2.1 kg | 117 | 139 | No |
+| **Flat eight, 16-inch** | 2.6 kg | 105 | 125 | Yes, 16 of 16 |
+| Stacked eight, 17-inch | 2.5 kg | 88 | 105 | Yes, by the X8 test below |
+
+"Expected" adds 20% to the bench power, because [one logged 3.6 kg quad](https://discuss.ardupilot.org/t/endurance-of-drone/117451) drew about 28% more than its motor maker's table. All figures land with 10% left. Full table: `python sizing/endurance.py`, saved in [`sizing/endurance.txt`](sizing/endurance.txt).
+
+**Why more propellers barely cost time.** Hover power depends on how much air the propellers cover. Eight side by side cover more than four, which pays back most of the extra weight. Stacking them does not.
+
+**What has to come off.** The Pi 5 and AI HAT+ 2 cost about 11 minutes on the flat eight. A Pi Zero 2 W with the [Pi AI Camera, $70](https://www.raspberrypi.com/news/raspberry-pi-ai-camera/), which runs the detector inside the camera, replaces them; the follow code would need a new detector for it. The spotlight, infrared light, second battery pack, docking gear and backup radio also come off. That gives up requirements 5, 6, 7, 8, 9 and 11.
+
+**Two cells?** Flight time comes from the weight of cells, not how they are wired. The same cells wired as 2S weigh the same as 6S but carry three times the current, and the efficient motors above are made for 6S. So: 6S, three cells in parallel. A 2S pack does suit a tiny drone: an [ArduPilot builder's 233 g quad](https://discuss.ardupilot.org/t/how-to-build-a-1-hour-250g-ardupilot-quadcopter/115400) on two cells is quoted at about an hour, with no AI.
+
+**Has anyone done 2 hours?** Yes, on bigger propellers: [over 2 hours at 3.5 kg on 26-inch](https://hackaday.com/2024/11/24/modular-multi-rotor-flies-up-to-two-hours), and [3 h 31 min on 40-inch](https://dronexl.co/2026/02/10/luke-maximo-bell-endurance-drone).
+
+**Rough cost:** about $1,450 for the flat eight, $1,100 for the quad. Most prices are estimates. The [Molicel M65A cells](https://18650battery.com/products/molicel-m65a-21700-6500mah-26a-battery) were $11.99 each and sold out at that shop.
+
+**Weak points:** a light drone with big propellers is pushed around by wind, the frame has to be custom, and every extra 100 g costs a few minutes. Build and weigh one arm before buying eight.
+
+Motor data: [Hobbywing M4006](https://www.hobbywing.com/en/products/hm40061).
+
+## Earlier layout, with all the security equipment
 
 Eight motors in four stacked pairs (an "X8") on the 14-inch quad frame, two 6S packs. One 4-in-1 speed controller drives the four upper motors and a second drives the four lower ones.
 
@@ -56,6 +84,8 @@ Worth fitting on any layout, but it does not replace the extra motors.
 
 ## Requirements
 
+This table is for the earlier, fully equipped layout. The 2-hour version gives up 5, 6, 7, 8, 9 and 11.
+
 The sheet's David column ticks 12 of 17. Six of those do not match the follow drone as built: 6, 7, 8, 9, 12 and 17. They are treated here as targets for this drone.
 
 | # | Requirement | Follow drone today | This drone, X8 | How |
@@ -97,7 +127,7 @@ The hex result matches real reports: [ArduPilot users describe both safe landing
 
 ## Next steps
 
-1. Choose the layout.
+1. Choose between the 2-hour version and the fully equipped one.
 2. Weigh the parts already owned that will be repeated, and replace the estimates.
 3. Price the full parts list, then order one motor and propeller and measure thrust and power before buying the rest.
 4. Draw the airframe.

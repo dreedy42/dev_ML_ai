@@ -1,0 +1,11 @@
+minutes with 20% real-flight penalty (minutes at the maker's bench figures)
+
+Quad, 17-inch           no camera or AI  12 cells 1.61 kg  133 W  114 (136) | 18 cells 2.08 kg  188 W  121 (145) | 24 cells 2.55 kg  252 W  120 (144)
+Quad, 17-inch           small AI camera  12 cells 1.64 kg  139 W  109 (129) | 18 cells 2.11 kg  195 W  117 (139) | 24 cells 2.58 kg  260 W  117 (139)
+Quad, 17-inch           Pi 5 and AI HAT  12 cells 1.79 kg  169 W   90 (105) | 18 cells 2.26 kg  228 W  100 (117) | 24 cells 2.73 kg  295 W  103 (121)
+Flat eight, 16-inch     no camera or AI  12 cells 2.10 kg  174 W   87 (104) | 18 cells 2.57 kg  212 W  107 (128) | 24 cells 3.04 kg  261 W  116 (139)
+Flat eight, 16-inch     small AI camera  12 cells 2.13 kg  180 W   84 (100) | 18 cells 2.60 kg  217 W  105 (125) | 24 cells 3.07 kg  267 W  113 (135)
+Flat eight, 16-inch     Pi 5 and AI HAT  12 cells 2.28 kg  205 W   74 (87) | 18 cells 2.75 kg  243 W   94 (110) | 24 cells 3.22 kg  298 W  102 (120)
+Stacked eight, 17-inch  no camera or AI  12 cells 2.00 kg  206 W   74 (88) | 18 cells 2.47 kg  253 W   90 (108) | 24 cells 2.94 kg  303 W  100 (120)
+Stacked eight, 17-inch  small AI camera  12 cells 2.03 kg  212 W   72 (85) | 18 cells 2.50 kg  259 W   88 (105) | 24 cells 2.97 kg  310 W   98 (117)
+Stacked eight, 17-inch  Pi 5 and AI HAT  12 cells 2.17 kg  240 W   63 (74) | 18 cells 2.64 kg  287 W   79 (94) | 24 cells 3.11 kg  344 W   88 (104)

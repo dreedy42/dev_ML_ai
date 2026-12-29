@@ -1,0 +1,17 @@
+layout,heavy,scen,motor,result,tilt,yawrate,drop,drift,vz,vh,t,msgs
+octo,1,hover,0,landed,7,4,1.4,0,0.5,0.0,24.3,SIM Hit ground at 0.500771 m/s
+octo,1.15,fwd+wind,0,landed,37,6,1.4,22,0.5,0.1,24.3,SIM Hit ground at 0.540654 m/s
+octo,1,hover,1,landed,7,3,1.5,0,0.5,0.0,24.3,SIM Hit ground at 0.500506 m/s
+octo,1.15,fwd+wind,1,landed,27,4,1.4,21,0.5,0.1,24.2,SIM Hit ground at 0.417139 m/s
+octo,1,hover,2,landed,7,3,1.4,0,0.5,0.0,24.3,SIM Hit ground at 0.499061 m/s
+octo,1.15,fwd+wind,2,landed,35,7,1.4,22,0.6,0.0,24.3,SIM Hit ground at 0.469623 m/s
+octo,1,hover,3,landed,7,3,1.4,0,0.5,0.0,24.3,SIM Hit ground at 0.500012 m/s
+octo,1.15,fwd+wind,3,landed,27,13,1.4,22,0.6,0.0,24.3,SIM Hit ground at 0.463125 m/s
+octo,1,hover,4,landed,7,3,1.4,0,0.5,0.0,24.3,SIM Hit ground at 0.498938 m/s
+octo,1.15,fwd+wind,4,landed,30,6,1.5,22,0.6,0.1,24.4,SIM Hit ground at 0.489514 m/s
+octo,1,hover,5,landed,7,3,1.4,0,0.5,0.0,24.3,SIM Hit ground at 0.499838 m/s
+octo,1.15,fwd+wind,5,landed,27,5,1.5,21,0.5,0.1,24.5,SIM Hit ground at 0.491320 m/s
+octo,1,hover,6,landed,7,3,1.4,0,0.5,0.0,24.3,SIM Hit ground at 0.499095 m/s
+octo,1.15,fwd+wind,6,landed,27,10,1.5,21,0.5,0.1,24.3,SIM Hit ground at 0.507583 m/s
+octo,1,hover,7,landed,7,4,1.4,0,0.5,0.0,24.3,SIM Hit ground at 0.499879 m/s
+octo,1.15,fwd+wind,7,landed,31,8,1.4,22,0.5,0.0,24.4,SIM Hit ground at 0.576895 m/s
