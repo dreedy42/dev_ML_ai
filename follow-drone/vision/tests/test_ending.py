@@ -172,14 +172,14 @@ class V(mavlink_io.DryRunVehicle):
         open(os.path.join({out!r}, "stopped"), "w").close()
 app.open_vehicle = lambda *a: V()
 {before}
-app.main(["--config", {cfg!r}, "--source", "synthetic", "--no-display", "--record", "--max-frames", "4000"])
+app.main(["--config", {cfg!r}, "--source", "synthetic", "--no-display", "--record", "--max-frames", "{pictures}"])
 """
 
 
-def child(tmp_path, act, before=""):
+def child(tmp_path, act, before="", pictures=4000):
     cfg = tmp_path / "c.yaml"
     cfg.write_text(f"log: {{dir: {tmp_path.as_posix()}}}\n")
-    subprocess.run([sys.executable, "-c", CHILD.format(root=str(ROOT), act=act, out=str(tmp_path), cfg=str(cfg), before=before)],
+    subprocess.run([sys.executable, "-c", CHILD.format(root=str(ROOT), act=act, out=str(tmp_path), cfg=str(cfg), before=before, pictures=pictures)],
                    timeout=60, capture_output=True)
     cap, frames = cv2.VideoCapture(str(next(tmp_path.glob("run_*.avi")))), 0
     while cap.read()[0]:
@@ -196,8 +196,8 @@ def test_a_lost_terminal_ends_the_run_cleanly_even_when_told_twice(tmp_path):
 
 @pytest.mark.skipif(not hasattr(signal, "SIGHUP"), reason="no SIGHUP on Windows")
 def test_nohup_still_works(tmp_path):
-    stopped, frames = child(tmp_path, "os.kill(os.getpid(), 1)", "signal.signal(signal.SIGHUP, signal.SIG_IGN)")
-    assert stopped and frames > 1000
+    stopped, frames = child(tmp_path, "os.kill(os.getpid(), 1)", "signal.signal(signal.SIGHUP, signal.SIG_IGN)", pictures=300)
+    assert stopped and frames > 200         # the signal comes at picture 60, and a run that heeds it ends before 100
 
 
 @pytest.mark.skipif(not hasattr(signal, "SIGKILL"), reason="no SIGKILL on Windows")
