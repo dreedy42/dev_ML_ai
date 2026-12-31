@@ -162,8 +162,8 @@ class Book:
         self.times.append(time.time() - t0 if t0 else 0.0); return sh
 
     # -------------------------------------------------------------- 1 general arrangement
-    def ga_sheet(self, items, title="General arrangement", scale=1 / 2.5, iso_dir=(1, 0.95, 0.75), motors=("FL", "FR", "RL", "RR"), notes=(), cg=None, number=None):
-        t0 = time.time(); S = [s for it in items for s in it["shapes"]]; M, cgc = centroid(items); cg = np.array(cg if cg is not None else cgc)
+    def ga_sheet(self, items, title="General arrangement", scale=1 / 2.5, iso_dir=(1, 0.95, 0.75), motors=("FL", "FR", "RL", "RR"), notes=(), cg=None, mass=None, number=None):
+        t0 = time.time(); S = [s for it in items for s in it["shapes"]]; M, cgc = centroid(items); M = mass or M; cg = np.array(cg if cg is not None else cgc)
         sh = Sheet(title, number, sname(scale), "see parts list", f"{M:.0f} g", kind="ga"); sh.dxf = True
         fv, tv, rv = [View(k, S, *SETS["nose"][k], title=WORDS["nose"][k]) for k in ("front", "top", "right")]
         # propeller discs: hub axis and tip radius measured on the propellers
@@ -226,7 +226,7 @@ class Book:
         rows = [["Wheelbase, motor to motor, diagonal", f"{wb:.1f} mm"], ["Propeller diameter, measured at the tip", f"{2 * R:.1f} mm"],
                 ["Width over the propeller discs", f"{fl[1] - fr[1] + 2 * R:.1f} mm"], ["Length over the propeller discs", f"{fl[0] - rl[0] + 2 * R:.1f} mm"],
                 ["Height above the ground", f"{hi[2] - lo[2]:.1f} mm"], ["Bottom plate above the ground", f"{bz - lo[2]:.1f} mm"],
-                ["Centre of gravity ahead of the motor centre", f"{cg[0] - cm[0]:.1f} mm"], ["Centre of gravity left (+) of the centre plane", f"{cg[1]:.1f} mm"],
+                ["Centre of gravity ahead of the motor centre", f"{cg[0] - cm[0]:.1f} mm"], ["Centre of gravity left (+) of the centre plane", f"{round(cg[1], 1) + 0.0:.1f} mm"],
                 ["Centre of gravity above the ground", f"{cg[2] - lo[2]:.1f} mm"], ["Mass, sum of the parts list", f"{M:.0f} g"]]
         cols = [("Principal data", "l", None), ("Value", "r", 24)]; w, h = sh.table_dims(cols, rows); sh.table(max(X0, (X0 + FX1 - w) / 2), iso.box()[1] - 16, cols, rows)
         if notes:

@@ -19,13 +19,13 @@ TOP = "Follow Drone rev 7"
 one = lambda s: s.val() if isinstance(s, cq.Workplane) else s
 
 
-BODY = OUT + "/parts/body samples/A3 Shard.step"                  # the front body David picked; its own thread draws it
+BODY = OUT + "/parts/A3 Shard body/A3 Shard body.step"            # the front body David picked; its own thread draws it
 
 
 def body():
-    """[(name, shape)]: base, cover, then its screws."""
+    """[(name, shape)]: base, cover, sensor clamp, then its screws. Told apart by size: the file's names are lost on import."""
     s = sorted(cq.importers.importStep(BODY).val().Solids(), key=lambda q: -q.Volume()); big = sorted(s[:2], key=lambda q: q.BoundingBox().zmax)
-    return [("Front body base", big[0]), ("Front body cover", big[1])], [(f"Front body screw {i}", q) for i, q in enumerate(s[2:], 1)]
+    return [("Front body base", big[0]), ("Front body cover", big[1]), ("Front body sensor clamp", s[2])], [(f"Front body screw {i}", q) for i, q in enumerate(s[3:], 1)]
 
 
 def hat():

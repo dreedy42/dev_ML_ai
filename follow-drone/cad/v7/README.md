@@ -1,30 +1,30 @@
 # Follow drone revision 7: whole drone with wiring
 
-A redesign of the printed parts, the layout and the wiring as one set. The frame, motors and electronics stay the same. **Not built yet.** The rear bay and side covers are closed angular panels in the style of GPS holder E1, with narrow slits for air. The front end (Pi mount, camera and radar nose, and the cover over the Pi) is a placeholder until a front body is chosen.
+A redesign of the printed parts, the layout and the wiring as one set. The frame, motors and electronics stay the same. **Not built yet.** The rear bay and side covers are closed angular panels in the style of GPS holder E1, with narrow slits for air. The front body is A3 Shard: a base that holds the Pi, camera and radar, a clamp for the two sensors, and a faceted cover.
 
 ## Files to open
 
 | File | What it is |
 |---|---|
-| [`Follow Drone rev 7 drawings.pdf`](Follow%20Drone%20rev%207%20drawings.pdf) | Eight A3 sheets: wiring diagram, pin tables, wire routes and lengths, rear bay tub, side cover, arm wire clip, mast clip, GPS holder E1 |
-| [`stl/`](stl/) | The parts that stay, in the position they print in |
+| [`Follow Drone rev 7 drawings.pdf`](Follow%20Drone%20rev%207%20drawings.pdf) | Thirteen A3 sheets: whole drone, exploded view with parts list, wiring diagram, wire routes and lengths, pin tables, and one sheet for each printed part |
+| [`stl/`](stl/) | The rear parts, clips and mast clip, in the position they print in. The A3 Shard files come from the cover design |
 | [`BRIEF.md`](BRIEF.md) | The shared rules: style, clearances, where each wire may run |
 
 ## What the model says
 
 | Check | Result |
 |---|---|
-| Pairs of neighbouring parts tested for collisions | 721: screws in their threads and plugs in their sockets share volume, and the Pi's power cable crosses the placeholder Pi mount . Counted before the A3 body and the plugs under the AI HAT; to be redone with the final body |
-| Closest new part to a propeller | 8.4 mm (cover over the Pi, provisional). Parts that stay: 17 mm |
+| Collisions | 772 neighbouring pairs tested. The only shared volumes are screws in their threads, plugs in their sockets, the camera ribbon in its connector, and the clamp's 0.3 mm³ squeeze on the radar board. The CAD kernel also reports the antenna tube inside a battery lead; measured, they are 4.6 mm apart |
+| Closest new part to a propeller | 9.7 mm (A3 Shard cover). Rear parts: 17 mm |
 | Closest wire to a propeller | 14.0 mm |
-| Weight ready to fly | about 1317 g with the A3 Shard sample as front body. Rev 6 was 1212 g |
+| Weight ready to fly | about 1319 g. Rev 6 was 1212 g |
 | Balance point | 18 mm ahead of the centre of the four motors. Rev 6: 13 mm |
 
 Estimates to measure before printing: thickness of the converter and receiver boards, wire diameters, camera lens size and the radar's plug position. The weight uses published, sliced and typical values, not a scale.
 
 ## Scripts
 
-Set `V7_OUT` to a folder that holds `parts/hat.step` (the cover over the Pi, designed separately) and `V7_CACHE` to any scratch folder.
+Set `V7_OUT` to a folder that holds `parts/A3 Shard body/` (the front body, designed separately) and `V7_CACHE` to any scratch folder.
 
 | Command | What it does |
 |---|---|

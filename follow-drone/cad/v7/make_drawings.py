@@ -1,12 +1,12 @@
-"""Drawing set for the parts of rev 7 that stay whatever body goes on the front.  python3 make_drawings.py OUTDIR [sheet names ...]
-Sheets: wiring pins routes tub cover arm mast e1.  The whole-drone, exploded and front-end sheets follow once the front body is chosen."""
+"""Drawing set of rev 7.  python3 make_drawings.py OUTDIR [sheet names ...]
+Sheets: ga exploded wiring routes pins base clamp hood tub cover arm mast e1.  All of them take about two minutes."""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import kit, bay, harness as HA, nose, assemble as A
+import kit, bay, harness as HA, nose, assemble as A, massprops as MP
 import dwg_schem as DS
 from drawings import *
 
-FRONT = "The front end (camera, radar and Pi mount) is provisional: wires S1, S4 and the last part of P3 will change with the front body."
+FRONT = "Seven Dupont plugs sit on the Pi's own pins, in the gap under the AI HAT: 6, 8, 10 for the flight controller, 4, 30, 32, 33 for the radar. Leave pin 34 empty."
 UP = lambda s: shp(s).rotate(Vector(0, 0, 0), Vector(1, 0, 0), 90)            # clips: profile (x, y) to (x, z), length along -y
 c3 = lambda x, y, z: (x, -z, y)
 
@@ -93,7 +93,47 @@ def mast(bk):
 def e1(bk): e1_sheet(bk)
 
 
-ALL = dict(wiring=wiring, routes=routes, pins=pins, tub=tub, cover=cover, arm=arm, mast=mast, e1=e1)
+_G = {}
+def groups():
+    if not _G: _G.update(MP.groups())
+    return _G
+
+
+def ga(bk):
+    G = groups(); al = [i for v in G.values() for i in v]; M, c = centroid(al)
+    seen = [i for i in al if not i["name"].startswith("Wire ") or i["name"] == "Wire Receiver antenna"]
+    bk.ga_sheet(seen, cg=c, mass=M, notes=["Wires are left out of the views but are in the weight and the balance point. See the wire routes sheet.", "Weight and balance with the battery as drawn. Small screws and zip ties are not in the weight. Lens, wire and board weights are estimates.",
+                                 "Dash-dot-dot circles: the area swept by the propellers. Overall sizes are taken over these circles."])
+
+
+def exploded(bk):
+    G = groups(); its = [dict(i) for i in G["kept"]]; of = lambda pre, L: [i for i in L if i["name"].startswith(pre)]
+    def join(name, L, qty, off, **k):
+        return dict(L[0], name=name, shapes=[s for i in L for s in i["shapes"]], mass=sum(i["mass"] for i in L), qty=qty, offset=off, **k)
+    s, f, b = G["stay"], G["front"], G["boards"]
+    its += [join("Rear bay tub", of("Rear bay", s), 1, (-20, 0, -160)), join("Side covers, left and right", of("Side cover", s), 2, (0, 0, 20)),
+            join("Arm wire clip", of("Arm wire", s), 8, (0, 0, 5)), join("Mast clip", of("Mast", s), 2, (-100, 0, 175)),
+            join("5 V converter BEC12S-PRO", b[:1], 1, (-20, -45, -110)), join("Receiver XR1", b[1:], 1, (-20, 45, -110)),
+            join("Shard base", of("Front body base", f), 1, (75, 0, 130)), join("Shard sensor clamp", of("Front body sensor", f), 1, (125, 0, 175)),
+            join("Camera IMX219", of("Camera", f), 1, (165, 0, 130)), join("Radar LD2450", of("Radar", f), 1, (165, 0, 130)), join("Shard cover", of("Front body cover", f), 1, (75, 0, 285))]
+    n = {i["name"]: i for i in its}; n["GPS M10G-5883"]["offset"] = (-60, 0, 220)
+    bk.exploded_sheet(its, notes=[f"Wiring (about {sum(i['mass'] for i in G['wires']):.0f} g), small screws and zip ties are not shown or counted here. See the wire routes sheet."])
+
+
+def shard(name, key, notes, sections):
+    def f(bk):
+        s = [q for n, q in A.body()[0] if key in n][0]
+        bk.part_sheet(name, s, sections=sections, notes=notes)
+    return f
+
+
+PR = "0.4 mm nozzle, 0.2 mm layers. Outer faces are many flat facets: use the STEP file for the shape, this sheet for sizes and holes."
+base_ = shard("Shard base", "base", [PR, "Holds the camera, the radar and the Pi. Fix to the frame with the four M3x12 deck screws.", "The slot in the floor behind the camera is for its ribbon, the hole in the deck near the front left for the radar cable.", "Side holes E1 and F1 are for the cover's M3x8 screws. The same two are on the other side, mirrored."], [("y", -22.45)])
+clamp = shard("Shard sensor clamp", "clamp", [PR, "Holds down the camera and the radar. Three M2.5x8 screws into the base."], [])
+hood = shard("Shard cover", "cover", [PR, "Four M3x8 screws from the sides into the base: holes A1 and B1, and the same two mirrored on the other side.", "Print the base first and try the camera, radar and Pi in it."], [("y", 0.0)])
+
+
+ALL = dict(ga=ga, exploded=exploded, wiring=wiring, routes=routes, pins=pins, base=base_, clamp=clamp, hood=hood, tub=tub, cover=cover, arm=arm, mast=mast, e1=e1)
 if __name__ == "__main__":
     out = sys.argv[1]; os.makedirs(out, exist_ok=True); bk = Book()
     for n in sys.argv[2:] or ALL:
