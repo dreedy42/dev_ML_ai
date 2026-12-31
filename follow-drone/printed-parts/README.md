@@ -84,11 +84,11 @@ The 4G print broke on 24 December: the bottom corner beside the camera snapped a
 
 | Option | What changed | Plastic | Files |
 |---|---|---|---|
-| 4H | A plate with pockets instead of the thin X, thicker camera rails and bar | 23.7 cm³ | [`stl/Option 4H.stl`](pi-deck-and-nose/stl/), [picture](images/slide_both_4H.jpg) |
+| 4H | A plate with pockets instead of the thin X, thicker camera rails and bar | 23.7 cm³ | [`stl/Option 4H.stl`](pi-deck-and-nose/stl/), [picture](images/slide_both_4H.jpg), `check_opts.py 4H` |
 | 4I | Deck shape from a topology optimisation, bigger pads at the front screws, gussets in the corners that snapped | 23.1 cm³ | [`stl/Option 4I.stl`](pi-deck-and-nose/stl/), [picture](images/slide_both_4I.jpg), `make_4I.py` |
-| 4K | The 4I deck with a ribbed camera holder and a web beside the radar | 24.4 cm³ | [`stl/Option 4K.stl`](pi-deck-and-nose/stl/), [picture](images/slide_both_4K.jpg) |
+| 4K | The 4I deck with a ribbed camera holder and a web beside the radar | 24.4 cm³ | [`stl/Option 4K.stl`](pi-deck-and-nose/stl/), [picture](images/slide_both_4K.jpg), `make_4K.py` |
 
-In the same simulation the 4I deck came out about 2.4 to 2.6 times as stiff as 4G's, and 4H's 0.9 to 1.5 times ([chart](images/option_4I_deck_stiffness.png)). 4K was not in that comparison. The scripts that draw 4H and 4K are not in the repository yet.
+In the same simulation the 4I deck came out about 2.4 to 2.6 times as stiff as 4G's, and 4H's 0.9 to 1.5 times ([chart](images/option_4I_deck_stiffness.png)). 4K was not in that comparison.
 
 ### Lighter versions
 
