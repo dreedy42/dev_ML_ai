@@ -378,7 +378,7 @@ def wires(camera_loc=None, radar_plug=RADAR_PLUG, ribbon_points=None, bec_pads=N
         px, py = hdr(pn); zz = ztop + 5.4
         st = N(trunk[-1]) + N((.3 * (i - 1.5), .35 * (1 if i % 2 else -1), -.4))
         if pn == 4:
-            q = [tuple(st), (36.0, 31.7, 76.6), (px + 1.0, 31.7, 77.6), (px, 31.9, 81.5), (px, 31.9, zz), (px, py, zz), (px, py, ztop + .5)]
+            q = [tuple(st), (35.0, 33.3, 76.6), (px + 1.0, 33.3, 77.6), (px, 33.3, 81.5), (px, 33.3, zz), (px, py, zz), (px, py, ztop + .5)]
         else:
             q = [tuple(st), (px, 31.9, 79.5), (px, 31.9, zz), (px, py, zz), (px, py, ztop - 1)]
         s, L = pipe(q, 0.95, 3.0); sh.append((s, col[pn])); Ls[pn] = L
