@@ -109,7 +109,8 @@ ArduPilot only acts on these messages in GUIDED mode, and the code also refuses 
 | Does not close in on a person who is partly hidden or cut off by the picture edge | `FollowController._distance` |
 | Holds still when the height or the attitude is missing or old | `MavlinkVehicle.alt_m`, `attitude_ok`, `Behaviour.step` |
 | Holds still when the AI HAT does not answer | `HailoNetwork.run`, `app.run` |
-| Climbs back to `behaviour.min_alt_m` when pushed or handed over below it (not below 1 m) | `Behaviour.limit` |
+| Climbs back to `behaviour.min_alt_m` when pushed or handed over below it | `Behaviour.limit` |
+| Handed over at 1 m or lower, holds still: no take-off, no skimming along the ground | `Behaviour.step` |
 | Warns when `GUID_TIMEOUT` on the flight controller is above 1 s | `MavlinkVehicle.poll` |
 | Never waits long for a frozen camera | `Picamera2Source.read` |
 | Never descends below `behaviour.min_alt_m` or climbs above `max_alt_m` | `Behaviour._limit` |
