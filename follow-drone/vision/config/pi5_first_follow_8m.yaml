@@ -1,5 +1,7 @@
-# pi5_first_follow.yaml from 8 m instead of 10 m. Hover at 5 m before handing over.
+# pi5_first_follow.yaml from 8 m instead of 10 m. Hover at 4 m before handing over.
 # In the simulator somebody walking slowly at the drone came within 7.1 m, briskly (1.4 m/s) 6.4 m.
+# Why 4 m: below 3.3 m on the height reading the program climbs back (behaviour.min_alt_m + floor_margin_m), and in
+# the flight logs the reading was up to about 1 m too low in the air. That takes it to about 4.3 m at most.
 
 extends: pi5_first_follow.yaml
 
