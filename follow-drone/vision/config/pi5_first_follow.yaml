@@ -1,0 +1,11 @@
+# The first follow flights: pi5_yolo_fast.yaml with one thing less moving and more room.
+# Run with:  python3 -m followdrone.app --config config/pi5_first_follow.yaml --no-display --mavlink /dev/ttyAMA0 --live
+
+extends: pi5_yolo_fast.yaml
+
+follow:
+  target_range_m: 10.0      # 2 m farther back than usual
+  hold_altitude: true       # keep the height the pilot chose (it still climbs back to behaviour.min_alt_m)
+  forward:
+    limit: 1.5              # m/s, forward and backward. Not lower: at 1.0 it cannot back away from
+                            # somebody walking at it, who came within 2.9 m in the simulator
