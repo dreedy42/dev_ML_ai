@@ -1,0 +1,7 @@
+# pi5_first_follow.yaml from 8 m instead of 10 m. Hover at 5 m before handing over.
+# In the simulator somebody walking slowly at the drone came within 7.1 m, briskly (1.4 m/s) 6.4 m.
+
+extends: pi5_first_follow.yaml
+
+follow:
+  target_range_m: 8.0
