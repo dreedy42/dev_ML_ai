@@ -1,6 +1,6 @@
 # Follow drone revision 7: whole drone with wiring
 
-A redesign of the printed parts, the layout and the wiring as one set. The frame, motors and electronics stay the same. **Not built yet.** The front end (Pi mount, camera and radar nose, and the cover over the Pi) is a placeholder until a front body is chosen.
+A redesign of the printed parts, the layout and the wiring as one set. The frame, motors and electronics stay the same. **Not built yet.** The rear bay and side covers are closed angular panels in the style of GPS holder E1, with narrow slits for air. The front end (Pi mount, camera and radar nose, and the cover over the Pi) is a placeholder until a front body is chosen.
 
 ## Files to open
 
@@ -14,10 +14,10 @@ A redesign of the printed parts, the layout and the wiring as one set. The frame
 
 | Check | Result |
 |---|---|
-| Pairs of neighbouring parts tested for collisions | 703: only screws in their threads and plugs in their sockets share volume |
-| Closest new part to a propeller | 10.0 mm (camera key, on the provisional front end) |
+| Pairs of neighbouring parts tested for collisions | 721: screws in their threads and plugs in their sockets share volume, and the Pi's power cable crosses the placeholder Pi mount |
+| Closest new part to a propeller | 8.4 mm (cover over the Pi, provisional). Parts that stay: 19 mm |
 | Closest wire to a propeller | 14.0 mm |
-| Weight ready to fly | about 1296 g, of which 79 g is the provisional front end. Rev 6 was 1212 g |
+| Weight ready to fly | about 1302 g, of which 79 g is the provisional front end. Rev 6 was 1212 g |
 | Balance point | 16 mm ahead of the centre of the four motors. Rev 6: 13 mm |
 
 Estimates to measure before printing: thickness of the converter and receiver boards, wire diameters, camera lens size and the radar's plug position. The weight uses published, sliced and typical values, not a scale.

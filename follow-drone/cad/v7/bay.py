@@ -41,7 +41,7 @@ FORK_X = -65.6                               # front fork; 8 mm in front of the 
 
 # ---- side covers
 CT = 2.0                                     # wall
-C_Y12 = 28.25                                # outer face of the middle facet at z 12
+C_Y12 = 33.5                                 # outer face of the middle facet at z 12
 POST_N, POST_F, POST_R = (-36.5, 10.2), (46.1, 9.9), 2.5
 CLIP_R, CLIP_T, CLIP_OPEN = 2.55, 1.4, 4.3   # bore radius, arm, mouth
 END_D = 4.6                                  # outer face of the end facets stands this far from the post centre at the top
@@ -109,28 +109,19 @@ def _tub_planes():
     """Outer faces of the left half (y > 0); the right half is its mirror image."""
     k = (0, KNEE_Y, KNEE_Z); a = math.radians(LEAN)
     return [(k, (0, C21, S21)), (k, (0, C21, -S21)),
-            ((-106.5, KNEE_Y, 0), (-math.sin(a), math.cos(a), 0)), ((-67.0, KNEE_Y, 0), (math.sin(a), math.cos(a), 0))]
+            ((-106.5, KNEE_Y, 0), (-math.sin(a), math.cos(a), 0))]
 
 
 SIDE = [(-108.0, Z_BOT), (-54.6, Z_BOT), (-62.7, 24.2), (-58.8, 28.1), (-59.8, Z_TOP - FIT_Z), (-117.0, Z_TOP - FIT_Z), (-118.3, 29.8)]
-TUB_WIN = [                                  # (outline in x, z; radius), on both walls; flat tops bridge under 12 mm
-    ([(-109.3, 16.3), (-113.6, 28.6), (-100.9, 28.6)], 1.5),
-    ([(-105.6, 16.3), (-97.2, 28.6), (-89.6, 16.3)], 1.5),
-    ([(-85.9, 16.3), (-93.5, 28.6), (-80.6, 28.6)], 1.5),
-    ([(-82.2, 16.3), (-76.9, 28.6), (-69.3, 16.3)], 1.5),
-    ([(-65.7, 16.3), (-73.3, 28.4), (-67.4, 28.4), (-65.7, 25.6), (-62.9, 17.5), (-63.3, 16.3)], [1.0, 1.0, 1.0, 1.0, 0.4, 0.4]),
-    ([(-105.8, 6.2), (-108.1, 12.4), (-96.3, 12.4), (-100.1, 6.2)], 1.5),
-    ([(-96.0, 6.2), (-92.2, 12.4), (-81.0, 12.4), (-84.8, 6.2)], 1.5),
-    ([(-80.7, 6.2), (-76.9, 12.4), (-65.7, 12.4), (-69.5, 6.2)], 1.5),
-    ([(-65.4, 6.2), (-61.7, 12.4), (-59.2, 6.2)], 0.8)]
+TUB_GILLS = 4                                # slanted slits in the upper face of both walls, clear of the ribs behind
 
 
 def _half_shell():
     out = below(bx(-119.1, -54.6, 0, 40, Z_BOT, Z_TOP - FIT_Z), _tub_planes())
     inn = below(bx(-130, -40, -1, 40, 0, 40), _tub_planes(), WALL)
     wall = out.cut(inn).intersect(xz(SIDE, 0, 40))
-    for pts, r in TUB_WIN:
-        wall = wall.cut(xz(pts, 10, 40, r))
+    for i in range(TUB_GILLS):
+        x = -91.8 + 4.4 * i; wall = wall.cut(xz([(x, 17.0), (x + 2.2, 17.0), (x + 2.2 - 10.0 * T21, 27.0), (x - 10.0 * T21, 27.0)], 10, 40, 0.6))
     # floor
     fl = out.intersect(xy([(-113.0, -1), (-113.0, 6.5), (-107.5, 13.5), (-107.5, 30), (-54.6, 30), (-54.6, 16.5), (-57.6, 13.0), (-57.6, -1)], Z_BOT, Z_BOT + FLOOR))
     return wall, fl, out
@@ -233,9 +224,14 @@ def rx_pads():
 Z0, Z1 = Z_DECK, Z_TOP - FIT_Z
 
 
+PLAN = 38.0                                             # the end facets turn this far in, seen from above
+TAIL_Y12 = 24.0 + 2.0 * T21                              # tail: same plane as the tub's upper side wall, so the two read as one panel
+SEAM = 1.0                                               # gap between tail and tub
+
+
 def _facets():
     """The left cover's outer faces: (name, point at z 12, horizontal unit normal). All lean 21 degrees."""
-    a = math.radians(LEAN); d = END_D + (Z1 - Z0) * T21
+    a = math.radians(PLAN); d = END_D + (Z1 - Z0) * T21
     nf, nr = (math.sin(a), math.cos(a)), (-math.sin(a), math.cos(a))
     return [("mid", (0.0, C_Y12), (0.0, 1.0)), ("front", (POST_F[0] + d * nf[0], POST_F[1] + d * nf[1]), nf),
             ("rear", (POST_N[0] + d * nr[0], POST_N[1] + d * nr[1]), nr)]
@@ -243,13 +239,10 @@ def _facets():
 
 X_F, X_R = POST_F[0] + 1.6, POST_N[0] - 1.6             # end faces
 ZG = Z0 - 0.5
-MID_WIN = [                                              # (x, z), seen square on; the two tall ones are the motor-wire gates, open at the bottom
-    ([(-16.2, ZG), (-14.4, 20.4), (-9.8, 29.4), (-1.5, 29.4), (3.2, 24.7), (3.2, 17.0), (4.6, ZG)], [0, 2, 1.5, 1.5, 2, 2, 0]),     # rear gate, and the FC's USB-C
-    ([(9.6, ZG), (10.6, 20.4), (15.0, 29.4), (20.0, 29.4), (23.4, 20.4), (25.2, ZG)], [0, 2, 1.5, 1.5, 2, 0]),
-    ([(4.0, 29.4), (11.9, 29.4), (7.7, 20.8)], 0.9),
-    ([(-12.8, 29.4), (-17.0, 20.6), (-20.6, 29.4)], 1.0), ([(-18.8, 14.4), (-23.2, 14.4), (-21.6, 24.4)], 1.0),
-    ([(23.2, 29.4), (26.4, 20.6), (30.6, 29.4)], 1.0), ([(28.2, 14.4), (33.0, 14.4), (31.0, 24.4)], 1.0)]
-END_WIN = {k: [([(2.6, 14.4), (14.2, 14.4), (3.2, 28.4)], 1.5), ([(16.0, 17.2), (16.0, 29.4), (6.6, 29.4)], 1.5)] for k in ("front", "rear")}
+GATE_F = [(7.6, ZG), (8.4, 17.6), (11.4, 20.8), (21.6, 20.8), (25.0, 17.4), (26.2, ZG)]       # motor wires, front arm
+GATE_R = [(-27.8, ZG), (-27.0, 17.4), (-20.8, 20.8), (-4.4, 20.8), (-1.4, 17.6), (-0.6, ZG)]  # motor wires, rear arm
+USB = [(-13.6, 15.0), (-13.6, 22.6), (-10.6, 25.8), (2.6, 25.8), (5.4, 22.8), (5.4, 18.0), (2.4, 15.0)]     # right cover: the flight controller's USB-C
+NOTCH = [(10.2, 40), (10.2, 26.6), (12.2, 24.6), (21.4, 24.6), (23.4, 26.6), (23.4, 40)]    # top edge: the two cables rise to the Pi here, under the front body
 
 
 def _prism_n(pts, p, n, along, r):
@@ -261,10 +254,17 @@ def _prism_n(pts, p, n, along, r):
     return rpts(w, pts, r).extrude(30)
 
 
+def gills(s0, n, step, z0, z1, w=2.2):
+    """n narrow slanted slits, leaning like everything else."""
+    return [[(s0 + i * step, z0), (s0 + i * step + w, z0), (s0 + i * step + w + (z1 - z0) * T21, z1), (s0 + i * step + (z1 - z0) * T21, z1)] for i in range(n)]
+
+
 def cover_body():
     pl = [((p[0], p[1], Z0), (n[0] * C21, n[1] * C21, S21)) for _, p, n in _facets()]
-    out = below(bx(X_R, X_F, 0, 40, Z0, Z1), pl)
-    inn = below(bx(X_R + CT, X_F - CT, -5, 45, 0, 40), pl, CT)
+    pt = [((0, TAIL_Y12, Z0), (0, C21, S21))]
+    edge = [(-57.99 + SEAM, Z0), (-62.7 + SEAM, 24.2), (-58.8 + SEAM, 28.1), (-59.8 + SEAM, Z1), (-34.0, Z1), (-34.0, Z0)]
+    out = below(bx(X_R, X_F, 0, 40, Z0, Z1), pl).union(below(bx(-70, -34, 0, 40, Z0, Z1), pt).intersect(xz(edge, 0, 40)))
+    inn = below(bx(X_R - 1, X_F - CT, -5, 45, 0, 40), pl, CT).union(below(bx(-75, -33, -5, 45, 0, 40), pt, CT))
     return out, out.cut(inn), pl
 
 
@@ -276,31 +276,29 @@ def _corner(name):
     return (q[0] - (y - q[1]) * n[1] / n[0], y)
 
 
-def cover():
-    """Left cover; the right one is its mirror image."""
+def cover(usb=False):
+    """Left cover. usb=True: the shape of the right one before mirroring, with the opening for the flight controller's USB-C."""
     out, c, pl = cover_body()
-    for pts, r in MID_WIN:
-        c = c.cut(xz(pts, 15, 45, r))
-    for name in ("front", "rear"):
-        n = {k: v for k, _, v in _facets()}[name]; k = _corner(name)
-        al = (n[1], -n[0]) if name == "front" else (-n[1], n[0])
-        if name == "rear": al = (-n[1], n[0]) if -n[1] < 0 else al
-        for pts, r in END_WIN[name]:
-            c = c.cut(_prism_n(pts, k, n, al, r))
-    # end panels: keep them outboard of the post saddles, with a triangular opening for the lanes
-    for (px, py), xa, xb in ((POST_F, X_F - CT, X_F), (POST_N, X_R, X_R + CT)):
-        c = c.cut(bx(xa - 5, xb + 5, -5, py + POST_R + 0.6, 0, 40))
-    # post saddles: full-height contact, snap lips at the bottom and the top
-    for px, py in (POST_F, POST_N):
-        s = xy(octagon(px, py, 2 * (CLIP_R + CLIP_T)), Z0, Z1).union(bx(px - 2.4, px + 2.4, py + CLIP_R, py + CLIP_R + 3.2, Z0, Z1).intersect(out))
+    for pts, r in [(GATE_F, 0.8), (GATE_R, 0.8)] + ([(USB, 0.8)] if usb else []):
+        c = c.cut(xz(pts, 15, 45, [0] + [r] * (len(pts) - 2) + [0] if pts[0][1] == ZG else r))
+    c = c.cut(xz(NOTCH, 15, 45, 0))
+    n = {k: v for k, _, v in _facets()}["front"]
+    for pts in gills(2.6, 2, 4.4, 15.6, 26.4):
+        c = c.cut(_prism_n(pts, _corner("front"), n, (n[1], -n[0]), 0.6))
+    for i in range(4):                                                 # on the tail: the tub's row of slits carried on
+        x = -54.4 + 4.4 * i; c = c.cut(xz([(x, 17.0), (x + 2.2, 17.0), (x + 2.2 - 10.0 * T21, 27.0), (x - 10.0 * T21, 27.0)], 14, 40, 0.6))
+    px, py = POST_F
+    c = c.cut(bx(X_F - CT - 5, X_F + 5, -5, py + POST_R + 0.6, 0, 40))
+    zt = 20.6
+    for (px, py), zr in ((POST_F, Z0), (POST_N, zt + TIE_W / 2 + 0.2)):       # post saddles; the rear one's rib stays above the tie and the USB-C cable
+        s = xy(octagon(px, py, 2 * (CLIP_R + CLIP_T)), Z0, Z1).union(bx(px - 2.4, px + 2.4, py + CLIP_R, py + 14, zr, Z1).intersect(out))
         s = s.cut(cq.Workplane("XY", origin=(px, py, 0)).circle(CLIP_R).extrude(50))
         m = CLIP_OPEN / 2; ym = py - math.sqrt(CLIP_R ** 2 - m ** 2)
         s = s.cut(xy([(px - m, py), (px - m, ym), (px - m - 1.6, py - 5), (px + m + 1.6, py - 5), (px + m, ym), (px + m, py)], 0, 50))
         s = s.cut(yz([(py - 0.2, 17.6), (py - 6, 17.6), (py - 6, 29.6), (py - 0.2, 23.8)], px - 8, px + 8))
         c = c.union(s)
-        zt = 20.6                                                          # tie round post and saddle, through the panel behind it
-        c = c.cut(bx(px - 8, px + 8, py + CLIP_R + CLIP_T - 0.5, py + CLIP_R + CLIP_T + TIE_T - 0.5, zt - TIE_W / 2, zt + TIE_W / 2))
-    return c
+    px, py = POST_F                                                    # front tie: round post and saddle, through the panel behind it
+    return c.cut(bx(px - 8, px + 8, py + CLIP_R + CLIP_T - 0.5, py + CLIP_R + CLIP_T + TIE_T - 0.5, zt - TIE_W / 2, zt + TIE_W / 2))
 
 
 def open_area():
@@ -352,10 +350,10 @@ _CACHE = {}
 
 def parts():
     if not _CACHE:
-        t, l = _one(tub().clean()), _one(cover().clean())
+        t, l, r = _one(tub().clean()), _one(cover().clean()), _one(cover(True).clean()).mirror("XZ")
         _CACHE["p"] = [dict(name="Rear bay tub", shape=t, print=t, rgb=PRINT, qty=1),
                        dict(name="Side cover left", shape=l, print=l, rgb=PRINT, qty=1),
-                       dict(name="Side cover right", shape=l.mirror("XZ"), print=l.mirror("XZ"), rgb=PRINT, qty=1)]
+                       dict(name="Side cover right", shape=r, print=r, rgb=PRINT, qty=1)]
     return _CACHE["p"]
 
 

@@ -343,19 +343,19 @@ def wires(camera_loc=None, radar_plug=RADAR_PLUG, ribbon_points=None, bec_pads=N
     for nm, c, o in (("OUT", RED, .8), ("GOUT", BLACK, -.8)):
         t = N(bp[nm]) - (0, .75, 0); s, L = pipe([tuple(t), tuple(t + N((3.0, 0, 0))), (st[0] - 4.2 + o, -13.4, t[2] + 3.0), (st[0] - 1.0 + o, -14.0, 20.0), (st[0] + o, st[1] - 3.0, st[2] + .2)], 1.5, 2.6); sh.append((s, c)); Ls.append(L)
     if right_angle:
-        tail = [(cx, -26.4, 27.6), (cx, -37.0, 42.0), (cx, -37.0, cz - 4.0)]
+        tail = [(cx, -21.8, 27.4), (cx, -37.0, 43.0), (cx, -37.0, cz - 4.0)]
         plug = box(cx, -36.6, cz, 11.0, 12.0, 8.0).edges("|X").chamfer(1.8)
     else:
         tail = [(cx, -26.4, 27.6), (cx, -62.5, 27.6), (cx, -62.5, cz), (cx, cy - 19.0, cz)]
         plug = box(cx, cy - 11.0, cz, 10.6, 18.0, 6.0)
-    s, L = pipe([tuple(st), (st[0], -26.4, 27.2)] + tail, 4.0, 12.0)
+    s, L = pipe([tuple(st), (-51.0, -17.4, 16.6), (-36.0, -17.6, 16.6), (-22.0, -22.0, 27.4)] + tail, 4.0, 9.0)
     sh = [(s, WHITE), (plug, WHITE), (box(cx, cy - 1.0, cz, 8.3, 3.0, 2.5), SILVER)] + sh
     add("Converter output (USB-C)", sh, "4 mm cable", 2, "BEC12S-PRO OUT, G", "Pi 5 USB-C", "OUT to VBUS, G to GND", L + max(Ls), 15, "P3",
         "right-angle USB-C plug, cable leaving downwards" if right_angle else "straight plug: the cable loop enters the propeller disc")
 
     # S1 FC UART1 to the Pi header
     ux, uy, uz, _ = FC_PORTS["UART1"]; ztop = ZH + HOUSE_H; col = {6: BLACK, 8: GREEN, 10: YELLOW}
-    trunk = [(ux - 3.8, uy, uz), (-24.6, uy, 27.6), (-24.6, 5.2, 29.7), (-24.2, 14.0, 28.8), (-16.0, 19.9, 22.9), (12.5, 19.9, 22.8), (18.3, 23.5, 24.5), (20.3, 31.9, 32.0), (20.3, 31.9, 74.0)]
+    trunk = [(ux - 3.8, uy, uz), (-24.6, uy, 27.6), (-24.6, 5.2, 29.7), (-24.2, 14.0, 28.8), (-16.0, 19.9, 22.9), (12.5, 19.9, 22.8), (18.6, 22.6, 23.6), (20.3, 31.9, 32.0), (20.3, 31.9, 74.0)]
     s, L0 = pipe(trunk, 2.0, 6.0); sh = [(s, SLEEVE)]; Ls = []
     for i, pn in enumerate((6, 8, 10)):
         px, py = hdr(pn); o = 1.0 - i

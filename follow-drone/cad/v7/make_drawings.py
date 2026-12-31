@@ -57,11 +57,11 @@ def cover(bk):
         return [H("top", f((-1, 0, 0)), f((1, 0, 0)), "bottom"), V("front", f((0, 0, -1), (-1, 0, 0)), f((0, 0, 1), (-1, 0, 0)), "left"),
                 V("top", f((0, -1, 0)), f((0, 1, 0)), "left"), H("top", p.fillet((n[0], n[1] + 2.55, 14))[2], p.fillet((g[0], g[1] + 2.55, 14))[2], "bottom"),
                 RAD("top", p.fillet((n[0], n[1] + 2.55, 14)), 2), ANG("right", f((0, 1, 0), (1, 0, 0)), f((0, 0, 1), (0, 1, 0), (1, 0, 0)), "v")]
-    bk.part_sheet("Side cover", s, base="side", dims=dims, sections=[("x", 8.0)], print_shape=s, qty=2, titles=dict(front="SEEN FROM INSIDE THE DRONE"), notes=[
-        "Drawn: left cover. The right cover is its mirror image. Make one of each.",
+    bk.part_sheet("Side cover", s, base="side", dims=dims, sections=[("x", 3.0)], print_shape=s, qty=2, titles=dict(front="SEEN FROM INSIDE THE DRONE"), notes=[
+        "Drawn: left cover. The right cover is its mirror image plus an opening for the flight controller's USB-C port. Make one of each.",
         "Print standing on its lower edge, no supports, 0.4 mm nozzle, 0.2 mm layers.",
         "Press straight in from the side onto the neck post and the front post, then one 2.5 mm zip tie round each post.",
-        "The two tall openings let the motor wires out. On the right cover the rear one also reaches the flight controller's USB-C port."])
+        "The two openings in the lower edge let the motor wires out. The notch in the upper edge is for the two cables that rise to the Pi, under the front body."])
 
 
 def arm(bk):
