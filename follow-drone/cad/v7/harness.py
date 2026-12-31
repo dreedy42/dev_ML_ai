@@ -355,35 +355,25 @@ def wires(camera_loc=None, radar_plug=RADAR_PLUG, ribbon_points=None, bec_pads=N
 
     # S1 FC UART1 to the Pi header
     ux, uy, uz, _ = FC_PORTS["UART1"]; ztop = ZH + HOUSE_H; col = {6: BLACK, 8: GREEN, 10: YELLOW}
-    trunk = [(ux - 3.8, uy, uz), (-24.6, uy, 27.6), (-24.6, 5.2, 29.7), (-24.2, 14.0, 28.8), (-16.0, 19.9, 22.9), (12.5, 19.9, 22.8), (18.6, 22.6, 23.6), (20.3, 31.9, 32.0), (20.3, 31.9, 74.0)]
+    trunk = [(ux - 3.8, uy, uz), (-24.6, uy, 27.6), (-24.6, 5.2, 29.7), (-24.2, 14.0, 28.8), (-16.0, 19.9, 22.9), (12.5, 19.9, 22.8), (18.6, 22.6, 23.6), (20.3, 31.9, 32.0), (20.3, 31.9, 66.0)]
     s, L0 = pipe(trunk, 2.0, 6.0); sh = [(s, SLEEVE)]; Ls = []
     for i, pn in enumerate((6, 8, 10)):
-        px, py = hdr(pn); o = 1.0 - i
-        s, L = pipe([(20.3 - o * .6, 31.9, 72.5), (20.3 - o * .6, 31.9, 76.0), (px, 31.9, 80.0), (px, 31.9, ztop + 5.4), (px, py, ztop + 5.4), (px, py, ztop - 1)], 0.95, 3.0); sh.append((s, col[pn])); Ls.append(L)
+        w, L = low_tail(pn, (20.3 - (1 - i) * .6, 31.9, 65.0), col[pn], 31.9); sh.append(w); Ls.append(L)
     for i in range(4):
         o = 1.5 - i
         if i != 1:
             sh.append((pipe([(ux - 1.5, uy + o, uz), (ux - 2.9, uy + o, uz), (ux - 5.6, uy + o * .4, uz + .2)], 0.9, 1.2)[0], [BLACK, RED, YELLOW, GREEN][i]))
-    h1 = _housing(1, 4)
-    sh += [(box(ux - 1.25, uy, uz, 2.4, 5.4, 3.0), WHITE), (h1, BLACK)]
-    add("FC to Pi serial link", sh, "28 AWG", 3, "FC 'UART1'", "Pi header 6, 8, 10", "GND-6, RX1-8, TX1-10; the FC's 5V pin is EMPTY", L0 + max(Ls), 15, "S1", "2x4 housing (pins 3 to 10) shared with the radar's 5 V wire", rgb=SLEEVE)
+    sh += [(box(ux - 1.25, uy, uz, 2.4, 5.4, 3.0), WHITE), (low_socket(), BLACK)]
+    add("FC to Pi serial link", sh, "28 AWG", 3, "FC 'UART1'", "Pi header 6, 8, 10", "GND-6, RX1-8, TX1-10; the FC's 5V pin is EMPTY", L0 + max(Ls), 15, "S1", "soldered to one low 2x20 socket shared with the radar's four wires", rgb=SLEEVE)
 
     # radar
     R0 = N(radar_plug); col = {4: RED, 20: BLACK, 21: YELLOW, 24: GREEN}
-    tx, ty, ta = RADAR_TIE; d = N((-math.cos(math.radians(ta)), -math.sin(math.radians(ta)), 0)); tz = M.Z_DECKTOP + 1.1; T0 = N((tx, ty, tz)); E = N((86.6, 31.5, 50.5)); K = T0 + d * 6.5
-    s0, La = pipe([tuple(R0), tuple(R0 + rdir * 5.5), (100.3, 30.6, 30.8), (100.3, 30.6, tz + .3), tuple(T0 - d * 6.4), tuple(K), tuple(E)], 2.0, 3.0)
-    e = unit(E - K); trunk = [tuple(E - e), tuple(E + e * 6.0), (77.0, 31.6, 62.0), (49.0, 31.6, 63.0), (39.5, 31.6, 72.5)]
-    s, L0 = pipe(trunk, 2.4, 7.2); L0 += La; sh = [(s, SLEEVE), (s0, SLEEVE), (box(R0[0] + 1.6, R0[1], R0[2] - .4, 3.4, 7.5, 4.0), WHITE)]; Ls = {}
+    trunk = [tuple(R0), tuple(R0 + rdir * 5.0), (98.5, 24.5, 30.0), (98.5, 26.0, 46.0), (88.0, 31.4, 57.0), (76.0, 31.8, 62.5), (47.0, 31.8, 63.0), (42.0, 31.8, 66.0)]
+    s, L0 = pipe(trunk, 2.4, 5.0); sh = [(s, SLEEVE), (box(R0[0] + 1.6, R0[1], R0[2] - .4, 3.4, 7.5, 4.0), WHITE)]; Ls = {}
+    e = N(trunk[-1])
     for i, pn in enumerate((4, 20, 21, 24)):
-        px, py = hdr(pn); zz = ztop + 5.4
-        st = N(trunk[-1]) + N((.3 * (i - 1.5), .35 * (1 if i % 2 else -1), -.4))
-        if pn == 4:
-            q = [tuple(st), (35.0, 33.3, 76.6), (px + 1.0, 33.3, 77.6), (px, 33.3, 81.5), (px, 33.3, zz), (px, py, zz), (px, py, ztop + .5)]
-        else:
-            q = [tuple(st), (px, 31.9, 79.5), (px, 31.9, zz), (px, py, zz), (px, py, ztop - 1)]
-        s, L = pipe(q, 0.95, 3.0); sh.append((s, col[pn])); Ls[pn] = L
-    sh.append((_housing(9, 3), BLACK))
-    add("Radar lead", sh, "28 AWG", 4, "LD2450 (JST ZH 1.5, 4-pin)", "Pi header 4, 20, 21, 24", "5V-4, GND-20, TX-21, RX-24", L0 + Ls[4], 15, "S1", f"length is the 5 V wire's; the other three are {Ls[4] - Ls[20]:.0f} mm shorter. Colours: suggestion. Leave the wires loose (no sleeve) inside the nose", rgb=SLEEVE)
+        w, L = low_tail(pn, e + N((.4, .35 * (1 if i % 2 else -1), -.3)), col[pn], 33.2 if pn == 4 else 32.0, 69.0 if pn == 4 else None); sh.append(w); Ls[pn] = L
+    add("Radar lead", sh, "28 AWG", 4, "LD2450 (JST ZH 1.5, 4-pin)", "Pi header 4, 20, 21, 24", "5V-4, GND-20, TX-21, RX-24", L0 + Ls[4], 15, "S1", f"length is the 5 V wire's; the other three are {Ls[4] - Ls[20]:.0f} mm shorter. Colours: suggestion. Cut the cable's Dupont ends off and solder the wires to the low 2x20 socket", rgb=SLEEVE)
 
     # S4 camera ribbon
     rp = list(ribbon_points) if ribbon_points else RIBBON
@@ -405,6 +395,24 @@ def battery_pigtail():
     """The battery's own lead on its planned low, twisted path: [(name, shape, rgb)]. Draw it INSTEAD of base's 'Battery lead +/-'."""
     p = pigtail_paths(True)
     return [("Battery lead +", spline(p["+"], AWG[12])[0], RED), ("Battery lead -", spline(p["-"], AWG[12])[0], BLACK)]
+
+
+# ------------------------------------------------------------------ low plug on the Pi header (front body A3 is low over the pins)
+SOCK_H, Z_TAIL = 5.0, ZH + .05 + 5.0 + .85                      # 2x20 short female header, body 5 mm tall (Adafruit 2243 and equals); wires soldered flat on its trimmed tails
+
+
+def low_socket():
+    """One 2x20 socket over all forty pins, so it can only sit in one place."""
+    x0, x1 = hdr(1)[0] - 1.27, hdr(39)[0] + 1.27
+    return box((x0 + x1) / 2, HDR_Y, ZH + .05 + SOCK_H / 2, x1 - x0, 5.0, SOCK_H)
+
+
+def low_tail(pn, start, col, lane_y=32.0, z_run=None):
+    """One wire from a trunk's end to a pin's tail: along lane_y beside the header, then flat across to the tail."""
+    px, py = hdr(pn); q = [tuple(start)]
+    if z_run: q += [(px + (1.5 if start[0] > px else -1.5), lane_y, z_run)]
+    q += [(px, lane_y - .2, Z_TAIL - 2.6), (px, lane_y - 1.6, Z_TAIL), (px, py - .4, Z_TAIL)]
+    s, L = pipe(q, 0.95, 1.4); return (s, col), L
 
 
 # ------------------------------------------------------------------ pin table

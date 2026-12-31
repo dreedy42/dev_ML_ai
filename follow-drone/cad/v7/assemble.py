@@ -19,6 +19,15 @@ TOP = "Follow Drone rev 7"
 one = lambda s: s.val() if isinstance(s, cq.Workplane) else s
 
 
+BODY = OUT + "/parts/body samples/A3 Shard.step"                  # the front body David picked; its own thread draws it
+
+
+def body():
+    """[(name, shape)]: base, cover, then its screws."""
+    s = sorted(cq.importers.importStep(BODY).val().Solids(), key=lambda q: -q.Volume()); big = sorted(s[:2], key=lambda q: q.BoundingBox().zmax)
+    return [("Front body base", big[0]), ("Front body cover", big[1])], [(f"Front body screw {i}", q) for i, q in enumerate(s[2:], 1)]
+
+
 def hat():
     return cq.importers.importStep(HAT).val().Solids()[0]
 
@@ -29,19 +38,14 @@ def wires():
 
 def new_parts():
     """[(name, shape, print shape, material, group)] of every printed part."""
-    out = [(p["name"], one(p["shape"]), one(p["print"]), p.get("material", "ASA")) for m in (nose, bay, HA) for p in m.parts()]
-    h = hat()
-    out.append(("Pi hat", h, h.rotate(Vector(0, 0, 0), Vector(1, 0, 0), 180), "ASA"))
+    out = [(p["name"], one(p["shape"]), one(p["print"]), p.get("material", "ASA")) for m in (bay, HA) for p in m.parts()]
+    out += [(n, q, q, "ASA") for n, q in body()[0]]
     return out
 
 
 def loose():
     """Screws, nuts, connector and boards the new design places: [(name, shape, rgb)]."""
-    out = [(n, one(s), c) for m in (nose, bay, HA) for n, s, c in m.hardware()] + [(n, one(s), c) for n, s, c in HA.battery_pigtail()]
-    for i, (x, y) in enumerate(M.PI_HOLES, 1):                       # the hat's four screws, heads seated at z 72
-        wx, wy = M.pw_real(x, y)
-        s = cq.Workplane("XY", origin=(wx, wy, 72.0)).circle(2.25).extrude(1.7).union(cq.Workplane("XY", origin=(wx, wy, 62.0)).circle(1.2).extrude(10.1))
-        out.append((f"Hat screw M2.5x10 {i}", s.val(), M.DARK_STEEL))
+    out = [(n, one(s), c) for m in (bay, HA) for n, s, c in m.hardware()] + [(n, q, M.DARK_STEEL) for n, q in body()[1]] + [(n, one(s), c) for n, s, c in HA.battery_pigtail()]
     return out
 
 
@@ -49,7 +53,7 @@ def build():
     base.build()
     top = [k for k in ASSY[TOP] if k[0] not in ("GPS holder E1",)]
     ASSY["CNHL Black 6S 2000mAh battery"] = [k for k in ASSY["CNHL Black 6S 2000mAh battery"] if not k[0].startswith("Battery lead")]
-    ASSY["Pi 5 computer stack"] = [k for k in ASSY["Pi 5 computer stack"] if k[0] != "HAT screws"]
+    pass
     G = {"1 Frame": [], "2 Motors and propellers": [], "3 Electronics and sensors": [], "4 Battery": [], "5 Printed parts": [], "6 Wires": [], "7 New screws and connectors": []}
     for k in top:
         n = k[0]

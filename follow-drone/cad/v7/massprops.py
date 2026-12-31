@@ -6,7 +6,7 @@ if __name__ == "__main__":
     M0, c0 = centroid(its); print("kept hardware with E1: %.0f g, CG x %.1f y %.1f z %.1f" % (M0, *c0))
     base.build(); front = []; stay = []
     for n, s, _, mat in A.new_parts():
-        (front if n.startswith(("Pi deck", "Camera key", "Radar lock", "Pi hat")) else stay).append(item(n, s, rho=1.21 if "TPU" in mat else 1.07))
+        (front if n.startswith(("Front body",)) else stay).append(item(n, s, rho=1.21 if "TPU" in mat else 1.07))
     ex = [("Camera", 3.0, nose.camera_loc(), "Arducam IMX219 camera"), ("Radar", 5.0, nose.radar_loc(), "HLK-LD2450 radar (optional)")]
     for n, g, loc, a in ex:
         sh = [base.PARTS[pn][0].moved(loc * l) for _, pn, l in base.ASSY[a]] if a in base.ASSY else [base.PARTS[a][0].moved(loc)]
