@@ -17,7 +17,7 @@ A redesign of the printed parts, the layout and the wiring as one set. The frame
 | Collisions | 772 neighbouring pairs tested. The only shared volumes are screws in their threads, plugs in their sockets, the camera ribbon in its connector, and the clamp's 0.3 mm³ squeeze on the radar board. The CAD kernel also reports the antenna tube inside a battery lead; measured, they are 4.6 mm apart |
 | Closest new part to a propeller | 9.7 mm (A3 Shard cover). Rear parts: 17 mm |
 | Closest wire to a propeller | 14.0 mm |
-| Weight ready to fly | about 1319 g. Rev 6 was 1212 g |
+| Weight ready to fly | about 1320 g. Rev 6 was 1212 g |
 | Balance point | 18 mm ahead of the centre of the four motors. Rev 6: 13 mm |
 
 Estimates to measure before printing: thickness of the converter and receiver boards, wire diameters, camera lens size and the radar's plug position. The weight uses published, sliced and typical values, not a scale.
