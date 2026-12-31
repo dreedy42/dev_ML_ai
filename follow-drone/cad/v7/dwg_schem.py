@@ -352,7 +352,7 @@ def placeholder_wiring():
         dict(id="CAP", title="Capacitor", sub="470 uF", at=(26, 102, 42, 18), pins=dict(R=[("+", "+", 15.5), ("-", "- stripe", 9.25)])),
         *[dict(id="M" + k, title=k, sub="motor", at=(118 + 1 + 20 * i, 68, 18, 14), pins=dict(T=[("p", "", 9)])) for i, k in enumerate(("FL", "FR", "RL", "RR"))],
         dict(id="PI", title="Raspberry Pi 5", sub="AI HAT+ 2 on top", at=(252, 178, 86, 92.5), pins=dict(
-            L=["header"] + [("6", "6 GND", 78), ("10", "10 RXD0", 71.75), ("8", "8 TXD0", 65.5)], R=["CAM", ("cam", "22-way", 78), None, "header"] + [("4", "4 5V", 40), ("20", "20 GND", 33.75), ("21", "21 RXD3", 27.5), ("24", "24 TXD3", 21.25)],
+            L=["header"] + [("6", "6 GND", 78), ("10", "10 RXD0", 71.75), ("8", "8 TXD0", 65.5)], R=["CAM", ("cam", "22-way", 78), None, "header"] + [("4", "4 5V", 40), ("30", "30 GND", 33.75), ("33", "33 RXD4", 27.5), ("32", "32 TXD4", 21.25)],
             B=["USB-C", ("VBUS", "VBUS", 40), ("GND", "GND", 48)])),
         dict(id="CAM", title="Camera", sub="IMX219", at=(362, 244, 42, 24), pins=dict(L=[("c", "15-way", 12)])),
         dict(id="RAD", title="Radar", sub="LD2450", at=(362, 191.5, 42, 34), pins=dict(L=["ZH 1.5"] + [(k, k, 26.5 - 6.25 * i) for i, k in enumerate(("5V", "GND", "TX", "RX"))])),
@@ -366,7 +366,7 @@ def placeholder_wiring():
          *[w(f"RXR.{a}", f"FC.{b}", c) for a, b, c in (("GND", "G6", "black"), ("5V", "5V6", "red"), ("RX", "TX6", "yellow"), ("TX", "RX6", "green"))],
          w("FC.G1", "PI.6", "black"), w("FC.TX1", "PI.10", "yellow"), w("FC.RX1", "PI.8", "green"),
          w("ESC.b+", "BEC.IN", "red", "20", label="20 AWG"), w("ESC.b-", "BEC.G", "black", "20", label="20 AWG"), w("BEC.OUT", "PI.VBUS", "red", "20"), w("BEC.GO", "PI.GND", "black", "20"),
-         w("PI.cam", "CAM.c", "white", "flat", n=22), *[w(f"PI.{a}", f"RAD.{b}", c) for a, b, c in (("4", "5V", "red"), ("20", "GND", "black"), ("21", "TX", "yellow"), ("24", "RX", "green"))]]
+         w("PI.cam", "CAM.c", "white", "flat", n=22), *[w(f"PI.{a}", f"RAD.{b}", c) for a, b, c in (("4", "5V", "red"), ("30", "GND", "black"), ("33", "TX", "yellow"), ("32", "RX", "green"))]]
     return dict(blocks=B, wires=W, notes=["Wires without a size are 28 AWG. Motor leads: 3 x 18 AWG each, any order (swap two to reverse). A stroke with a number = that many conductors in one cable.",
                                           "All points marked tab + are the same solder tab on the ESC, and all tab - likewise. XT60 between battery and ESC.",
                                           "Never connect the flight controller's 5 V to the Pi: that position of the UART1 plug stays empty.",

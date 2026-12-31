@@ -14,11 +14,11 @@ A redesign of the printed parts, the layout and the wiring as one set. The frame
 
 | Check | Result |
 |---|---|
-| Pairs of neighbouring parts tested for collisions | 721: screws in their threads and plugs in their sockets share volume, and the Pi's power cable crosses the placeholder Pi mount |
+| Pairs of neighbouring parts tested for collisions | 721: screws in their threads and plugs in their sockets share volume, and the Pi's power cable crosses the placeholder Pi mount . Counted before the A3 body and the plugs under the AI HAT; to be redone with the final body |
 | Closest new part to a propeller | 8.4 mm (cover over the Pi, provisional). Parts that stay: 17 mm |
 | Closest wire to a propeller | 14.0 mm |
-| Weight ready to fly | about 1302 g, of which 79 g is the provisional front end. Rev 6 was 1212 g |
-| Balance point | 16 mm ahead of the centre of the four motors. Rev 6: 13 mm |
+| Weight ready to fly | about 1317 g with the A3 Shard sample as front body. Rev 6 was 1212 g |
+| Balance point | 18 mm ahead of the centre of the four motors. Rev 6: 13 mm |
 
 Estimates to measure before printing: thickness of the converter and receiver boards, wire diameters, camera lens size and the radar's plug position. The weight uses published, sliced and typical values, not a scale.
 

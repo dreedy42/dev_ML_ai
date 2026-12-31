@@ -33,7 +33,7 @@ RADAR_TIE = (90.9, 29.7, 54.0)                                 # nose.TIE: slots
 CAM_Y, PI_CAM = -22.45, (M.pw_real(51.2, 12.0)[0], -15.5, 56.6)
 RIBBON = [(102.9, CAM_Y, 11.1), (101.9, CAM_Y, 7.2), (97.4, CAM_Y, 6.6), (96.4, CAM_Y, 11.0), (101.6, CAM_Y, 30.0), (102.0, CAM_Y, 41.0), (102.0, CAM_Y, 66.0),
           (92.0, CAM_Y, 66.0), (70.0, -15.5, 66.0), (PI_CAM[0], -15.5, 66.0), PI_CAM]
-ZH, HOUSE_H = M.Z_HAT + M.HAT_T, 14.0                          # top of the AI HAT; height of a Dupont housing (typical: ESTIMATE)
+ZH, HOUSE_H = M.Z_HAT + M.HAT_T, 13.4                          # top of the AI HAT; Dupont housing standing on the Pi's header, just under the HAT (David's photo of 31 Dec: they fit)
 HDR_Y = M.pw_real(0, 52.5)[1]
 
 
@@ -242,7 +242,7 @@ HELD = {"Battery wire": f"solder at the tabs, {TIE} round pair and capacitor bet
         "Motor leads": "two arm clips, each with its tie", "ESC to FC": "its two plugs", "GPS lead": f"{TIE} at the left neck post, rear bay tub, two mast clips",
         "Receiver lead": "plug, rear bay tub", "Receiver antenna": "hub between the two mast clips, rod in their back grooves", "Converter input": "in the capacitor's tie, rear bay tub",
         "Converter output": f"rear bay tub, {TIE} at the right neck post, {TIE} through a front slot of the top plate, USB-C plug",
-        "FC to Pi": f"{TIE} round the top bar of the left side cover, {TIE} round the left rear Pi standoff, zip tie to the sill of the hat window", "Radar lead": f"nose, {TIE} round the left front HAT spacer, zip tie to the sill of the hat window", "Camera": "its two latches, nose"}
+        "FC to Pi": f"{TIE} round the top bar of the left side cover, {TIE} round the left rear HAT spacer, plugs held down by the AI HAT", "Radar lead": f"nose, {TIE} round the left front HAT spacer, plugs held down by the AI HAT", "Camera": "its two latches, nose"}
 
 
 def wires(camera_loc=None, radar_plug=RADAR_PLUG, ribbon_points=None, bec_pads=None, rx_pads=RX_PADS, rx_ant=RX_ANT, right_angle=True):
@@ -354,26 +354,27 @@ def wires(camera_loc=None, radar_plug=RADAR_PLUG, ribbon_points=None, bec_pads=N
         "right-angle USB-C plug, cable leaving downwards" if right_angle else "straight plug: the cable loop enters the propeller disc")
 
     # S1 FC UART1 to the Pi header
-    ux, uy, uz, _ = FC_PORTS["UART1"]; ztop = ZH + HOUSE_H; col = {6: BLACK, 8: GREEN, 10: YELLOW}
-    trunk = [(ux - 3.8, uy, uz), (-24.6, uy, 27.6), (-24.6, 5.2, 29.7), (-24.2, 14.0, 28.8), (-16.0, 19.9, 22.9), (12.5, 19.9, 22.8), (18.6, 22.6, 23.6), (20.3, 31.9, 32.0), (20.3, 31.9, 66.0)]
+    ux, uy, uz, _ = FC_PORTS["UART1"]; col = {6: BLACK, 8: GREEN, 10: YELLOW}
+    trunk = [(ux - 3.8, uy, uz), (-24.6, uy, 27.6), (-24.6, 5.2, 29.7), (-24.2, 14.0, 28.8), (-16.0, 19.9, 22.9), (12.5, 19.9, 22.8), (18.6, 22.6, 23.6), (20.3, 31.9, 32.0), (20.3, 31.9, 59.0)]
     s, L0 = pipe(trunk, 2.0, 6.0); sh = [(s, SLEEVE)]; Ls = []
     for i, pn in enumerate((6, 8, 10)):
-        w, L = low_tail(pn, (20.3 - (1 - i) * .6, 31.9, 65.0), col[pn], 31.9); sh.append(w); Ls.append(L)
+        w, L = gap_tail(pn, (20.3 - (1 - i) * .6, 31.9, 58.0), col[pn], 31.9); sh.append(w); Ls.append(L)
     for i in range(4):
         o = 1.5 - i
         if i != 1:
             sh.append((pipe([(ux - 1.5, uy + o, uz), (ux - 2.9, uy + o, uz), (ux - 5.6, uy + o * .4, uz + .2)], 0.9, 1.2)[0], [BLACK, RED, YELLOW, GREEN][i]))
-    sh += [(box(ux - 1.25, uy, uz, 2.4, 5.4, 3.0), WHITE), (low_socket(), BLACK)]
-    add("FC to Pi serial link", sh, "28 AWG", 3, "FC 'UART1'", "Pi header 6, 8, 10", "GND-6, RX1-8, TX1-10; the FC's 5V pin is EMPTY", L0 + max(Ls), 15, "S1", "soldered to one low 2x20 socket shared with the radar's four wires", rgb=SLEEVE)
+    sh += [(box(ux - 1.25, uy, uz, 2.4, 5.4, 3.0), WHITE)] + [(gap_plug(q), BLACK) for q in (6, 8, 10)]
+    add("FC to Pi serial link", sh, "28 AWG", 3, "FC 'UART1'", "Pi header 6, 8, 10", "GND-6, RX1-8, TX1-10; the FC's 5V pin is EMPTY", L0 + max(Ls), 15, "S1", "three Dupont plugs on the Pi's own pins, in the gap under the AI HAT, as David has them now; the HAT keeps them from working loose", rgb=SLEEVE)
 
     # radar
-    R0 = N(radar_plug); col = {4: RED, 20: BLACK, 21: YELLOW, 24: GREEN}
-    trunk = [tuple(R0), tuple(R0 + rdir * 5.0), (98.5, 24.5, 30.0), (98.5, 26.0, 46.0), (88.0, 31.4, 57.0), (76.0, 31.8, 62.5), (47.0, 31.8, 63.0), (42.0, 31.8, 66.0)]
+    R0 = N(radar_plug); col = {4: RED, 30: BLACK, 33: YELLOW, 32: GREEN}
+    trunk = [tuple(R0), tuple(R0 + rdir * 5.0), (98.5, 24.5, 30.0), (98.5, 26.0, 46.0), (88.0, 31.4, 57.0), (76.0, 31.8, 60.5), (60.0, 31.8, 60.0)]
     s, L0 = pipe(trunk, 2.4, 5.0); sh = [(s, SLEEVE), (box(R0[0] + 1.6, R0[1], R0[2] - .4, 3.4, 7.5, 4.0), WHITE)]; Ls = {}
     e = N(trunk[-1])
-    for i, pn in enumerate((4, 20, 21, 24)):
-        w, L = low_tail(pn, e + N((.4, .35 * (1 if i % 2 else -1), -.3)), col[pn], 33.2 if pn == 4 else 32.0, 69.0 if pn == 4 else None); sh.append(w); Ls[pn] = L
-    add("Radar lead", sh, "28 AWG", 4, "LD2450 (JST ZH 1.5, 4-pin)", "Pi header 4, 20, 21, 24", "5V-4, GND-20, TX-21, RX-24", L0 + Ls[4], 15, "S1", f"length is the 5 V wire's; the other three are {Ls[4] - Ls[20]:.0f} mm shorter. Colours: suggestion. Cut the cable's Dupont ends off and solder the wires to the low 2x20 socket", rgb=SLEEVE)
+    for i, pn in enumerate((4, 30, 33, 32)):
+        w, L = gap_tail(pn, e + N((.4, (.5, -.5, 0, .3)[i], (.3, -.3, .5, -.5)[i])), col[pn], 33.4 if pn == 4 else 31.6, {4: 63.0, 30: 59.6, 32: 60.2, 33: None}[pn]); sh.append(w); Ls[pn] = L
+    sh += [(gap_plug(q), BLACK) for q in (4, 30, 32, 33)]
+    add("Radar lead", sh, "28 AWG", 4, "LD2450 (JST ZH 1.5, 4-pin)", "Pi header 4, 30, 32, 33", "5V-4, GND-30, TX-33, RX-32", L0 + Ls[4], 15, "S1", f"length is the 5 V wire's; the other three are about {Ls[4] - Ls[30]:.0f} mm shorter. Colours: suggestion. Plain female Dupont ends on the Pi's own pins, under the AI HAT. Leave pin 34 empty: the wire of pin 33 passes over it", rgb=SLEEVE)
 
     # S4 camera ribbon
     rp = list(ribbon_points) if ribbon_points else RIBBON
@@ -385,40 +386,34 @@ def wires(camera_loc=None, radar_plug=RADAR_PLUG, ribbon_points=None, bec_pads=N
     return W
 
 
-def _housing(c0, n):
-    """Dupont housing, 2 x n, over header columns c0.. (column 0 = pins 1 and 2)."""
-    x0 = hdr(1)[0] + 2.54 * c0 - 1.27
-    return box(x0 + 1.27 * n, HDR_Y, ZH + .05 + HOUSE_H / 2, 2.54 * n - .1, 5.0, HOUSE_H - .1).edges("|Z").chamfer(0.4)
-
-
 def battery_pigtail():
     """The battery's own lead on its planned low, twisted path: [(name, shape, rgb)]. Draw it INSTEAD of base's 'Battery lead +/-'."""
     p = pigtail_paths(True)
     return [("Battery lead +", spline(p["+"], AWG[12])[0], RED), ("Battery lead -", spline(p["-"], AWG[12])[0], BLACK)]
 
 
-# ------------------------------------------------------------------ low plug on the Pi header (front body A3 is low over the pins)
-SOCK_H, Z_TAIL = 5.0, ZH + .05 + 5.0 + .85                      # 2x20 short female header, body 5 mm tall (Adafruit 2243 and equals); wires soldered flat on its trimmed tails
+# ------------------------------------------------------------------ Dupont plugs on the Pi's own pins, in the 16 mm gap under the AI HAT
+Z_GAP = M.Z_HAT - 0.75                                         # the wires leave sideways here, right under the HAT
 
 
-def low_socket():
-    """One 2x20 socket over all forty pins, so it can only sit in one place."""
-    x0, x1 = hdr(1)[0] - 1.27, hdr(39)[0] + 1.27
-    return box((x0 + x1) / 2, HDR_Y, ZH + .05 + SOCK_H / 2, x1 - x0, 5.0, SOCK_H)
+def gap_plug(pn):
+    """One single-pin housing on the Pi's header, open to the outside at its top where the wire bends away."""
+    x, y = hdr(pn); z0 = M.Z_PI + M.PI_T + 2.5
+    return box(x, y, z0 + HOUSE_H / 2, 2.44, 2.44, HOUSE_H - .05).cut(box(x, y + 1.0, z0 + HOUSE_H - 1.0, 1.3, 3.2, 2.2))
 
 
-def low_tail(pn, start, col, lane_y=32.0, z_run=None):
-    """One wire from a trunk's end to a pin's tail: along lane_y beside the header, then flat across to the tail."""
+def gap_tail(pn, start, col, lane_y=32.0, z_run=None):
+    """One wire from a trunk's end to a plug: along lane_y beside the boards, up, then in under the HAT."""
     px, py = hdr(pn); q = [tuple(start)]
     if z_run: q += [(px + (1.5 if start[0] > px else -1.5), lane_y, z_run)]
-    q += [(px, lane_y - .2, Z_TAIL - 2.6), (px, lane_y - 1.6, Z_TAIL), (px, py - .4, Z_TAIL)]
+    q += [(px, lane_y - .2, Z_GAP - 2.6), (px, lane_y - 1.6, Z_GAP), (px, py - .4, Z_GAP)]
     s, L = pipe(q, 0.95, 1.4); return (s, col), L
 
 
 # ------------------------------------------------------------------ pin table
-DTOVERLAY, RADAR_DEV, RADAR_BAUD = "dtoverlay=uart3-pi5", "/dev/ttyAMA3", 256000
-# Raspberry Pi overlay README: uart3-pi5 = GPIO 8-9; rp1.dtsi: GPIO8 = TX, GPIO9 = RX; bcm2712-rpi-5-b.dts: alias serial3 = uart3, hence ttyAMA3
-# (read from the kernel sources, not tried on the Pi: check with  ls -l /dev/ttyAMA*). SPI0 uses the same pins: leave dtparam=spi off.
+DTOVERLAY, RADAR_DEV, RADAR_BAUD = "dtoverlay=uart4-pi5", "/dev/ttyAMA4", 256000
+# Raspberry Pi overlay README: uart4-pi5 = GPIO 12-13; rp1.dtsi: GPIO12 = TX, GPIO13 = RX; port 4, hence ttyAMA4
+# (read from the kernel sources, not tried on the Pi: check with  ls -l /dev/ttyAMA*). PWM0 uses the same pins: no pwm overlay.
 
 
 def pins():
@@ -437,8 +432,8 @@ def pins():
     t("Receiver", [("FC SBUS/CRSF GND", "XR1 G", "GND", "black", "SERIAL6, protocol 23"), ("FC SBUS/CRSF 5V", "XR1 5V", "5 V", "red", ""), ("FC SBUS/CRSF TX6", "XR1 RX", "CRSF", "yellow", ""), ("FC SBUS/CRSF RX6", "XR1 TX", "CRSF", "green", "")])
     t("Pi serial link", [("FC UART1 GND", "Pi pin 6 (GND)", "GND", "black", "SERIAL1, MAVLink 2, 921600"), ("FC UART1 5V", "NOT CONNECTED", "5 V", "cut off or pulled out", "never connect the FC's 5 V to the Pi"),
                          ("FC UART1 TX1", "Pi pin 10 (GPIO15, RXD0)", "serial", "yellow", ""), ("FC UART1 RX1", "Pi pin 8 (GPIO14, TXD0)", "serial", "green", "")])
-    t("Radar", [("LD2450 5V", "Pi pin 4 (5V)", "5 V, 120 mA average", "red", "supply of 200 mA or more asked for"), ("LD2450 GND", "Pi pin 20 (GND)", "GND", "black", ""),
-                ("LD2450 TX", "Pi pin 21 (GPIO9, RXD3)", "3.3 V serial", "yellow", f"{DTOVERLAY}, {RADAR_DEV}, {RADAR_BAUD} baud"), ("LD2450 RX", "Pi pin 24 (GPIO8, TXD3)", "3.3 V serial", "green", "")])
+    t("Radar", [("LD2450 5V", "Pi pin 4 (5V)", "5 V, 120 mA average", "red", "supply of 200 mA or more asked for"), ("LD2450 GND", "Pi pin 30 (GND)", "GND", "black", ""),
+                ("LD2450 TX", "Pi pin 33 (GPIO13, RXD4)", "3.3 V serial", "yellow", f"{DTOVERLAY}, {RADAR_DEV}, {RADAR_BAUD} baud"), ("LD2450 RX", "Pi pin 32 (GPIO12, TXD4)", "3.3 V serial", "green", "")])
     t("Converter", [("ESC tab +", "BEC12S-PRO IN", "VBAT", "red", ""), ("ESC tab -", "BEC12S-PRO G (next to IN)", "GND", "black", ""), ("BEC12S-PRO OUT", "Pi USB-C VBUS", "5 V", "red inside the white cable", "measure 5.0 to 5.2 V before plugging in"),
                     ("BEC12S-PRO G (next to OUT)", "Pi USB-C GND", "GND", "black inside the white cable", "")])
     t("Camera", [("IMX219 15-way", "Pi CAM/DISP 22-way", "CSI-2", "white flat cable", "")])
@@ -507,31 +502,6 @@ def mast_clip():
     return b.val()
 
 
-LOCK = dict(y0=19.6, t=2.1, x1=hdr(23)[0] + 1.27 + .6, over=1.9, z_web=ZH + 6.0)
-
-
-def header_lock():
-    """Sits under the HAT's rear left screw, reaches along the inner side of the housings and holds them down by their empty inner row."""
-    sx, sy = M.pw_real(*M.PI_HOLES[2]); y0, yi = LOCK["y0"], LOCK["y0"] + LOCK["t"]; zt = ZH + HOUSE_H; z1 = zt + LOCK["over"]; x1 = LOCK["x1"]
-    xf = hdr(1)[0] - 1.27 - .5                                  # the foot ends in front of the first housing
-    slab = lambda pts, a, b: cq.Workplane("XZ", origin=(0, b, 0)).polyline(pts).close().extrude(b - a)
-    x0 = sx - 3.5
-    web = slab([(x0, ZH), (xf, ZH), (xf + 7.5, LOCK["z_web"] + 1.5), (xf + 14.0, LOCK["z_web"] + 1.5), (x1 - 3.0, zt - 3.4), (x1, zt - .6), (x1, z1), (x0 + 5.6, z1), (x0, ZH + 6.0)], y0, yi)
-    foot = cq.Workplane("XY").workplane(offset=ZH).polyline([(x0, y0), (xf, y0), (xf, sy + 1.7), (xf - 1.8, sy + 3.5), (x0 + 1.8, sy + 3.5), (x0, sy + 1.7)]).close().extrude(2.6)
-    b = web.union(foot)
-    rib = cq.Workplane("YZ").workplane(offset=x0).polyline([(yi - .1, ZH + 2), (yi - .1, ZH + 8.0), (yi + .6, ZH + 8.0), (sy + 2.4, ZH + 2.6), (sy + 2.4, ZH + 2)]).close().extrude(1.0)
-    # ledges over the empty inner cavities: pins 1 to 9, and 19 and 23 either side of the radar's TX wire on 21
-    ye = HDR_Y - .55
-    for a, c in ((hdr(1)[0] - 1.27, hdr(9)[0] + 1.27), (hdr(19)[0] - 1.27, hdr(21)[0] - .75), (hdr(21)[0] + .75, x1)):
-        led = cq.Workplane("YZ").workplane(offset=a).polyline([(yi - .1, zt), (ye, zt), (ye, zt + 1.0), (ye - .9, z1), (yi - .1, z1)]).close().extrude(c - a)
-        b = b.union(led)
-    tri = slab([(xf + 9.0, z1 - 1.9), (x1 - 5.0, z1 - 1.9), (x1 - 9.5, zt - 3.0), (xf + 13.5, zt - 3.0)], y0 - 1, yi + 1)
-    b = b.union(rib)
-    b = b.cut(cq.Workplane("XY").workplane(offset=ZH - 1).center(sx, sy).circle(1.4).extrude(5)).cut(cq.Workplane("XY").workplane(offset=ZH + 2.6).center(sx, sy).circle(2.6).extrude(20))
-    # slot for a zip tie that gathers the wires
-    return b.clean().val()
-
-
 def _bed(s):
     b = s.BoundingBox(); return s.translate(Vector(-b.xmin, -b.ymin, -b.zmin))
 
@@ -544,7 +514,6 @@ def parts():
     mc = mast_clip()
     for i, z in enumerate(MAST_CLIP_Z, 1):
         P.append(dict(name=f"Mast clip {i}", shape=mc.moved(LEG.plane(z, -MC_H / 2).location), print=_bed(mc), rgb=PRINT, qty=1, material="TPU 95A"))
-    # rev 7b: no separate plug lock. The plugs' wires are zip-tied to the sill of the hat's header window (the hat owns the lock's screw)
     return P
 
 
@@ -555,7 +524,7 @@ def hardware():
 
 
 # ------------------------------------------------------------------ checks
-WIRE_OK = {"Battery wire": ("Stack/ESC/ESC solder",), "Motor leads": ("Stack/ESC/ESC solder",), "GPS lead": (), "FC to Pi": ("Pi 5 computer stack/AI HAT+ 2/GPIO pins",), "Radar lead": ("Pi 5 computer stack/AI HAT+ 2/GPIO pins",),
+WIRE_OK = {"Battery wire": ("Stack/ESC/ESC solder",), "Motor leads": ("Stack/ESC/ESC solder",), "GPS lead": (), "FC to Pi": ("Pi 5 computer stack/Raspberry Pi 5/Pi 5 GPIO",), "Radar lead": ("Pi 5 computer stack/Raspberry Pi 5/Pi 5 GPIO",),
            "Converter output": ("Pi 5 computer stack/Raspberry Pi 5/Pi 5 ports",),
            "Camera ribbon": ("Pi 5 computer stack/Active Cooler/Active Cooler fan",)}      # base's round fan reaches over the camera socket; in the photo the fan is clear of it
 

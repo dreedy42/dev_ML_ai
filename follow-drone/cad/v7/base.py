@@ -89,11 +89,25 @@ TOP = "Follow Drone rev 7"
 KEEP_FRAME = "iFlight Chimera7 ECO frame"
 
 
+def _fix_header():
+    """David's photos of 31 December: no stacking header. The Pi's own pins stand bare under the AI HAT, the HAT's 2x20 socket sits empty on top of
+    it, and two spring pins hold its heatsink. Socket height and the spring pins' place and height are read off the photos: ESTIMATES (+/-1.5 mm)."""
+    zt = M.PI_T; zh = M.PI_T + M.HAT_SO + M.HAT_T
+    part("Pi 5 GPIO header pins", M.GOLD, *[box(8.37 + 2.54 * i, 52.5 + s * 1.27, zt + 2.5 + 3.0, 0.64, 0.64, 6.0) for i in range(20) for s in (1, -1)])
+    part("AI HAT+ 2 empty socket", M.BLACK, box(32.5, 52.5, zh + 1.85, 51.0, 5.0, 3.7))
+    pin = lambda x, y: M.cyl(x, y, zh, 2.0, 12.0).union(M.cyl(x, y, zh + 12.0, 2.8, 1.5))
+    part("AI HAT+ 2 heatsink spring pins", M.BLACK, pin(60.0, 44.0), pin(6.5, 9.0))
+    a = ASSY["Raspberry Pi AI HAT+ 2"]
+    a[:] = [q for q in a if q[1] not in ("GPIO stacking header 16mm", "GPIO pins above the HAT")] + [(n, n, L()) for n in ("AI HAT+ 2 empty socket", "AI HAT+ 2 heatsink spring pins")]
+    ASSY["Raspberry Pi 5"].append(("Pi 5 GPIO header pins",) * 2 + (L(),))
+    for n in ("GPIO stacking header 16mm", "GPIO pins above the HAT"): PARTS.pop(n)
+
+
 def build():
     """PARTS, ASSY with TOP = the owned hardware that does not move. Returns (PARTS, ASSY, list of top-level instances)."""
     PARTS.clear(); ASSY.clear()
     M.build()
-    _fix_fc(); _fix_camera(); _fix_cooler()
+    _fix_fc(); _fix_camera(); _fix_cooler(); _fix_header()
     top = [k for k in ASSY["Follow Drone 7-inch"] if not k[0].startswith(DROP)]
     # the two rear top screws now sit on E1's 3 mm feet with a washer
     fr = []
