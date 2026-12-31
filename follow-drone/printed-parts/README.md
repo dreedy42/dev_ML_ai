@@ -78,6 +78,18 @@ One part carries the Raspberry Pi 5, the camera and the radar. It is held only b
 
 Option 4G weighs 20.6 g in the slicer. Its face is longer on the drone's left to hold the radar bolt, so it passes 8.7 mm from the front-left propeller in the model (13.5 mm for option 4). Turn that propeller by hand past the nose before the first flight with it on.
 
+### After 4G broke: 4H, 4I and 4K
+
+The 4G print broke on 24 December: the bottom corner beside the camera snapped as the camera went in. These three are redrawn for strength. All have 26.65 mm grooves for the 25 mm camera board. The drone model still shows 4G.
+
+| Option | What changed | Plastic | Files |
+|---|---|---|---|
+| 4H | A plate with pockets instead of the thin X, thicker camera rails and bar | 23.7 cm³ | [`stl/Option 4H.stl`](pi-deck-and-nose/stl/), [picture](images/slide_both_4H.jpg), `check_opts.py 4H` |
+| 4I | Deck shape from a topology optimisation, bigger pads at the front screws, gussets in the corners that snapped | 23.1 cm³ | [`stl/Option 4I.stl`](pi-deck-and-nose/stl/), [picture](images/slide_both_4I.jpg), `make_4I.py` |
+| 4K | The 4I deck with a ribbed camera holder and a web beside the radar | 24.4 cm³ | [`stl/Option 4K.stl`](pi-deck-and-nose/stl/), [picture](images/slide_both_4K.jpg), `make_4K.py` |
+
+In the same simulation the 4I deck came out about 2.4 to 2.6 times as stiff as 4G's, and 4H's 0.9 to 1.5 times ([chart](images/option_4I_deck_stiffness.png)). 4K was not in that comparison.
+
 ### Lighter versions
 
 The first version was solid. It weighs 22.5 g and looked bulky on the drone, so ten lighter ones were drawn. All ten use the same screws and passed the same checks.

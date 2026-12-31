@@ -561,3 +561,15 @@ class SlideBothRibbonDownDesign(SlideBothSnugDesign):
         return f.cut(lbox(-self.t_face - self.boss_l - 6, 0.01, self.Y_CAM - w, self.Y_CAM + w, self.U_BOT, top))
 
 OPTIONS.append(SlideBothRibbonDownDesign("4G", "X deck, camera grooves widened, ribbon can leave downwards", deck="x", trim=True))
+
+
+class StrongDesign(SlideBothRibbonDownDesign):
+    """Option 4G after it broke (24 Dec, David: "pimount broke, lets redesign for strength just like the gps mount").
+    Pocketed plate deck, thicker camera rails and bar, camera grooves 26.65 mm."""
+    CAM_SIDE = 0.825
+    CAM_LIP = 1.35
+    CAM_FR = 2.0
+    BAR_H = 4.0
+
+
+OPTIONS.append(StrongDesign("4H", "Pocketed plate deck, thicker camera rails and bar, camera grooves 26.65 mm", deck="pockets", trim=True))
