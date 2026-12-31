@@ -178,7 +178,8 @@ def low_battery(b, v):
 def test_the_floor_is_kept_while_holding_still_too(situation, state):
     for alt_m, vz in ((2.0, -0.5), (0.5, 0.0), (5.0, 0.0)):
         b = Behaviour(FLOOR)
-        assert situation(b, guided(alt_m)) == Command(0.0, 0.0, vz, 0.0) and b.state == state
+        assert situation(b, guided(alt_m)) == Command(0.0, 0.0, vz, 0.0)
+        assert b.state == (HOLD if alt_m <= 1.0 else state)
 
 
 def test_a_voltage_that_goes_missing_has_not_recovered():
@@ -207,3 +208,13 @@ def test_a_gap_is_forgotten_when_the_pilot_takes_over():
     b.step(GO, False, False, None, VehicleState(mode="LOITER"), 0.2, 0.05)
     b.step(GO, False, False, None, guided(), 0.3, 0.05)
     assert b.state == WAITING
+
+
+@pytest.mark.parametrize("alt", [0.0, 0.8, 1.0])
+def test_handed_over_below_a_metre_it_holds_still_even_with_the_target_in_view(alt):
+    b = Behaviour(FLOOR)
+    up = Command(1.0, 0.0, -0.5, 0.2)                   # the controller wants to climb and go forward
+    assert b.step(up, True, False, 0.1, guided(alt_m=alt), 0.0, 0.05).is_zero
+    assert b.state == HOLD and "1 m" in b.reason
+    assert b.step(up, True, False, 0.1, guided(alt_m=1.2), 0.1, 0.05).vz == -0.5     # higher up it climbs to the floor
+    assert b.state == FOLLOW

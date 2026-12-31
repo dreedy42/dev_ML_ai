@@ -6,7 +6,7 @@
     SEARCH    target lost a moment ago: stay in place and turn towards where it was last seen. If that
               was nearly straight ahead, wait a moment first: a gust has probably tipped the camera
               off it, and turning away would only make sure of losing it
-    HOLD      gave up, battery low, link lost or height unknown: hold still and leave it to the pilot
+    HOLD      gave up, battery low, link lost, height unknown or below 1 m: hold still and leave it to the pilot
 
 Limits applied to every command, whatever the state:
     never descend below behaviour.min_alt_m, never climb above behaviour.max_alt_m.
@@ -30,6 +30,7 @@ from .config import BehaviourConfig
 from .controller import Command
 
 IDLE, WAITING, FOLLOW, SEARCH, HOLD = "IDLE", "WAITING", "FOLLOW", "SEARCH", "HOLD"
+NO_TAKE_OFF_M = 1.0              # handed over at this height or lower, the drone holds still
 
 
 @dataclass
@@ -113,6 +114,11 @@ class Behaviour:
             self.paused = self.paused or self.state
             self._set(HOLD, "no attitude from the flight controller")
             return self.limit(Command(), vehicle)
+        if vehicle.mode == "GUIDED" and vehicle.alt_m <= NO_TAKE_OFF_M:
+            # on the ground or just off it: following must never turn into a take-off, nor skim along the ground
+            self.paused = self.paused or self.state
+            self._set(HOLD, "below 1 m, take off by hand first")
+            return Command()
         if self.paused is not None:              # the gap is over: carry on from where it was
             self.state, self.reason, self.paused = self.paused, "", None
 
@@ -168,7 +174,7 @@ class Behaviour:
         # may already be under the floor. Slow the descent as the floor nears, then climb back (the idea
         # is from ArduPilot's AC_Avoid and PX4's follow mode). Not below 1 m: following must never
         # turn into a take-off.
-        if self.cfg.floor_climb_rate > 0 and vehicle.alt_m > 1.0:
+        if self.cfg.floor_climb_rate > 0 and vehicle.alt_m > NO_TAKE_OFF_M:
             room = vehicle.alt_m - self.cfg.min_alt_m - self.cfg.floor_margin_m
             vz = min(vz, max(room, -self.cfg.floor_climb_rate))
         if vehicle.alt_m >= self.cfg.max_alt_m:

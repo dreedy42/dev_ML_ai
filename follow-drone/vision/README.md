@@ -219,7 +219,7 @@ The summary at the end of a run and the CSV give the numbers to watch: `work_ms`
 - With `--live`, commands go out only while the vehicle is in GUIDED mode and its heartbeat is arriving. Switching out of GUIDED on the radio takes control back. ArduPilot also ignores these commands outside GUIDED.
 - The code never arms, takes off, lands or changes mode.
 - It never moves towards the target inside `follow.min_range_m` and never descends below `behaviour.min_alt_m`.
-- **Handed over between 1 m and the height floor, it climbs by itself** (to about 3.3 m with `config/pi5.yaml`), also when nobody is in view or the battery is low. Below 1 m it does not, so it never takes off.
+- **Handed over between 1 m and the height floor, it climbs by itself** (to about 3.3 m with `config/pi5.yaml`), also when nobody is in view or the battery is low. At 1 m or lower it holds still, also with a person in view, so it never takes off.
 - When the pack stays below `behaviour.battery_min_v` for `battery_low_s`, or the charge falls below `battery_min_pct`, it holds still, and stays holding even if the battery reading recovers, until the pilot switches out of GUIDED.
 - It stops sending when the flight controller's own heartbeat stops. Heartbeats from other devices on the same link (a camera, a gimbal) do not count.
 - If a live camera stops sending pictures, the drone is told to hold still; after `camera.dropout_s` (1 s) the run ends. The Pi camera is never waited for longer than `camera.read_timeout_s` (0.2 s) at a time, so a frozen camera cannot freeze the program.
