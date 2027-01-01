@@ -54,6 +54,7 @@ class TargetSelector:
         self.clear_view = False                 # this picture shows the target itself, alone and looking right
         self.last: Optional[Track] = None
         self.lost_since: Optional[float] = None
+        self.glimpsed = -math.inf               # when somebody was last seen where the lost target can be
         self.last_place = None                  # (when, where the target stood, where the drone was) at the last real view
         self.doubt_s = 0.0                      # how long it has looked wrong, counting only views that were checked
         self.doubt_at: Optional[float] = None   # the last such view
@@ -114,7 +115,12 @@ class TargetSelector:
         # situation 2: the target's track is gone. Wait for a new track that looks like it,
         # for up to reacquire_s, then give up
         if self.seeking:
-            if self.gave_up or t - self.lost_since > self.cfg.reacquire_s:
+            # somebody seen for a moment where the target was may be it coming back: wait a little longer, once over
+            if place is not None and any(not k.coasting and k.id not in self.beside and self._can_be_there(k, t, place)
+                                         for k in tracks):
+                self.glimpsed = t
+            waited = t - max(self.lost_since, self.glimpsed)
+            if self.gave_up or waited > self.cfg.reacquire_s or t - self.lost_since > 2 * self.cfg.reacquire_s:
                 self.gave_up = True
                 self.status = "gave up"
                 return None
