@@ -63,7 +63,8 @@ def test_a_browser_sees_the_run_and_nothing_is_drawn_without_a_viewer(tmp_path):
             live = [read_live(response) for _ in range(12)]
         stop.set()
         worker.join(timeout=10)
-        assert all(p.shape == (480, 640, 3) for p in pictures + [picture for picture, _ in live])
+        sizes = {p.shape for p in pictures + [picture for picture, _ in live]}      # small at first, see FIRST_LEVEL
+        assert sizes <= {(480, 640, 3), (360, 480, 3), (240, 320, 3), (168, 224, 3)}
         numbers = next(n for _, n in reversed(live) if n["target"])
         assert (numbers["w"], numbers["h"], len(numbers["tracks"])) == (640, 480, 1)
         assert numbers["target"]["n"] == numbers["tracks"][0]["n"] == 1

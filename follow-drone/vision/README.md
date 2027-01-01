@@ -29,6 +29,7 @@ All the tests should pass, in one to two minutes. They need no camera and no dro
 |---|---|
 | Watch the code follow a simulated person | `python scripts/simulate.py --display` |
 | Watch a run live in a browser, from the Pi or a PC | add `--no-display --stream` to any run, then open the address it prints. Bench only: it is refused with `--live` |
+| The live page at every power-on, also in flight | on the Pi `bash scripts/live_page.sh on` (and `off`), and add `--share` to the follow command |
 | The same, every walking pattern, scored | `python scripts/simulate.py --all` |
 | Plot a simulated run | `python scripts/simulate.py --plot sim.png` (needs matplotlib) |
 | Follow, mode switch and low battery against ArduPilot's own simulator | start ArduCopter SITL, then `python scripts/sitl_follow.py` |
@@ -74,7 +75,9 @@ On the Pi camera the page gets a picture of 1640 x 1232 while the follow code ke
 | 1920 x 1080 | 47 a second | A crop: 59 % of the width and 44 % of the height. People at the sides are lost, and a lens calibration made on the whole view no longer fits |
 | 3280 x 2464 | 21 a second | The whole view and four times the pixels, but the follow code would get 21 pictures a second too, and each one is 24 MB to copy |
 
-`camera.view_size` sets another size for the page. The browser draws the marks. The follow loop only collects the numbers, and only while somebody has the page open. When the network cannot keep up, the pictures get smaller before they get fewer (at most 15, then 8 a second on a weak signal). "Pictures shown" on the page is what reaches the browser, "Pictures searched" is how many the detector gets through. `config/pi5_yolo_fast.yaml` aims for 40 a second with the smaller network. `/stream` on the same port is the bare picture as MJPEG.
+**In flight** the page is a separate program (`page.py`, started at power-on by `scripts/live_page.sh on`), because inside the follow program its threads would compete with the follow loop. With `--share` the follow loop copies its own 640 x 480 picture and the numbers into shared memory (`shelf.py`), at most about 15 to 20 times a second and only while somebody is watching. It never waits for the page, which only gets processor time that nothing else wants, and the camera runs with the same settings as without the page. Before the follow program starts, the page shows the bare camera picture; the follow program takes the camera from it when it starts. Only the Wi-Fi network the Pi was on when `live_page.sh on` was run can open the page. The rest of this section is about `--stream`.
+
+`camera.view_size` sets another size for the page. The browser draws the marks. The follow loop only collects the numbers, and only while somebody has the page open. When the network cannot keep up, the pictures get smaller before they get fewer (at most 15, then 8, then 4 a second on a weak signal). A new viewer starts with small pictures, and each picture has to arrive before a newer one is sent, so a weak link shows fewer pictures instead of old ones. After a dropout the page reconnects by itself. "Pictures shown" on the page is what reaches the browser, "Pictures searched" is how many the detector gets through. `config/pi5_yolo_fast.yaml` aims for 40 a second with the smaller network. `/stream` on the same port is the bare picture as MJPEG.
 
 With no flight controller connected, a person who stays away for longer than `selector.reacquire_s` is forgotten, and the next one is followed. In flight the code still waits for the pilot to switch into GUIDED again.
 
