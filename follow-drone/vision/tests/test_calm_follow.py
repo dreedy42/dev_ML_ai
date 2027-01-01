@@ -16,7 +16,7 @@ CFG = load_config(pathlib.Path(__file__).parents[1] / "config/pi5_backyard_follo
 LENS, TILT, DT, HEIGHT = Intrinsics.from_config(CFG.camera), CFG.camera.tilt_down_deg, 1 / 30, 3.5
 
 
-def fly(speed, calm=True, seconds=18.0, low=lambda t: 0.0, lean_error=lambda t: 0.0):
+def fly(speed, calm=True, seconds=18.0, low=lambda t: 0.0, lean_error=lambda t: 0.0, height_error=0.0):
     """The drone follows somebody whose speed away from it is speed(t). Returns gaps and the speeds asked for.
 
     lean_error is how far (radians) the lean the program knows is from the lean in the picture. Motion as the flight
@@ -33,7 +33,8 @@ def fly(speed, calm=True, seconds=18.0, low=lambda t: 0.0, lean_error=lambda t: 
         bottom, top = min(pts[0][1], 479.0), max(pts[1][1], 0.0)
         h = bottom - top
         track = Track(LENS.cx, (top + bottom) / 2, 0, 0, 20, h, LENS.fy * 1.7 / h, False, 1, label="person")
-        asked.append(c.step(track, 640, 480, DT, Attitude(pitch=pitch + lean_error(t)), LENS, (v, 0.0, 0.0), HEIGHT).vx)
+        asked.append(c.step(track, 640, 480, DT, Attitude(pitch=pitch + lean_error(t)), LENS, (v, 0.0, 0.0),
+                            HEIGHT + height_error).vx)
         acc = max(-2.5, min(2.5, (asked[-7] - v) / 0.4))
         v += acc * DT
         drone += v * DT
@@ -65,3 +66,21 @@ def test_hidden_legs_neither_draw_it_in_nor_drive_it_off(legs):
     assert gaps.min() > 7.0 and gaps.max() < 9.0
     gaps, _ = fly(lambda t: -1.4 if 4 < t < 9.7 else 0.0, seconds=14, low=HIDDEN[legs])
     assert gaps.min() > 5.5
+
+
+def test_legs_that_go_out_of_sight_do_not_draw_it_in_when_the_height_reads_too_high():
+    """A simulated flight: the height 1 m too high, and somebody turned round behind something knee-high. The distance
+    jumped from 9 to 12 m, the drone took them for somebody hurrying away, and came within 3 m."""
+    def turn(t):
+        return 0.0 if t < 3 else 1.4 if t < 8.7 else -1.4 if t < 14.4 else 0.0
+    # 0.8: the box shrinks a little less than the tracker takes for somebody else
+    gaps, _ = fly(turn, low=lambda t: 0.8 if t > 8.7 else 0.0, height_error=1.0)
+    assert gaps.min() > 4.5                             # 2.1 before, and 5.2 with the legs in sight
+    gaps, _ = fly(turn, height_error=1.0)
+    assert 5.0 < gaps.min() and gaps.max() < 11.0
+
+
+@pytest.mark.parametrize("height_error", [-0.5, 0.0, 1.0])
+def test_a_wrong_height_does_not_change_where_it_stands(height_error):
+    gaps, _ = fly(lambda t: 0.0, seconds=25, height_error=height_error)
+    assert abs(gaps[-1] - 8.0) < (0.5 if height_error >= 0 else 2.5)
