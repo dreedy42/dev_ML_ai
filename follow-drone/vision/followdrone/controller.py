@@ -85,6 +85,9 @@ class Pid:
         return out
 
 
+COMING_CLOSER_MPS = 0.5     # a walk; the jumps of the head's angle, smoothed out, stay below it
+
+
 class TargetMotion:
     """The target's own velocity over the ground, north and east in m/s.
 
@@ -133,6 +136,9 @@ class FollowController:
         self.climb = Pid(cfg.climb)
         self.forward = Pid(replace(cfg.forward, slew=0.0))      # the rate limit goes on the total, below
         self.motion = TargetMotion()
+        self.box_motion = TargetMotion()             # its speed by the size of its box, which the drone's lean hardly changes
+        self.head_motion = TargetMotion(cfg.pace_check_accel)   # by the head, smoothed until the jumps are gone
+        self.box_m = 0.0                             # distance by the size of the box alone
         self.was_held = False                        # the drone was told to stand still since the last step
         self.last_vx = 0.0                           # forward speed while the target was last seen
         self.sent_vx = 0.0                           # forward speed last asked for, faded or not
@@ -147,6 +153,8 @@ class FollowController:
         self.climb.reset()
         self.forward.reset()
         self.motion.reset()
+        self.box_motion.reset()
+        self.head_motion.reset()
         self.last_vx = self.sent_vx = 0.0
         self.was_held = False
         self.last_heading = None
@@ -157,6 +165,23 @@ class FollowController:
         """Call this when zero speed was sent instead of this controller's command (no picture, or a safety
         hold). The next step then builds up from the speed the drone really has, not from the old command."""
         self.was_held = True
+
+    def _pace(self, by_head: float, rel, los: float, heading, drone_v, dt: float, measured: float) -> float:
+        """The target's speed away from the drone, from two distances that go wrong in different ways.
+
+        The angle to the head jumps when the drone tips, and the drone tips when it answers the jump. The size
+        of the box hardly cares, but hidden legs shrink it as if the person walked away. So the box decides,
+        inside what the head allows, now or with its jumps smoothed out."""
+        def speed(motion, place, sigma):
+            return float(motion.update(place, drone_v, dt, sigma) @ heading)
+        box, slack = self.box_m * np.array([math.cos(los), math.sin(los)]), self.cfg.pace_slack
+        steady = speed(self.head_motion, rel, max(0.06 * measured, 0.15))
+        pace = min(max(speed(self.box_motion, box, max(0.06 * self.box_m, 0.15)), min(steady, by_head) - slack),
+                   max(steady, by_head) + slack)
+        if steady < -COMING_CLOSER_MPS:
+            # surely coming closer: back away by whichever says faster, and a little more, because this knows it later
+            pace = min(pace, by_head) - slack
+        return pace
 
     def _distance(self, track: Track, b: Bearing, intr: Intrinsics, frame_h: int, attitude: Attitude,
                   alt_m: Optional[float]) -> tuple:
@@ -175,7 +200,7 @@ class FollowController:
         the drone more careful. It can stop it from closing in; it never makes it back away, because
         on a downhill slope that would send the drone backwards for no reason.
         """
-        distance = ground_range(track.range_m, b)
+        distance = self.box_m = ground_range(track.range_m, b)
         if track.label != "person":
             return distance, distance, distance             # a marker's size is exact, or it is not seen at all
         # The range takes the box as if it stood square in the middle of the picture. Looking down at somebody,
@@ -185,7 +210,7 @@ class FollowController:
         feet = pixel_bearing(track.cx, track.cy + track.h / 2.0, intr, tilt, attitude)
         span = math.tan(feet.depression) - math.tan(head.depression)
         if span > 1e-3:
-            distance = min(distance, track.range_m * track.h / intr.fy / span)
+            distance = self.box_m = min(distance, track.range_m * track.h / intr.fy / span)
         nearest = distance
         if alt_m is not None:
             by_head = ground_distance_to_height(head.depression, alt_m - self.cfg.person_height_m)
@@ -282,7 +307,10 @@ class FollowController:
             self.target_velocity = v_t
             heading = np.array([math.cos(yaw_now), math.sin(yaw_now)])
             self.last_heading = heading
-            ff_forward = self.cfg.feed_forward * float(v_t @ heading)
+            pace = float(v_t @ heading)
+            if self.cfg.pace_slack > 0:
+                pace = self._pace(pace, rel, los, heading, drone_v, max(dt, 1e-3), measured)
+            ff_forward = self.cfg.feed_forward * pace
             # the line of sight turns as the target moves across it: turn with it
             across = np.array([-math.sin(los), math.cos(los)])
             sight_rate = float((v_t - drone_v) @ across) / max(measured, 1.0)

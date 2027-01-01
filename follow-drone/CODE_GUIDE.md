@@ -95,6 +95,8 @@ A PID turns an error into a command. Here there are three:
 
 A loop that only looks at distance has to fall behind before it moves at all, so it always trails. The controller therefore estimates the person's own velocity over the ground (where the camera sees them, plus where ArduPilot says the drone has moved) and adds it straight to the forward command. In the simulation this cut the median distance error from 2.24 m to 0.66 m. The setting is `follow.feed_forward` (1.0 = match fully, 0 = off).
 
+That speed can go wrong on its own: the angle to the head jumps when the drone tips, the drone answers the jump by tipping again, and it rocks while the person stands still. With `follow.pace_slack` above 0 (the backyard files) the speed comes from the size of the person's box instead, which hardly changes when the drone tips, and the head only sets limits to it, because hidden legs shrink the box. See `FollowController._pace`.
+
 ### 5. GUIDED mode and MAVLink
 
 MAVLink is the message format ArduPilot speaks over the serial wire. The code sends one message type, `SET_POSITION_TARGET_LOCAL_NED`, with the velocity and turn-rate fields used and everything else masked off (`VELOCITY_YAWRATE_MASK`). Directions follow ArduPilot's convention: x forward, y right, **z down** (so climbing is a negative `vz`), turn rate positive clockwise.
