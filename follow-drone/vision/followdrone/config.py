@@ -114,6 +114,8 @@ class SelectorConfig:
     reacquire_checks: int = 3       # it must look right this many times running
     margin: float = 0.08            # the best candidate must beat the next one by this much
     template_rate: float = 0.05     # how fast the stored appearance follows the target
+    reacquire_speed: float = 1.5    # m/s: how fast a lost person may have moved. Somebody farther from where the target
+                                    # was last seen than that allows is somebody else. 0 turns the check off
     reacquire_gate: float = 2.0     # with no appearance model: box sizes from where it was last seen
     audit_s: float = 0.7            # a locked track that stops looking like the target for this long is dropped
     audit_slack: float = 0.1        # how far below min_similarity the locked track may fall before that counts
@@ -154,6 +156,7 @@ class FollowConfig:
 class BehaviourConfig:
     search_s: float = 8.0               # after losing the target, turn and look for this long
     search_yaw_rate: float = 0.5        # rad/s while looking
+    search_turn_deg: float = 360.0      # turn no farther than this while looking, then hold still
     search_ahead_deg: float = 20.0      # a target lost within this angle of straight ahead is waited for first,
     search_wait_s: float = 1.5          # for this long, before turning to look elsewhere
     min_alt_m: float = 2.5              # never descend below this height above the take-off point
