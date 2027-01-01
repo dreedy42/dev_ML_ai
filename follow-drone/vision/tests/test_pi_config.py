@@ -93,24 +93,20 @@ def test_the_drone_stops_following_by_voltage_before_the_flight_controllers_fail
 @pytest.mark.parametrize("path", sorted(CONFIG.glob("pi5*.yaml")), ids=lambda p: p.name)
 def test_every_drone_config_keeps_the_limits(path):
     cfg = load_config(path)
-    # the two backyard files alone may go lower, to stay below a one-storey roof; the reasons are in the first
-    lowest = 2.0 if path.name in ("pi5_backyard_follow.yaml", "pi5_backyard_follow_medium.yaml") else 3.0
+    # the backyard files alone may go lower, to stay below a one-storey roof; the reasons are in the first
+    lowest = 2.0 if path.name in ("pi5_backyard_follow.yaml", "pi5_backyard_follow_medium.yaml", "pi5_backyard_chase_medium.yaml") else 3.0
     assert (cfg.behaviour.min_alt_m, cfg.behaviour.max_alt_m, cfg.follow.min_range_m) == (lowest, 20.0, 4.0)
     assert cfg.mavlink.heartbeat_timeout_s <= 2.5 and cfg.mavlink.height_timeout_s <= 1.0
     assert cfg.mavlink.live is False and cfg.hailo.timeout_ms <= 200
     assert cfg.mavlink.rate_hz >= cfg.camera.fps
 
 
-def test_the_backyard_file_changes_only_the_distance_the_lowest_height_and_the_chase():
+def test_the_backyard_file_changes_only_the_distance_the_lowest_height_and_the_calmer_follow():
     yard, first = load_config(CONFIG / "pi5_backyard_follow.yaml"), load_config(CONFIG / "pi5_first_follow.yaml")
-    assert yard.follow.target_range_m == 8.0 and yard.follow.hold_altitude
-    f, c = yard.follow.forward, yard.follow.chase
-    assert f.limit == 3.0 and 0 < c.near_limit <= 1.5 and c.closing_limit <= 0.6 and c.back_limit == 3.0
-    assert first.follow.chase.near_limit == 0 and first.follow.forward.limit == 1.5
-    yard.follow.forward, yard.follow.chase = first.follow.forward, first.follow.chase
-    yard.follow.pace_slack = first.follow.pace_slack
-    yard.follow.pace_check_accel = first.follow.pace_check_accel
+    assert yard.follow.target_range_m == 8.0 and yard.follow.hold_altitude and yard.follow.forward.limit == 1.5
     yard.follow.target_range_m, yard.behaviour.min_alt_m = first.follow.target_range_m, first.behaviour.min_alt_m
+    assert yard.follow.pace_slack > 0                   # the calmer follow, tried in the yard first
+    yard.follow.pace_slack, yard.follow.pace_check_accel = first.follow.pace_slack, first.follow.pace_check_accel
     assert yard == first
 
 
@@ -121,3 +117,13 @@ def test_the_medium_backyard_file_changes_only_the_network_and_its_rate():
     medium.detector.yolo.model = small.detector.yolo.model
     medium.camera.fps, medium.mavlink.rate_hz = small.camera.fps, small.mavlink.rate_hz
     assert medium == small
+
+
+def test_the_faster_chase_is_a_file_of_its_own():
+    """Starting the usual file must never turn it on."""
+    slow, fast = load_config(CONFIG / "pi5_backyard_follow_medium.yaml"), load_config(CONFIG / "pi5_backyard_chase_medium.yaml")
+    assert slow.follow.forward.limit == 1.5 and slow.follow.chase.near_limit == slow.follow.chase.back_limit == 0
+    c = fast.follow.chase
+    assert fast.follow.forward.limit == 3.0 and 0 < c.near_limit <= 1.5 and c.closing_limit <= 0.6 and c.back_limit == 3.0
+    fast.follow.forward.limit, fast.follow.chase = slow.follow.forward.limit, slow.follow.chase
+    assert fast == slow

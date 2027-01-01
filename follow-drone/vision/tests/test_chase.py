@@ -12,7 +12,7 @@ from followdrone.controller import FollowController
 from followdrone.geometry import Attitude, project
 from followdrone.tracker import Track
 
-CFG = load_config(pathlib.Path(__file__).parents[1] / "config/pi5_backyard_follow.yaml")
+CFG = load_config(pathlib.Path(__file__).parents[1] / "config/pi5_backyard_chase_medium.yaml")
 LENS, TILT, DT, HEIGHT = Intrinsics.from_config(CFG.camera), CFG.camera.tilt_down_deg, 1 / 30, 3.5
 
 
