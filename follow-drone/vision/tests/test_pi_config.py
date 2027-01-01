@@ -93,8 +93,8 @@ def test_the_drone_stops_following_by_voltage_before_the_flight_controllers_fail
 @pytest.mark.parametrize("path", sorted(CONFIG.glob("pi5*.yaml")), ids=lambda p: p.name)
 def test_every_drone_config_keeps_the_limits(path):
     cfg = load_config(path)
-    # the backyard file alone may go lower, to stay below a one-storey roof; the reasons are in the file
-    lowest = 2.0 if path.name == "pi5_backyard_follow.yaml" else 3.0
+    # the two backyard files alone may go lower, to stay below a one-storey roof; the reasons are in the first
+    lowest = 2.0 if path.name in ("pi5_backyard_follow.yaml", "pi5_backyard_follow_medium.yaml") else 3.0
     assert (cfg.behaviour.min_alt_m, cfg.behaviour.max_alt_m, cfg.follow.min_range_m) == (lowest, 20.0, 4.0)
     assert cfg.mavlink.heartbeat_timeout_s <= 2.5 and cfg.mavlink.height_timeout_s <= 1.0
     assert cfg.mavlink.live is False and cfg.hailo.timeout_ms <= 200
@@ -112,3 +112,11 @@ def test_the_backyard_file_changes_only_the_distance_the_lowest_height_and_the_c
     yard.follow.target_range_m, yard.behaviour.min_alt_m = first.follow.target_range_m, first.behaviour.min_alt_m
     assert yard == first
 
+
+def test_the_medium_backyard_file_changes_only_the_network_and_its_rate():
+    small, medium = load_config(CONFIG / "pi5_backyard_follow.yaml"), load_config(CONFIG / "pi5_backyard_follow_medium.yaml")
+    assert medium.detector.yolo.model.endswith("/yolov8m_h10.hef")
+    assert medium.camera.fps == medium.mavlink.rate_hz == 30
+    medium.detector.yolo.model = small.detector.yolo.model
+    medium.camera.fps, medium.mavlink.rate_hz = small.camera.fps, small.mavlink.rate_hz
+    assert medium == small
