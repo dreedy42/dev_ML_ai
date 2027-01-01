@@ -187,7 +187,8 @@ class FollowController:
         pace = min(max(speed(self.box_motion, box, max(0.06 * self.box_m, 0.15)), min(steady, by_head) - slack),
                    max(steady, by_head) + slack)
         if steady < -COMING_CLOSER_MPS:
-            pace = min(pace, by_head)           # surely coming closer: then back away by whichever says faster
+            # surely coming closer: back away by whichever says faster, and a little more, because this knows it later
+            pace = min(pace, by_head) - slack
         # the same with quicker and noisier estimates, which only ever slow the drone: has the target turned back?
         quick_head = speed(self.turning_head, rel, max(0.03 * measured, 0.1))
         quick_box = speed(self.turning, box, max(0.03 * self.box_m, 0.1))
