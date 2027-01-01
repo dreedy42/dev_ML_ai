@@ -8,11 +8,12 @@ import urllib.request
 
 import cv2
 import numpy as np
+import pytest
 
 from followdrone.app import main, run
 from followdrone.config import Config
 from followdrone.detector import Detection
-from followdrone.stream import LEVELS, LiveView, Pace
+from followdrone.stream import LEVELS, LiveView, Pace, level_period, send_buffer
 from followdrone.telemetry import unsure
 from followdrone.tracker import MultiTracker
 
@@ -131,13 +132,29 @@ def test_every_picture_of_a_30_a_second_camera_is_shown(monkeypatch):
 def test_a_slow_network_gets_smaller_pictures_and_recovers():
     pace, now = Pace(1 / 30, 0.0), 0.0
     for _ in range(200):
-        now += 0.05
-        pace.sent(0.05, now)
+        now += 0.25
+        pace.sent(0.25, now)
     assert pace.level == len(LEVELS) - 1
-    for _ in range(30 * 200):
+    for _ in range(30 * 240):
         now += 1 / 30
         pace.sent(0.001, now)
     assert pace.level == 0
+
+
+def test_a_weak_signal_gets_fewer_pictures_before_it_gets_the_smallest():
+    # 50 ms to send each small picture: 15 a second fits, so it settles there and goes no lower
+    pace, now = Pace(1 / 30, 0.0), 0.0
+    for _ in range(400):
+        now += 0.07
+        pace.sent(0.05, now)
+    assert LEVELS[pace.level][2] == 15.0
+    assert level_period(pace.level, 1 / 30) == pytest.approx(1 / 15)
+
+
+def test_the_queue_holds_about_two_pictures():
+    assert send_buffer(10_000) == 20_000
+    assert send_buffer(1_000) == 8 * 1024
+    assert send_buffer(200_000) == 128 * 1024
 
 
 def test_a_person_is_unsure_until_confirmed_and_a_weak_box_elsewhere_stays_unsure():
