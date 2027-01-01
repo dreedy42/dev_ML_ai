@@ -133,6 +133,7 @@ def _rib(pts, x0, x1, out):
     return yz(pts, x0, x1).intersect(out)
 
 
+NUTS = os.environ.get("V7_BAY_NUTS") == "1"     # rear bay bolted through with lock nuts (True) or with M3x6 screws that cut their own thread
 NUT_AF, NUT_CLEAR, BOLT_D = 5.5, 0.25, 3.3     # M3 nut across flats, room round it in total, through hole
 NUT_Z, NUT_TOP = Z_BOT + 1.6, 9.0            # the nut's seat; top of its pad
 
@@ -375,7 +376,7 @@ def flip(s):
 
 def parts():
     if not _CACHE:
-        t, l, r = _one(tub().clean()), _one(cover().clean()), _one(cover(True).clean()).mirror("XZ")
+        t, l, r = _one(tub(NUTS).clean()), _one(cover().clean()), _one(cover(True).clean()).mirror("XZ")
         _CACHE["p"] = [dict(name="Rear bay tub", shape=t, print=t, rgb=PRINT, qty=1),
                        dict(name="Side cover left", shape=l, print=flip(l), rgb=PRINT, qty=1),
                        dict(name="Side cover right", shape=r, print=flip(r), rgb=PRINT, qty=1)]
@@ -392,9 +393,11 @@ def hardware():
             s, rgb = base.PARTS[pn]
             out.append((n, s.moved(loc * l), rgb))
     for i, (x, y) in enumerate(SCREWS):
-        s = cq.Workplane("XY", origin=(x, y, -1.65)).circle(2.85).extrude(1.65).union(cq.Workplane("XY", origin=(x, y, 0)).circle(1.5).extrude(SCREW_L))
+        s = cq.Workplane("XY", origin=(x, y, -1.65)).circle(2.85).extrude(1.65).union(cq.Workplane("XY", origin=(x, y, 0)).circle(1.5).extrude(10.0 if NUTS else SCREW_L))
         s = s.cut(cq.Workplane("XY", origin=(x, y, -1.65)).polygon(6, 2.31).extrude(1.0))
-        out.append((f"Tub screw M3x6 button head {i + 1}", s.val(), (0.22, 0.22, 0.24)))
+        out.append((f"Rear bay bolt M3x10 button head {i + 1}" if NUTS else f"Tub screw M3x6 button head {i + 1}", s.val(), (0.22, 0.22, 0.24)))
+        if NUTS:
+            out.append((f"Rear bay lock nut M3 {i + 1}", xy(_hex(x, y, NUT_AF), NUT_Z, NUT_Z + 4.0).cut(cq.Workplane("XY", origin=(x, y, 0)).circle(1.5).extrude(20)).val(), (0.75, 0.75, 0.78)))
     return out
 
 
