@@ -7,6 +7,9 @@ Safety rules built into this file:
     commands outside GUIDED, so the up-to-one-second delay before this code notices a mode
     change (the mode arrives in a heartbeat about once a second) cannot move the drone.
   * With live=False nothing is sent at all; commands are only computed and logged.
+  * If the program stalls in flight, a second thread sends zero speed after stall_stop_s. It sends only a
+    few and then goes quiet, so GUID_TIMEOUT on the flight controller is still there when it cannot help:
+    it cannot run while native code holds Python's interpreter lock, or when the whole computer hangs.
   * If the flight controller stops answering (no heartbeat for heartbeat_timeout_s), sending stops.
     Only the flight controller's heartbeat counts, not those of other devices on the link.
 
@@ -22,6 +25,7 @@ What it reads back, for the rest of the code:
 from __future__ import annotations
 
 import sys
+import threading
 import time
 from collections import deque
 from typing import Optional
@@ -41,6 +45,7 @@ MSG_GLOBAL_POSITION_INT = 33
 MSG_SYS_STATUS = 1
 BATTERY_TIMEOUT_S = 5.0         # it comes once a second
 MAX_GUID_TIMEOUT_S = 1.0
+STALL_STOPS = 3                 # zero-speed commands per stall: more than one, in case one gets lost
 
 
 class DryRunVehicle:
@@ -103,6 +108,7 @@ class ClockMatch:
 
 
 class MavlinkVehicle:
+    WATCH_EVERY_S = 0.03                # how often the stall is looked for
     MAX_PICTURE_AGE_S = 0.5             # an older stamp than this is not believed
 
     def __init__(self, cfg: MavlinkConfig, heartbeat_timeout_s: float = 10.0):
@@ -131,7 +137,19 @@ class MavlinkVehicle:
         self.min_period = 0.8 / max(cfg.rate_hz, 1.0)
         self.t_sent = 0.0
         self.sent = 0
+        # two threads send on this link. pymavlink does not expect that, so every send holds this lock
+        self.lock = threading.RLock()
+        self.moving = False                     # whether the last command sent moves the drone
+        self.t_moving: Optional[float] = None   # when the last command that moves the drone went out
+        self.stall_stops = 0                    # zero-speed commands sent in the stall going on now
+        self.overrode = False                   # True when the last send() put zero speed in place of its command
+        self.watch_gap_s = 0.0                  # longest time the watching thread itself was held up
+        self.closing = threading.Event()
+        self.watcher: Optional[threading.Thread] = None
         self._request_streams()
+        if cfg.live and cfg.stall_stop_s > 0:
+            self.watcher = threading.Thread(target=self._watch, name="stall stop", daemon=True)
+            self.watcher.start()
 
     def _request_streams(self):
         """Ask for attitude and height often enough to correct every camera frame."""
@@ -141,8 +159,9 @@ class MavlinkVehicle:
         interval_us = 1e6 / self.cfg.telemetry_hz
         m = self.mavutil.mavlink
         for msg_id, us in ((MSG_ATTITUDE, interval_us), (MSG_GLOBAL_POSITION_INT, interval_us), (MSG_SYS_STATUS, 1e6)):
-            self.conn.mav.command_long_send(self.conn.target_system, self.conn.target_component,
-                                            m.MAV_CMD_SET_MESSAGE_INTERVAL, 0, msg_id, us, 0, 0, 0, 0, 0)
+            with self.lock:
+                self.conn.mav.command_long_send(self.conn.target_system, self.conn.target_component,
+                                                m.MAV_CMD_SET_MESSAGE_INTERVAL, 0, msg_id, us, 0, 0, 0, 0, 0)
 
     @property
     def link_ok(self) -> bool:
@@ -204,7 +223,9 @@ class MavlinkVehicle:
             print("WARNING: could not read GUID_TIMEOUT from the flight controller. It should be 1.0 s: with the "
                   "default of 3 s the drone flies on for 3 s if this computer stops.", file=sys.stderr, flush=True)
             return
-        self.conn.mav.param_request_read_send(self.conn.target_system, self.conn.target_component, b"GUID_TIMEOUT", -1)
+        with self.lock:
+            self.conn.mav.param_request_read_send(self.conn.target_system, self.conn.target_component,
+                                                  b"GUID_TIMEOUT", -1)
 
     def _read_waiting(self):
         while True:
@@ -246,12 +267,36 @@ class MavlinkVehicle:
                     self.t_volts = time.monotonic()
 
     def send(self, cmd: Command) -> bool:
-        """Send one velocity command. Returns True only if it actually went out."""
-        if not self.cfg.live or self.mode != "GUIDED" or not self.link_ok:
-            return False
-        now = time.monotonic()
-        if now - self.t_sent < self.min_period:
-            return False
+        """Send one velocity command. Returns True only if it actually went out.
+
+        The first command after a stall was worked out from a picture taken before it, so zero speed goes
+        out in its place. overrode is then True, and the caller has to tell the controller.
+        """
+        with self.lock:
+            # the second condition is for a stall during which the watching thread could not run either
+            self.overrode = self.stall_stops > 0 or (
+                self.watcher is not None and self.t_moving is not None
+                and time.monotonic() - self.t_moving >= self.cfg.stall_stop_s)
+            self.stall_stops = 0
+            self.t_moving = None
+            if self.overrode:
+                cmd = Command()
+            if not self._may_send:
+                return False
+            now = time.monotonic()
+            if now - self.t_sent < self.min_period and not self.overrode:
+                self.t_moving = self.t_sent if self.moving else None    # the one before it still counts
+                return False
+            self._send_now(cmd, now)
+            self.moving = any((cmd.vx, cmd.vy, cmd.vz, cmd.yaw_rate))
+            self.t_moving = now if self.moving else None
+            return True
+
+    @property
+    def _may_send(self) -> bool:
+        return self.cfg.live and self.mode == "GUIDED" and self.link_ok
+
+    def _send_now(self, cmd: Command, now: float):
         m = self.mavutil.mavlink
         self.conn.mav.set_position_target_local_ned_send(
             int((now - self.t_boot) * 1000),
@@ -264,10 +309,40 @@ class MavlinkVehicle:
             0, cmd.yaw_rate)
         self.t_sent = now
         self.sent += 1
-        return True
+
+    def _watch(self):
+        """Stop the drone when the loop that steers it has gone quiet. Runs in a thread of its own."""
+        before = time.monotonic()
+        while not self.closing.wait(self.WATCH_EVERY_S):
+            now = time.monotonic()
+            self.watch_gap_s = max(self.watch_gap_s, now - before)
+            before = now
+            try:
+                self._stop_if_stalled()
+            except Exception as e:          # a broken link: the loop meets the same error and ends the run
+                print(f"WARNING: could not stop the drone during a stall: {e}", file=sys.stderr, flush=True)
+                return
+
+    def _stop_if_stalled(self):
+        with self.lock:
+            now = time.monotonic()
+            if (self.t_moving is None or now - self.t_moving < self.cfg.stall_stop_s
+                    or self.stall_stops >= STALL_STOPS or not self._may_send):
+                return
+            self._send_now(Command(), now)
+            self.stall_stops += 1
+
+    def take_watch_gap(self) -> float:
+        """Longest time the watching thread was held up since the last call, in seconds. Much more than
+        WATCH_EVERY_S means that it could not run, so it could not have stopped the drone either."""
+        gap, self.watch_gap_s = self.watch_gap_s, 0.0
+        return gap
 
     def close(self):
         # leave the vehicle stopped rather than coasting on the last command
+        self.closing.set()
+        if self.watcher is not None:
+            self.watcher.join(1.0)
         try:
             self.t_sent = 0.0
             if self.send(Command()):
