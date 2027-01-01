@@ -1,6 +1,7 @@
 """Watch the run live in a browser on the same network: the picture, the tracking and the numbers.
 
-For the bench. The app refuses --stream together with --live, so nothing is streamed while the code flies.
+With --stream this runs inside the follow program, for the bench: the app refuses it together with --live, because
+its threads share the follow loop's Python. In flight the page is a separate program instead (page.py).
 
 The follow loop only leaves the newest picture and its numbers here, and only while somebody is
 watching. Turning the picture into a JPEG and sending it happens in the viewers' own threads, and the
@@ -74,7 +75,9 @@ class Pace:
 
 
 class LiveView:
-    def __init__(self, port: int = 8080, fps: float = 30.0, host: str = "0.0.0.0"):
+    def __init__(self, port: int = 8080, fps: float = 30.0, host: str = "0.0.0.0", allow=None):
+        """allow: the networks that may watch, e.g. ["192.168.1.0/24"]; left out, every private address."""
+        self.allow = [ipaddress.ip_network(n) for n in allow or []]
         self.period = 1.0 / fps
         self.viewers = 0
         self.frame = None
@@ -92,7 +95,7 @@ class LiveView:
 
             def do_GET(self):
                 path = self.path.split("?")[0]
-                if not ipaddress.ip_address(self.client_address[0]).is_private:
+                if not view.may_watch(self.client_address[0]):
                     self.send_error(403)
                 elif path == "/live":
                     view._send_pictures(self, "application/octet-stream", view._with_numbers)
@@ -116,6 +119,10 @@ class LiveView:
         self.server.daemon_threads = True
         self.port = self.server.server_address[1]
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def may_watch(self, address: str) -> bool:
+        ip = ipaddress.ip_address(address)
+        return ip.is_loopback or (any(ip in n for n in self.allow) if self.allow else ip.is_private)
 
     def wants_frame(self) -> bool:
         """True when somebody is watching and the next picture is due. Ask once per picture, then show() it.
