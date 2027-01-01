@@ -5,7 +5,8 @@ For the bench. The app refuses --stream together with --live, so nothing is stre
 The follow loop only leaves the newest picture and its numbers here, and only while somebody is
 watching. Turning the picture into a JPEG and sending it happens in the viewers' own threads, and the
 boxes are drawn by the browser, so a slow network drops pictures instead of slowing the loop. A viewer
-whose network cannot keep up gets smaller pictures (LEVELS) before it gets fewer.
+whose network cannot keep up gets smaller pictures (LEVELS), and on a weak signal (the yard, far from the
+router) fewer of them too, so that what arrives is still recent.
 Requests from outside private (home network) addresses are refused.
 
     /         the page (web/live.html)
@@ -31,7 +32,20 @@ WEB = Path(__file__).with_name("web")
 FILES = {"/": ("live.html", "text/html; charset=utf-8"), "/archivo.woff2": ("archivo.woff2", "font/woff2")}
 
 
-LEVELS = [(1.0, 80), (1.0, 60), (0.75, 60), (0.5, 60)]      # size and JPEG quality, best first
+# size, JPEG quality and the most pictures a second, best first. The last two are for a weak signal:
+# a few recent pictures beat a full rate that arrives seconds late, or freezes while Wi-Fi resends
+LEVELS = [(1.0, 80, None), (1.0, 60, None), (0.75, 60, None), (0.5, 60, None), (0.5, 45, 15.0), (0.5, 35, 8.0)]
+
+
+def level_period(level: int, period: float) -> float:
+    """The least time between two pictures at this level."""
+    cap = LEVELS[level][2]
+    return max(period, 1.0 / cap) if cap else period
+
+
+def send_buffer(jpeg_bytes: int) -> int:
+    """Room for about two pictures in the network's queue: any more would only be old when they arrive."""
+    return max(8 * 1024, min(2 * jpeg_bytes, 128 * 1024))
 
 
 class Pace:
@@ -45,11 +59,12 @@ class Pace:
         self.since = now
 
     def sent(self, took: float, now: float):
-        self.slow += 0.15 * (min(took / self.period, 3.0) - self.slow)
+        self.slow += 0.15 * (min(took / level_period(self.level, self.period), 3.0) - self.slow)
         if self.slow > 0.8:
             if self.level < len(LEVELS) - 1:
                 self.level += 1
-                self.wait = min(2 * self.wait, 60.0)        # so that it does not hop up and down all the time
+                if LEVELS[self.level][2] is None:   # the weak-signal levels add no wait: it would take minutes to climb back
+                    self.wait = min(2 * self.wait, 60.0)    # so that it does not hop up and down all the time
             self.slow, self.since = 0.4, now
         elif self.slow > 0.4:
             self.since = now
@@ -154,7 +169,7 @@ class LiveView:
             if newest != number:
                 return b""
             if level not in made:
-                scale, quality = LEVELS[level]
+                scale, quality, _most = LEVELS[level]
                 if scale < 1.0:
                     frame = cv2.resize(frame, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
                 ok, jpeg = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, quality])
@@ -172,18 +187,28 @@ class LiveView:
             request.end_headers()
             # a short queue: pictures waiting in it are old by the time they are seen
             request.connection.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 128 * 1024)
+            queue = 128 * 1024
             pace = Pace(self.period, time.monotonic())
+            t_sent = -1e9
             while True:
                 with self.new:
                     self.new.wait_for(lambda: self.closing or self.number > last)
                     if self.closing:
                         return
                     frame, state, last = self.frame, self.state, self.number
+                t_taken = time.monotonic()          # before the JPEG is made: the time that takes is no reason to skip
+                if LEVELS[pace.level][2] and t_taken - t_sent < 0.9 * level_period(pace.level, self.period):
+                    continue                        # a weak signal: this viewer gets fewer pictures
                 jpeg = self._jpeg(frame, last, pace.level)
                 if jpeg:
+                    want = send_buffer(len(jpeg))
+                    if abs(want - queue) > queue // 4:      # smaller pictures, a shorter queue
+                        request.connection.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, want)
+                        queue = want
                     start = time.monotonic()
                     request.wfile.write(pack(jpeg, state))
                     now = time.monotonic()
+                    t_sent = t_taken
                     pace.sent(now - start, now)
         except OSError:
             pass                                    # the viewer closed the page

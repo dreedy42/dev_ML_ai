@@ -74,7 +74,7 @@ On the Pi camera the page gets a picture of 1640 x 1232 while the follow code ke
 | 1920 x 1080 | 47 a second | A crop: 59 % of the width and 44 % of the height. People at the sides are lost, and a lens calibration made on the whole view no longer fits |
 | 3280 x 2464 | 21 a second | The whole view and four times the pixels, but the follow code would get 21 pictures a second too, and each one is 24 MB to copy |
 
-`camera.view_size` sets another size for the page. The browser draws the marks. The follow loop only collects the numbers, and only while somebody has the page open. When the network cannot keep up, the pictures get smaller before they get fewer. "Pictures shown" on the page is what reaches the browser, "Pictures searched" is how many the detector gets through. `config/pi5_yolo_fast.yaml` aims for 40 a second with the smaller network. `/stream` on the same port is the bare picture as MJPEG.
+`camera.view_size` sets another size for the page. The browser draws the marks. The follow loop only collects the numbers, and only while somebody has the page open. When the network cannot keep up, the pictures get smaller before they get fewer (at most 15, then 8 a second on a weak signal). "Pictures shown" on the page is what reaches the browser, "Pictures searched" is how many the detector gets through. `config/pi5_yolo_fast.yaml` aims for 40 a second with the smaller network. `/stream` on the same port is the bare picture as MJPEG.
 
 With no flight controller connected, a person who stays away for longer than `selector.reacquire_s` is forgotten, and the next one is followed. In flight the code still waits for the pilot to switch into GUIDED again.
 
