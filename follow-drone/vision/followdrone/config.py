@@ -144,6 +144,8 @@ class ChaseConfig:
                                     # that comes back at the drone uses this up, and the drone backs away
     closing_per_m: float = 0.35     # m/s more for every metre of gap
     back_limit: float = 0.0         # m/s backward; 0 means forward.limit
+    back_near: float = 0.0          # m/s backward at the wanted distance, when that is less than back_limit; 0 means no less
+    back_per_m: float = 0.5         # m/s more for every metre the target is nearer than that
     turn_accel: float = 6.0         # m/s2: how hard the target is taken to stop or turn when watching for that.
                                     # Higher notices it sooner, and brakes for noise more often
     brake: float = 0.0              # m/s2 for slowing down and backing away; 0 means forward.slew

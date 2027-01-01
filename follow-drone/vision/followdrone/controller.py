@@ -376,7 +376,11 @@ class FollowController:
 
         # last, the limits: top speed, turn before going forward, minimum range, acceleration
         chase = self.cfg.chase
-        vx = max(-(chase.back_limit or self.cfg.forward.limit), min(self._top_speed(), vx + ff_forward))
+        back = chase.back_limit or self.cfg.forward.limit
+        if chase.back_near > 0 and self.nearest_m is not None:
+            # nobody looks behind the drone: back away fast only from somebody who is really near
+            back = min(back, chase.back_near + chase.back_per_m * max(self.cfg.target_range_m - self.nearest_m, 0.0))
+        vx = max(-back, min(self._top_speed(), vx + ff_forward))
         # "forward" is along the nose: with the target well off to one side, turn first
         vx *= max(math.cos(b.azimuth), 0.0)
         if self.nearest_m is not None and self.nearest_m < self.cfg.min_range_m:
@@ -388,7 +392,8 @@ class FollowController:
             # an acceleration limit; dt can span a gap. Braking may be quicker than speeding up
             step = self.cfg.forward.slew * min(dt, 0.1)
             down = (chase.brake or self.cfg.forward.slew) * min(dt, 0.1)
-            vx = max(self.sent_vx - down, min(self.sent_vx + step, vx))
+            # stopping while it flies backward is braking too
+            vx = max(self.sent_vx - down, min(max(self.sent_vx + step, min(self.sent_vx + down, 0.0)), vx))
         if measured is not None and measured < self.cfg.min_range_m:
             # really inside the minimum range: stop at once, whatever the acceleration limit. Not for a person who
             # is only cut off by the picture edge: that happens at 8 m in a gust, and braking hard there swings
