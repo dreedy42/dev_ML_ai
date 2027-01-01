@@ -16,13 +16,14 @@ CFG = load_config(pathlib.Path(__file__).parents[1] / "config/pi5_backyard_follo
 LENS, TILT, DT, HEIGHT = Intrinsics.from_config(CFG.camera), CFG.camera.tilt_down_deg, 1 / 30, 3.5
 
 
-def fly(speed, chase=True, height_error=0.0, seconds=18.0, start=8.0, low=lambda t: 0.0):
+def fly(speed, chase=True, height_error=0.0, seconds=18.0, start=8.0, low=lambda t: 0.0, top=None):
     """The drone follows somebody whose speed away from it is speed(t). Returns gaps and drone speeds.
 
     The drone brakes and speeds up at 2.5 m/s2 at most, as the flight controller does, 0.2 s after the command."""
     cfg = copy.deepcopy(CFG.follow)
     if not chase:
         cfg.chase.near_limit = cfg.chase.back_limit = cfg.chase.brake = 0.0
+    cfg.forward.limit = top or cfg.forward.limit
     c, person, drone, v, acc = FollowController(cfg, CFG.camera), start, 0.0, 0.0, 0.0
     asked, gaps, speeds = [0.0] * 6, [], []
     for i in range(int(seconds / DT)):
@@ -67,10 +68,10 @@ def test_the_top_speed_falls_with_the_gap_and_with_the_persons_speed():
         c.nearest_m, c.turning_away, c.box_away = nearest, away, away
         return c._top_speed()
     assert top(20.0, 3.0) == 3.0
-    assert top(8.0, 3.0) == top(5.0, 3.0) == 1.5
-    assert top(8.0, 0.0) == pytest.approx(0.6)
+    assert top(8.0, 3.0) == top(5.0, 3.0) == CFG.follow.chase.near_limit
+    assert top(8.0, 0.0) == pytest.approx(CFG.follow.chase.closing_limit)
     assert top(8.0, -3.0) < -2.0                        # somebody running at it: back away
-    assert top(None, 0.0) == pytest.approx(0.6)
+    assert top(None, 0.0) == pytest.approx(CFG.follow.chase.closing_limit)
 
 
 HIDDEN = {"all along": lambda t: 0.9, "from 6 s": lambda t: 0.9 if t > 6 else 0.0,
@@ -87,3 +88,13 @@ def test_legs_that_go_out_of_sight_move_it_little(legs):
 def test_somebody_walking_at_it_with_hidden_legs_is_kept_away(legs):
     gaps, _ = fly(lambda t: -1.4 if 4 < t < 9.7 else 0.0, seconds=14, low=HIDDEN[legs])
     assert gaps.min() > 5.5
+
+
+@pytest.mark.parametrize("out, back", [(12.0, 12.0), (5.0, 5.0), (5.0, 8.0)])
+def test_it_does_not_run_far_off_behind_itself(out, back):
+    """It cannot see what is behind it. Somebody runs out and back at 3 m/s: it may end up at most 0.5 m farther behind
+    its start than the slow follow at 1.5 m/s does."""
+    def run(t):
+        return 0.0 if t < 3 else 3.0 if t < 3 + out / 3 else -3.0 if t < 3 + (out + back) / 3 else 0.0
+    behind = [max(0.0, -np.min(np.cumsum(fly(run, chase=c, top=m)[1]) * DT)) for c, m in ((True, None), (False, 1.5))]
+    assert behind[0] < behind[1] + 0.5
