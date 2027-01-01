@@ -21,7 +21,7 @@ from .camera import Intrinsics, open_source
 from .config import Config, load_config
 from .controller import Command, FollowController
 from .detector import make_detector
-from .geometry import pixel_after_turn
+from .geometry import GroundPlaces, pixel_after_turn
 from .hailo import ChipError
 from .judge import make_judge
 from .mavlink_io import open_vehicle
@@ -96,6 +96,7 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
     selector = TargetSelector(cfg.selector, make_appearance(cfg.selector.appearance, cfg.hailo), resolve=judge)
     controller = FollowController(cfg.follow, cfg.camera)
     behaviour = Behaviour(cfg.behaviour)
+    places = GroundPlaces()
     numbering = live_view is not None or display or cfg.log.video
     people = People() if numbering or shelf is not None else None       # numbers for people to read
     vehicle = vehicle or open_vehicle(cfg.mavlink, connect)
@@ -190,7 +191,10 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
                                 before=lean_prev, after=lean)
             lean_prev = lean
             tracks = tracker.update(dets, t, moved)        # smoothed, numbered, gaps bridged
-            track = selector.update(tracks, frame, t)      # the one target being followed, or None
+            places.fly(getattr(vehicle, "velocity", None), dt)
+            metres = partial(controller.measured_m, intr=intr, frame_h=h, attitude=lean, alt_m=state.alt_m)
+            place = partial(places.of, intr=intr, tilt_down_deg=cfg.camera.tilt_down_deg, att=lean, distance=metres)
+            track = selector.update(tracks, frame, t, place, places.drone)      # the one target being followed, or None
             if judge is not None and selector.clear_view:
                 judge.observe(frame, track, selector.status, t)   # keep a clear picture of the target
             follow_cmd = controller.step(track, w, h, dt, lean, intr,
