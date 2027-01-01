@@ -11,6 +11,7 @@ New to the printer? See [HOW_TO_PRINT.md](HOW_TO_PRINT.md).
 | Part | State | File to print | Fasteners |
 |---|---|---|---|
 | **GPS bracket D3, keyed** | Printed in ASA and fitted. On the CAD model. | [`gps-bracket/stl/GPS bracket D3 keyed.stl`](gps-bracket/stl/) | The frame's rear-left top-plate screw. Zip ties round the arm for the GPS lead and the receiver antenna. |
+| **GPS holder, two screws (E1)** | Designed to replace D3, not printed yet. Print the fit test first. Not on the CAD model. | [`GPS holder fit test two screws.stl`, then `GPS holder E1 two screws.stl`](gps-bracket/stl/) | Both rear top-plate screws, each with a 7 mm M3 washer. |
 | **Pi deck with camera and radar nose, option 4G** | Printed in ASA on 23 December. The camera has not been tried in it yet. On the CAD model. | [`pi-deck-and-nose/stl/Option 4G.stl`](pi-deck-and-nose/stl/) | 4 × M3×12 in place of the four front top-plate screws. One M3×30 bolt and nut for the radar. No camera screws. |
 | Camera fit test for 4G (grooves 25.9, 26.1 and 26.4 mm wide) | Drawn, not printed | [`pi-deck-and-nose/stl/Option 4G camera fit test x3.stl`](pi-deck-and-nose/stl/) | None |
 
@@ -53,6 +54,21 @@ All three clear every other part of the drone (except the first one's foot on th
 The three slimmer options that were drawn after the first print, before C flush and D3:
 
 ![The three slimmer options next to the first print](images/gps_bracket_options.jpg)
+
+### Two-screw holder (E1 and E2), 28 December
+
+D3 stands on one screw, so it turns unless the screw is very tight, and then its foot cracks. This one is a centred A-frame on both rear screws that goes up and back. It prints lying on its back face without supports, so the layers run along the legs and feet. The battery plug passes between the legs.
+
+| | D3 | E1 | E2, taller |
+|---|---|---|---|
+| Platform height above the top plate | 63.5 mm | 63.5 mm | 76.2 mm |
+| Mass, solid ASA | 8.1 g | 12.8 g | 15.6 g |
+| Peak stress, 10 N sideways | 8.5 MPa | 2.2 MPa | 2.2 MPa |
+| Peak stress, 10 N forward / back | 10.1 / 8.3 MPa | 5.4 / 5.8 MPa | 6.3 / 7.1 MPa |
+
+The stresses come from a finite element model and compare the shapes; nothing has been load tested. The rear screw spacing is not measured: photos put it at 24.6 to 27.5 mm, and the slots take 24 to 28 mm. Calibrate the compass again after changing the holder.
+
+`python gps_twin.py` writes the STLs; `python check_twin.py E1` checks fit and strength (needs `trimesh`, `shapely` and `networkx`; `pypardiso` makes it faster).
 
 ## Pi deck with camera and radar nose
 
