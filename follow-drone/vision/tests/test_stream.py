@@ -129,6 +129,41 @@ def test_every_picture_of_a_30_a_second_camera_is_shown(monkeypatch):
         view.close()
 
 
+@pytest.mark.parametrize("level, least, most", [(0, 26, 31), (4, 13, 16)])
+def test_a_viewer_gets_the_full_rate_when_making_the_jpeg_takes_a_while(monkeypatch, level, least, most):
+    # the Pi needs several ms for a 1640 x 1232 picture; counting that as waiting skipped every second one
+    real = cv2.imencode
+
+    def slow(*args):
+        time.sleep(0.01)
+        return real(*args)
+
+    monkeypatch.setattr("followdrone.stream.cv2.imencode", slow)
+    monkeypatch.setattr(Pace, "sent", lambda self, took, now: setattr(self, "level", level))
+    view = LiveView(port=0, host="127.0.0.1", fps=30)
+    stop = threading.Event()
+
+    def camera():
+        due = time.monotonic()
+        while not stop.is_set():
+            view.show(np.zeros((48, 64, 3), np.uint8))
+            due += 1 / 30
+            time.sleep(max(0.0, due - time.monotonic()))
+
+    try:
+        threading.Thread(target=camera, daemon=True).start()
+        with urllib.request.urlopen(f"http://127.0.0.1:{view.port}/live", timeout=5) as response:
+            read_live(response)
+            start, count = time.monotonic(), 0
+            while time.monotonic() - start < 2.0:
+                read_live(response)
+                count += 1
+        assert least <= count / 2.0 <= most
+    finally:
+        stop.set()
+        view.close()
+
+
 def test_a_slow_network_gets_smaller_pictures_and_recovers():
     pace, now = Pace(1 / 30, 0.0), 0.0
     for _ in range(200):

@@ -196,7 +196,8 @@ class LiveView:
                     if self.closing:
                         return
                     frame, state, last = self.frame, self.state, self.number
-                if time.monotonic() - t_sent < 0.9 * level_period(pace.level, self.period):
+                t_taken = time.monotonic()          # before the JPEG is made: the time that takes is no reason to skip
+                if LEVELS[pace.level][2] and t_taken - t_sent < 0.9 * level_period(pace.level, self.period):
                     continue                        # a weak signal: this viewer gets fewer pictures
                 jpeg = self._jpeg(frame, last, pace.level)
                 if jpeg:
@@ -207,7 +208,7 @@ class LiveView:
                     start = time.monotonic()
                     request.wfile.write(pack(jpeg, state))
                     now = time.monotonic()
-                    t_sent = start
+                    t_sent = t_taken
                     pace.sent(now - start, now)
         except OSError:
             pass                                    # the viewer closed the page
