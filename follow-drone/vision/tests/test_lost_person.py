@@ -100,3 +100,104 @@ def test_it_turns_a_little_towards_them_and_then_holds_still():
         turned += c.yaw_rate / 30
         seen.add(b.state)
     assert 40 < math.degrees(turned) < 50 and seen == {SEARCH, HOLD} and b.state == HOLD
+
+
+class Clothes:
+    """Number 9 wears other clothes. Everybody else looks the same. The box's width says who it is."""
+    def embed(self, frame, box):
+        return np.array([round(box[2] - box[0])])
+
+    def similarity(self, a, b):
+        return 1.0 if (a[0] == 29) == (b[0] == 29) else 0.0
+
+
+def seen(i, who, coasting=False, x=320.0):
+    return Track(x, 240.0, 0, 0, 20 + who, 60, 10.0, coasting, 9.0, id=i, label="person", confirmed=True)
+
+
+class Scene:
+    """Followed at 12 m for a second, and then whatever the test shows. Places are given per track number."""
+    def __init__(self, clothes=Clothes):
+        self.s, self.places, self.t = TargetSelector(CFG.selector, clothes()), {1: np.array([12.0, 0.0])}, 0.0
+        self.show([seen(1, 1)], 1.0)
+        assert self.s.locked_id == 1
+
+    def show(self, tracks, seconds):
+        for _ in range(round(seconds * 30)):
+            self.t += 1 / 30
+            got = self.s.update(tracks, FRAME, self.t, lambda k: self.places[k.id], np.zeros(2))
+        return got
+
+
+def test_a_track_that_slid_far_away_in_a_gap_is_dropped():
+    """The walker vanishes, and the tracker puts somebody in the same clothes, much farther off, on the same track."""
+    a = Scene()
+    a.show([seen(1, 1, coasting=True)], .2)
+    for far in np.linspace(14, 21, 10):             # the tracker smooths the distance, so it does not jump there
+        a.places[1] = np.array([far, 0.3])
+        a.show([seen(1, 2)], 1 / 30)
+    assert a.show([seen(1, 2)], 1.0) is None
+
+
+def test_a_track_that_comes_back_where_it_was_is_kept():
+    a = Scene()
+    a.show([seen(1, 1, coasting=True)], .5)
+    a.places[1] = np.array([14.0, 1.0])
+    assert a.show([seen(1, 1)], 1.0).id == 1
+
+
+def test_somebody_else_on_the_track_does_not_move_the_place_to_look_at():
+    """Crossing flight 2: the look check dropped the passer-by, and then the walker beside them was refused."""
+    a = Scene()
+    a.places.update({1: np.array([12.0, -5.5]), 4: np.array([12.0, 0.6])})
+    got = a.show([seen(1, 9), seen(4, 1, x=420)], 3.0)
+    assert got is not None and got.id == 4
+
+
+def test_a_long_doubtful_walk_widens_where_they_can_be():
+    """Followed past other people for 4 s without one sure view, and then lost: they are not where they were 4 s ago."""
+    a = Scene()
+    for i in range(120):
+        a.places[1] = np.array([12.0, 1.4 * i / 30])
+        a.show([seen(1, 1), seen(5, 2)], 1 / 30)    # one right in front of the other
+    a.places[6] = np.array([12.0, 6.5])
+    a.show([], 1.0)
+    assert a.show([seen(6, 1)], .5).id == 6
+
+
+def test_a_look_alike_just_outside_is_still_a_tie():
+    """The distance can be wrong, so somebody just outside the limits must not hand the lock to a look-alike inside."""
+    def after(other):
+        a = Scene()
+        a.places.update({2: np.array([12.0, 1.0]), 3: np.array(other)})
+        a.show([], 1.0)
+        return a.show([seen(2, 2), seen(3, 1, x=420)], .5)
+    assert after([20.0, 2.0]) is None
+    assert after([-6.0, 2.0]).id == 2                   # far outside: it cannot be them
+
+
+def test_somebody_in_other_clothes_does_not_keep_it_waiting():
+    a = Scene()
+    a.places.update({2: np.array([12.0, 1.0]), 3: np.array([12.0, 0.5])})
+    a.show([], .1)
+    a.show([seen(2, 9)], 3.2)
+    assert a.show([seen(3, 1)], .5) is None
+
+
+def test_hidden_legs_do_not_move_where_they_stand():
+    """Half a person looks twice as far away by the size of the box. The top of the head says otherwise."""
+    from functools import partial
+
+    from followdrone.camera import Intrinsics
+    from followdrone.controller import FollowController
+    from followdrone.geometry import LEVEL, GroundPlaces, project
+    cfg = load_config(pathlib.Path(__file__).parents[1] / "config/pi5_backyard_follow.yaml")
+    intr, tilt, alt = Intrinsics.from_config(cfg.camera), cfg.camera.tilt_down_deg, 4.0
+    metres = partial(FollowController(cfg.follow, cfg.camera).measured_m, intr=intr, frame_h=480, attitude=LEVEL, alt_m=alt)
+
+    def place(hidden):
+        top, low = (project([9.0, 0.0, alt - z], intr, tilt, LEVEL) for z in (1.7, hidden))
+        h = low[1] - top[1]
+        k = Track(top[0], (top[1] + low[1]) / 2, 0, 0, h / 3, h, intr.fy * 1.7 / h, False, 9.0, id=1, label="person")
+        return GroundPlaces().of(k, intr, tilt, LEVEL, metres)
+    assert np.hypot(*(place(0.8) - place(0.0))) < 0.5

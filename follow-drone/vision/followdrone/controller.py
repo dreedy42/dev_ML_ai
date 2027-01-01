@@ -198,6 +198,11 @@ class FollowController:
             nearest = min(nearest, self.cfg.min_range_m - 0.01)
         return min(distance, max(nearest, self.cfg.target_range_m)), nearest, measured
 
+    def measured_m(self, track: Track, b: Bearing, intr: Intrinsics, frame_h: int, attitude: Attitude,
+                   alt_m: Optional[float]) -> float:
+        """How far off a track stands, along the ground. Hidden legs do not make a person read farther off here."""
+        return self._distance(track, b, intr, frame_h, attitude, alt_m)[2]
+
     def step(self, track: Optional[Track], frame_w: int, frame_h: int, dt: float,
              attitude: Attitude = LEVEL, intr: Optional[Intrinsics] = None,
              velocity: Optional[tuple] = None, alt_m: Optional[float] = None,
