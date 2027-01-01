@@ -63,14 +63,30 @@ def warn(text: str):
         pass
 
 
+def claim_camera():
+    """Get the camera back from the live page, if that is looking through it. Takes 3 s at the very most."""
+    try:
+        from .shelf import CameraClaim, folder
+        if not folder().is_dir():
+            return None                         # the live page is not installed
+        claim = CameraClaim()
+        if not claim.take():
+            warn("another program still has the camera, trying anyway")
+        return claim
+    except Exception as e:
+        warn(f"could not ask the live page for the camera ({e}), trying anyway")
+        return None
+
+
 def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: int = 0,
-        on_frame=None, source=None, vehicle=None, live_view=None) -> RunStats:
+        on_frame=None, source=None, vehicle=None, live_view=None, shelf=None) -> RunStats:
     """Run the loop until the source ends, max_frames is reached or the user presses q.
 
     on_frame, if given, is called with (source, detection, track, command) every frame;
     the tests use it to compare against the synthetic scene's ground truth.
     source and vehicle can be given directly; the simulation does that.
     live_view, if given, is a stream.LiveView that shows the run in a browser.
+    shelf, if given, is a shelf.Shelf where pictures are left for the live page, a program of its own.
     """
     source = source or open_source(cfg.camera)
     intr = Intrinsics.from_config(cfg.camera)
@@ -81,7 +97,8 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
     controller = FollowController(cfg.follow, cfg.camera)
     behaviour = Behaviour(cfg.behaviour)
     places = GroundPlaces()
-    people = People() if live_view is not None or display or cfg.log.video else None     # numbers for people to read
+    numbering = live_view is not None or display or cfg.log.video
+    people = People() if numbering or shelf is not None else None       # numbers for people to read
     vehicle = vehicle or open_vehicle(cfg.mavlink, connect)
     log = RunLog(cfg.log.dir, cfg.log.csv)
     writer = None
@@ -214,8 +231,20 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
             # while the pilot flies, the picture shows what following would ask for
             shown = want if behaviour.state == IDLE else cmd
             numbers = {}
-            if people is not None:
+            if numbering:
                 numbers = people.update(tracks, track, selector.status in ("locked", "coasting", "looking"), frame, t)
+            if shelf is not None and shelf.due():          # somebody has the live page open
+                try:
+                    if not numbering:
+                        numbers = people.update(tracks, track, selector.status in ("locked", "coasting", "looking"), frame, t)
+                    shelf.put(frame, live_state(
+                        frame, intr, dets, tracks, track, shown, vehicle, behaviour,
+                        selector.status, controller, lean, sent, fps, work_ms, age_ms, cfg, numbers))
+                except Exception as e:                     # watching must never end a flight
+                    shelf.rest()
+                    if not shelf.failed:
+                        warn(f"a picture for the live page failed, trying again every few seconds: {type(e).__name__}: {e}")
+                    shelf.failed = True
             if streaming:                                  # before the overlay: the browser draws its own
                 bigger = getattr(source, "view", None)
                 live_view.show(frame.copy() if bigger is None else bigger, live_state(
@@ -287,6 +316,8 @@ def main(argv=None) -> int:
     p.add_argument("--record", action="store_true", help="save the overlay video next to the log")
     p.add_argument("--stream", metavar="PORT", type=int, nargs="?", const=8080, help="show the picture live in a "
                    "browser on the same network (default port 8080); for the bench, not with --live")
+    p.add_argument("--share", action="store_true", help="leave pictures for the live page that runs beside this "
+                   "program (scripts/live_page.sh); also with --live")
     p.add_argument("--max-frames", type=int, default=0, help="stop after this many frames")
     args = p.parse_args(argv)
 
@@ -317,7 +348,7 @@ def main(argv=None) -> int:
         print("--live needs --mavlink URL", file=sys.stderr)
         return 2
     if cfg.mavlink.live and args.stream is not None:
-        print("--stream is for the bench: leave it out with --live", file=sys.stderr)
+        print("--stream is for the bench: with --live use --share and scripts/live_page.sh", file=sys.stderr)
         return 2
     if cfg.mavlink.live and cfg.selector.judge == "vlm":
         print("selector.judge: vlm can stop the follow loop while it answers: set it to none with --live", file=sys.stderr)
@@ -352,10 +383,21 @@ def main(argv=None) -> int:
         cfg.camera.view_size = (cfg.camera.view_size or cfg.camera.sensor_size
                                 or [2 * cfg.camera.width, 2 * cfg.camera.height])
         print(f"live view: http://{socket.gethostname()}.local:{live_view.port}", flush=True)
+    shelf, claim = None, None
+    if args.share or cfg.camera.source == "picamera2":
+        claim = claim_camera()
+    if args.share:
+        try:
+            from .shelf import Shelf
+            shelf = Shelf()
+        except Exception as e:
+            warn(f"the live page gets no pictures ({e}), the run goes on without it")
     try:
         stats = run(cfg, connect=bool(args.mavlink), display=not args.no_display, max_frames=args.max_frames,
-                    live_view=live_view)
+                    live_view=live_view, shelf=shelf)
     finally:
+        if claim is not None:
+            claim.close()
         if live_view is not None:
             live_view.close()
     print(stats.summary())
