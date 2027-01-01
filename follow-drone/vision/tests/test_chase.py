@@ -16,7 +16,7 @@ CFG = load_config(pathlib.Path(__file__).parents[1] / "config/pi5_backyard_follo
 LENS, TILT, DT, HEIGHT = Intrinsics.from_config(CFG.camera), CFG.camera.tilt_down_deg, 1 / 30, 3.5
 
 
-def fly(speed, chase=True, height_error=0.0, seconds=18.0, start=8.0):
+def fly(speed, chase=True, height_error=0.0, seconds=18.0, start=8.0, low=lambda t: 0.0):
     """The drone follows somebody whose speed away from it is speed(t). Returns gaps and drone speeds.
 
     The drone brakes and speeds up at 2.5 m/s2 at most, as the flight controller does, 0.2 s after the command."""
@@ -27,7 +27,7 @@ def fly(speed, chase=True, height_error=0.0, seconds=18.0, start=8.0):
     asked, gaps, speeds = [0.0] * 6, [], []
     for i in range(int(seconds / DT)):
         lean = Attitude(pitch=-math.atan2(acc, 9.81))
-        pts = [project((person - drone, 0.0, HEIGHT - z), LENS, TILT, lean) for z in (0.0, 1.7)]
+        pts = [project((person - drone, 0.0, HEIGHT - z), LENS, TILT, lean) for z in (low(i * DT), 1.7)]
         gaps.append(person - drone)
         speeds.append(v)
         if None in pts or gaps[-1] < 1.0:
@@ -68,6 +68,22 @@ def test_the_top_speed_falls_with_the_gap_and_with_the_persons_speed():
         return c._top_speed()
     assert top(20.0, 3.0) == 3.0
     assert top(8.0, 3.0) == top(5.0, 3.0) == 1.5
-    assert top(8.0, 0.0) == pytest.approx(0.3)
+    assert top(8.0, 0.0) == pytest.approx(0.6)
     assert top(8.0, -3.0) < -2.0                        # somebody running at it: back away
-    assert top(None, 0.0) == pytest.approx(0.3)
+    assert top(None, 0.0) == pytest.approx(0.6)
+
+
+HIDDEN = {"all along": lambda t: 0.9, "from 6 s": lambda t: 0.9 if t > 6 else 0.0,
+          "slowly": lambda t: 0.9 * min(max(t - 4, 0) / 5, 1), "on and off": lambda t: 0.9 * (int(t) % 2)}
+
+
+@pytest.mark.parametrize("legs", HIDDEN)
+def test_legs_that_go_out_of_sight_move_it_little(legs):
+    gaps, _ = fly(lambda t: 0.0, seconds=14, low=HIDDEN[legs])
+    assert gaps.min() > 7.0 and gaps.max() < 9.0
+
+
+@pytest.mark.parametrize("legs", HIDDEN)
+def test_somebody_walking_at_it_with_hidden_legs_is_kept_away(legs):
+    gaps, _ = fly(lambda t: -1.4 if 4 < t < 9.7 else 0.0, seconds=14, low=HIDDEN[legs])
+    assert gaps.min() > 5.5

@@ -157,8 +157,9 @@ class FollowConfig:
                                                     # None means the camera's own tilt (image centre in level flight)
     hold_altitude: bool = False         # True: never climb or descend, the flight controller keeps the height
     feed_forward: float = 1.0           # 0..1: how much of the target's own estimated motion to match directly
-    calm_speed: float = 0.0             # m/s: a target estimated to move slower than about this is mostly measuring noise,
-                                        # so less of its speed is matched. 0 turns this off
+    pace_slack: float = 0.0             # m/s. Above 0 the target's speed comes from the size of its box, and may differ this
+                                        # much from what the angle to the head says; see FollowController._pace. 0: head only
+    pace_check_accel: float = 0.8       # m/s2: how quickly that check by the head may change
     coast_fade_s: float = 0.7           # while the target is briefly unseen, the forward speed fades to zero over this
     chase: ChaseConfig = field(default_factory=ChaseConfig)
     # yaw: error is the target's bearing in radians (+ right), output is rad/s
