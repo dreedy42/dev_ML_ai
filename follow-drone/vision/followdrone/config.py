@@ -174,6 +174,8 @@ class MavlinkConfig:
     rate_hz: float = 30.0               # most commands per second; one per camera frame at 30 fps
     telemetry_hz: float = 20.0          # how often to ask the flight controller for attitude and height
     heartbeat_timeout_s: float = 2.5    # no heartbeat for this long: stop sending
+    stall_stop_s: float = 0.3           # no new command for this long while flying: a second thread sends zero speed.
+                                        # 0 turns it off. GUID_TIMEOUT on the flight controller stays the last resort
     height_timeout_s: float = 1.0       # a height or speed older than this counts as missing: hold still
 
 

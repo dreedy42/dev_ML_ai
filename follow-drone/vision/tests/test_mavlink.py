@@ -296,3 +296,66 @@ def test_an_unknown_guid_timeout_is_warned_about_once(pair, capsys):
         vehicle.t_param = -1e9
         vehicle.poll()
     assert capsys.readouterr().err.count("could not read GUID_TIMEOUT") == 1
+
+
+def flying(connect, **kw):
+    vehicle = connect(live=True, rate_hz=200, **kw)
+    assert wait_for(lambda: (vehicle.poll(), vehicle.mode == "GUIDED")[1])
+    return vehicle
+
+
+def speeds(fake):
+    return [round(m.vx, 2) for m in fake.received]
+
+
+def test_a_stall_stops_the_drone_and_the_first_command_after_it_is_dropped(pair):
+    fake, connect = pair
+    vehicle = flying(connect)
+    assert vehicle.send(Command(vx=1.5)) and not vehicle.overrode
+    t = time.monotonic()
+    assert wait_for(lambda: 0.0 in speeds(fake), timeout=0.8), fake.state(vehicle)
+    assert 0.25 < time.monotonic() - t < 0.6
+    time.sleep(0.5)
+    assert speeds(fake) == [1.5, 0.0, 0.0, 0.0]         # then quiet, so that GUID_TIMEOUT can still act
+    vehicle.poll()
+    assert vehicle.send(Command(vx=1.5)) and vehicle.overrode       # worked out from an old picture
+    time.sleep(0.02)
+    assert vehicle.send(Command(vx=0.2)) and not vehicle.overrode
+    assert wait_for(lambda: len(fake.received) == 6)
+    assert speeds(fake)[-2:] == [0.0, 0.2]
+
+
+@pytest.mark.parametrize("case", ["steady", "already still", "off", "pilot took over"])
+def test_the_stall_stop_stays_out_of_the_way(pair, case):
+    fake, connect = pair
+    vehicle = flying(connect, stall_stop_s=0.0 if case == "off" else 0.3)
+    if case == "steady":
+        for _ in range(30):
+            vehicle.poll()
+            vehicle.send(Command(vx=1.0))
+            time.sleep(0.025)
+        assert vehicle.stall_stops == 0 and not vehicle.overrode and set(speeds(fake)) == {1.0}
+        return
+    vehicle.send(Command(vx=0.0 if case == "already still" else 1.0))
+    if case == "pilot took over":
+        fake.custom_mode = LOITER
+        assert wait_for(lambda: (vehicle.poll(), vehicle.mode == "LOITER")[1], timeout=0.25)
+    time.sleep(0.6)
+    assert len(fake.received) == 1
+
+
+def test_a_stall_that_holds_the_interpreter_lock_is_seen_in_the_log_number(pair):
+    import ctypes
+    fake, connect = pair
+    vehicle = flying(connect)
+    vehicle.send(Command(vx=1.0))
+    vehicle.take_watch_gap()
+    try:
+        hold = ctypes.PyDLL(None).usleep                # PyDLL keeps the lock, CDLL would let go of it
+    except (AttributeError, TypeError, OSError):
+        pytest.skip("no usleep here")
+    hold(700_000)
+    vehicle.poll()
+    assert vehicle.send(Command(vx=1.0)) and vehicle.overrode      # the old picture's command is dropped here too
+    time.sleep(0.05)
+    assert vehicle.take_watch_gap() > 0.5
