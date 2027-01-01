@@ -52,6 +52,7 @@ All in [`vision/followdrone/`](vision/followdrone/). Each file starts with a doc
 | `behaviour.py` | Follow, search, hold, and the safety limits. | `Behaviour` |
 | `mavlink_io.py` | Talking to ArduPilot: commands out, state in. | `MavlinkVehicle`, `DryRunVehicle` |
 | `telemetry.py` | The overlay, the live page's numbers and the CSV log. | `draw_overlay`, `live_state`, `RunLog` |
+| `blackbox.py` | The flight logger: a program of its own that records what the Pi was doing, and names the cause of a freeze. | `mark`, `Box`, `record`, `explain` |
 | `people.py` | Short, lasting numbers for everybody in view, for the page and the overlay only. | `People` |
 | `shelf.py` | Shared memory between the follow program and the live page in flight, and who has the camera. | `Shelf`, `CameraClaim` |
 | `page.py` | The live page as a program of its own, for flying. Shows the bare camera while nothing follows. | `serve`, `look` |

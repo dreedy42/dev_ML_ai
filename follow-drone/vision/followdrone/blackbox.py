@@ -57,7 +57,10 @@ def handled(pictures: int, _now=time.monotonic):
 
 
 class Box:
-    """The follow program's side: starts the logger and tells it when the run is over. Never raises."""
+    """The follow program's side: starts the logger and tells it when the run is over. Never raises.
+
+    error says what is wrong, if anything is. The run goes on all the same.
+    """
 
     def __init__(self, folder: str):
         global _marks
@@ -75,6 +78,9 @@ class Box:
                     pass_fds=(fd,), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                     start_new_session=True)
                 _marks = places
+                room = os.statvfs(folder if os.path.isdir(folder) else ".")
+                if room.f_bavail * room.f_frsize < MIN_FREE:
+                    self.error = "the card is nearly full, so it saves nothing"
             finally:
                 os.close(fd)
         except Exception as e:                  # also on Windows, which has no memfd_create
@@ -85,8 +91,9 @@ class Box:
         global _marks
         if self.child is None:
             return
+        self.error = "it stopped before the run was over" if self.child.poll() is not None and not _marks[ENDED] else ""
         mark(ENDED)
-        _marks = array("d", _marks)
+        _marks = array("d", [0.0] * PLACES)
         try:
             self.child.wait(1.0)
         except subprocess.TimeoutExpired:
@@ -204,22 +211,27 @@ def busy_processes(now: dict, before: dict) -> str:
 
 class Firmware:
     """The Pi's own voltage and throttling numbers, asked as vcgencmd does but without starting a program."""
+    ROOM = 992
 
     def __init__(self):
         self.volts = self.throttled = ""
-        try:
-            self.fd = os.open("/dev/vcio", os.O_RDWR | os.O_CLOEXEC)
-        except OSError:
-            self.fd = -1
+        self.fd = -1
+        for path in ("/dev/vcio_gencmd", "/dev/vcio"):      # since 2026 an ordinary user may only open the first
+            try:
+                self.fd = os.open(path, os.O_RDWR | os.O_CLOEXEC)
+                break
+            except OSError:
+                pass
 
     def ask(self, text: str) -> str:
         import fcntl
         import struct
-        # one message: size, request, tag "general command", room, used, error number, text, end
-        message = bytearray(struct.pack("=6I", 1024 + 28, 0, 0x00030080, 1024, 0, 0)
-                            + text.encode().ljust(1024, b"\0") + bytes(4))
+        # One message: size, request, tag "general command", room, used, error number, text, end. It has to stay
+        # within 1024 bytes: with a longer one Python stops all threads while the firmware thinks about it.
+        message = bytearray(struct.pack("=6I", self.ROOM + 28, 0, 0x00030080, self.ROOM, 0, 0)
+                            + text.encode().ljust(self.ROOM, b"\0") + bytes(4))
         fcntl.ioctl(self.fd, 0xC0086400 if sys.maxsize > 2 ** 32 else 0xC0046400, message, True)
-        return bytes(message[24:24 + 1024]).split(b"\0", 1)[0].decode("ascii", "replace")
+        return bytes(message[24:24 + self.ROOM]).split(b"\0", 1)[0].decode("ascii", "replace")
 
     def watch(self, closing: threading.Event):
         while self.fd >= 0 and not closing.wait(0.5):
@@ -228,7 +240,7 @@ class Firmware:
                 found = re.search(r"=([\d.]+)V", self.ask("pmic_read_adc EXT5V_V"))
                 self.volts = found[1] if found else ""
             except OSError:
-                return
+                self.volts = self.throttled = ""        # no answer: better nothing than an old number
 
 
 class Writer:
@@ -242,21 +254,21 @@ class Writer:
         self.slowest_s = 0.0
         self.file, self.size = None, 0
         self.stem, self.part = time.strftime("box_%Y%m%d_%H%M%S"), 1
-        self.failed = False
         self.thread = threading.Thread(target=self._run, daemon=True)
         self.thread.start()
 
     def put(self, line: str):
-        if not self.failed and self.lines.qsize() < self.MOST_WAITING:
+        if self.lines.qsize() < self.MOST_WAITING:
             self.lines.put(line)
 
     def close(self):
         self.lines.put(None)
         self.closing.set()
-        self.thread.join(20.0)
+        self.thread.join(5.0)
 
     def _make_room(self):
         """Delete the oldest logs of this kind. False when the card is too full to write at all."""
+        self.folder.mkdir(parents=True, exist_ok=True)
         logs = sorted(self.folder.glob("box_*.csv"), key=lambda p: p.stat().st_mtime)
         total = sum(p.stat().st_size for p in logs)
         while logs and total > MAX_ALL - MAX_FILE:
@@ -266,7 +278,6 @@ class Writer:
         return room.f_bavail * room.f_frsize > MIN_FREE
 
     def _open(self):
-        self.folder.mkdir(parents=True, exist_ok=True)
         while self.file is None:
             path = self.folder / (f"{self.stem}.csv" if self.part == 1 else f"{self.stem}_{self.part}.csv")
             self.part += 1                      # the Pi has no clock battery, so a time can come round twice
@@ -282,35 +293,44 @@ class Writer:
             done += self.file.write(data[done:])
         return done
 
+    def _save(self, data: bytes):
+        """Raises OSError when the card does not take it."""
+        if self.file is None or self.size > MAX_FILE:
+            self._shut()
+            if not self._make_room():
+                raise OSError("the card is nearly full")
+            self._open()
+        self.size += self._write(data)
+        os.fsync(self.file.fileno())
+
+    def _shut(self):
+        file, self.file = self.file, None
+        if file is not None:
+            try:
+                file.close()
+            except OSError:
+                pass
+
     def _run(self):
-        try:
-            over = False
-            while not over:
-                self.closing.wait(SAVE_S)
-                batch = []
-                while not self.lines.empty():
-                    line = self.lines.get()
-                    if line is None:
-                        over = True
-                        break
-                    batch.append(line)
-                if not batch:
-                    continue
-                start = time.monotonic()
-                if self.file is None or self.size > MAX_FILE:
-                    if self.file is not None:
-                        self.file.close()
-                        self.file = None
-                    if not self._make_room():
-                        break
-                    self._open()
-                self.size += self._write("".join(batch).encode("utf-8", "replace"))
-                os.fsync(self.file.fileno())
-                self.slowest_s = max(self.slowest_s, time.monotonic() - start)
-        except OSError:
-            pass                                # a full or broken card: nothing to save to
-        finally:
-            self.failed = True
+        over, batch, pause = False, [], SAVE_S
+        while not over:
+            self.closing.wait(pause)
+            while not self.lines.empty() and len(batch) < self.MOST_WAITING:
+                line = self.lines.get()
+                if line is None:
+                    over = True
+                    break
+                batch.append(line)
+            if not batch:
+                continue
+            start = time.monotonic()
+            try:
+                self._save("".join(batch).encode("utf-8", "replace"))
+                batch, pause = [], SAVE_S
+            except OSError:                     # a full or broken card: keep the lines, try a new file later
+                self._shut()
+                pause = min(2 * pause, 60.0)
+            self.slowest_s = max(self.slowest_s, time.monotonic() - start)
 
 
 def kernel_messages(notes: queue.SimpleQueue):
@@ -350,10 +370,6 @@ def record(fd: int, pid: int, folder: str):
     for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         signal.signal(s, signal.SIG_IGN)        # a service that stops ends both: first the follow program, then this
     os.nice(10)                                 # gives way, but is not shut out: then it would seem that the Pi froze
-    try:
-        Path("/proc/self/oom_score_adj").write_text("1000")     # when memory runs out this goes first
-    except OSError:
-        pass
     places = memoryview(mmap.mmap(fd, 8 * PLACES)).cast("d")
     writer, files, firmware, notes = Writer(folder), Counters(), Firmware(), queue.SimpleQueue()
     closing = threading.Event()
@@ -386,7 +402,7 @@ def record(fd: int, pid: int, folder: str):
         if late > EVERY_S:
             due = now                           # do not catch up with a burst of samples
         begun = list(places)
-        over = begun[ENDED] > 0 or os.getppid() != pid or writer.failed
+        over = begun[ENDED] > 0 or os.getppid() != pid
         step = max(range(ENDED + 1), key=begun.__getitem__)
         step_s = max(0.0, now - begun[step])
         quiet_s = max(0.0, now - begun[HANDLED]) if begun[PICTURES] else 0.0       # the first picture may take long
@@ -471,14 +487,35 @@ def load(path) -> list:
 
 def freezes(rows: list) -> list:
     """Every freeze, as the rows that belong to it: while no picture was finished, and the first row after it."""
-    found, now = [], []
+    found, now, before = [], [], None
     for r in rows:
         if _n(r, "quiet_ms") > STALL_S * 1000:
             now.append(r)
-        elif now or _n(r, "late_ms") > STALL_S * 1000:
+        elif now or (_n(r, "late_ms") > STALL_S * 1000 and not _went_on(before, r)):
             found.append(now + [r])
             now = []
+        before = r
     return found + ([now] if now else [])
+
+
+def _went_on(before, row: dict) -> bool:
+    """Pictures were finished while the logger itself was held up, so follow was not frozen (or had not begun)."""
+    if before is None or not _n(row, "pictures"):
+        return True
+    return _n(row, "pictures") - _n(before, "pictures") > 10 * _n(row, "late_ms") / 1000
+
+
+def _threads(event: list) -> str:
+    """Threads of the follow program that did not just wait for a lock: one of them may have held it."""
+    seen = {}
+    for r in event:
+        for note in r["note"].split(" | "):
+            if note.startswith("threads: "):
+                for text in note[9:].split("; "):
+                    name, _, rest = text.partition(" ")
+                    if "futex" not in rest or not rest.endswith("+0"):
+                        seen[name] = rest.rsplit(" +", 1)[0]
+    return ", ".join(f"{name} ({rest})" for name, rest in list(seen.items())[:6])
 
 
 def _n(row: dict, name: str) -> float:
@@ -515,7 +552,8 @@ def explain(event: list, rows: list) -> tuple:
         where = ", ".join(sorted({r["wchan"] for r in during if r["wchan"] not in ("", "0")}))
         facts.append(f"the logger kept going; follow was at the step '{step}', "
                      + {"R": "running", "S": "waiting", "D": "stuck in the kernel"}.get(state, state) + (f" in {where}" if where else ""))
-        ran, queued = (sum(_n(r, k) for r in during) for k in ("ran_ms", "queued_ms"))
+        # the kernel only adds up the waiting when it is over, so the row after the freeze counts too
+        ran, queued = sum(_n(r, "ran_ms") for r in during), sum(_n(r, "queued_ms") for r in event)
         answers = {}
         for name, title in (("chip_irqs", "AI HAT"), ("camera_irqs", "camera")):
             usual, then = _rate(normal, name), _rate(during[1:] or during, name)
@@ -523,10 +561,16 @@ def explain(event: list, rows: list) -> tuple:
                 answers[name] = then > 0.2 * usual
                 facts.append(f"the {title} signalled {then:.0f} times a second, normally {usual:.0f}")
         beat = max(_n(r, "beat_ms") for r in during)
-        if queued > 0.5 * lasted:
+        if state == "T":
+            cause = "follow was paused from outside (a stop signal)"
+        elif queued > 0.5 * lasted or (state == "R" and ran < 0.2 * lasted):
             cause = "follow had to wait for a free processor"
         elif ran > 0.5 * lasted:
             cause = f"the follow program itself: it was busy calculating at the step '{step}'"
+        elif beat > STALL_S * 1000:
+            cause = f"the follow program itself: one of its threads held up all the others, at the step '{step}'"
+        elif step == "chip" and "futex" in where:
+            cause = "the AI HAT software or the follow program itself: it waited for a lock while asking the AI HAT"
         elif step == "chip":
             cause = ("the Pi's side of the AI HAT: the chip kept signalling, but the answer did not get through"
                      if answers.get("chip_irqs") else "the AI HAT or its connection: follow was waiting for its answer")
@@ -539,6 +583,8 @@ def explain(event: list, rows: list) -> tuple:
             cause = f"something inside the follow program held it up at the step '{step}'"
         if beat > STALL_S * 1000:
             facts.append("its second thread was held up as well, so the stop after 0.3 s could not work")
+        if beat > STALL_S * 1000 or "futex" in where:
+            facts.append("threads that were not waiting for a lock: " + (_threads(event) or "none"))
     for name, unit, text in (("disk_busy_ms", 100, "the card was busy {:.0f} % of the time"),
                              ("save_ms", 1, "one save to the card took {:.0f} ms"), ("card_reads", 1, "{:.0f} pieces of the program were read back from the card")):
         most = max(_n(r, name) for r in event)
@@ -573,8 +619,9 @@ def report(paths: list) -> int:
         print(f"{path}: {final - first:.0f} s, {_n(rows[-1], 'pictures'):.0f} pictures, "
               + (f"{len(events)} freeze{'s' * (len(events) > 1)}" if events else "no freezes"))
         if rows[-1]["step"] != "ended":
-            print("The log stops in the middle of the run: the power went, or the program was killed "
-                  f"(last seen at the step '{rows[-1]['step']}').")
+            print("The follow program was killed, or crashed," if rows[-1]["state"] in ("gone", "Z") else
+                  "The log stops in the middle of the run: the power went, or the logger or the card stopped,",
+                  f"at the step '{rows[-1]['step']}'.")
         for event in events:
             cause, facts = explain(event, rows)
             longest = max(max(_n(r, "quiet_ms"), _n(r, "late_ms")) for r in event) / 1000

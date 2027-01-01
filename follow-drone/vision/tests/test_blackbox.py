@@ -39,6 +39,10 @@ def rows(freeze=(), seconds=2.0, **during):
     (dict(step="chip", chip_irqs="0"), "the AI HAT or its connection"),
     (dict(step="chip"), "the Pi's side of the AI HAT"),
     (dict(step="chip", state="R", ran_ms="100"), "the follow program itself"),
+    (dict(step="chip", chip_irqs="0", beat_ms="900"), "one of its threads held up all the others"),
+    (dict(step="chip", chip_irqs="0", wchan="futex_do_wait"), "waited for a lock"),
+    (dict(step="camera", state="T"), "paused from outside"),
+    (dict(step="camera", state="R", camera_irqs="0"), "wait for a free processor"),
     (dict(step="camera", camera_irqs="0"), "the camera or its cable"),
     (dict(step="camera"), "the camera software"),
     (dict(step="save", state="D", wchan="folio_wait_bit"), "stuck in the kernel"),
@@ -58,6 +62,18 @@ def test_a_gap_in_the_logger_itself_points_at_the_whole_pi(starved, words):
     events = freezes(log)
     assert len(events) == 1
     assert words in explain(events[0], log)[0]
+
+
+def test_waiting_for_a_processor_shows_up_one_row_late():
+    log = rows(step="camera", camera_irqs="0")
+    log[33]["queued_ms"] = "1400"           # the kernel adds it up when the waiting is over
+    assert "wait for a free processor" in explain(freezes(log)[0], log)[0]
+
+
+def test_a_logger_held_up_alone_is_not_a_freeze():
+    log = rows()[:20]
+    log.append(log[-1] | {"t": "104.400", "late_ms": "2300", "pictures": "129"})
+    assert freezes(log) == []
 
 
 def test_a_healthy_log_has_no_freezes():
@@ -151,9 +167,10 @@ def test_a_dead_logger_does_not_disturb_the_program(box):
 def test_a_folder_that_cannot_be_written_only_ends_the_logger(tmp_path, monkeypatch):
     (tmp_path / "file").write_text("")
     box = blackbox.Box(str(tmp_path / "file" / "logs"))
-    assert box.error == "" and box.child.wait(10) is not None
+    assert box.error == ""
     blackbox.mark(blackbox.CHIP)
     box.close()
+    assert box.child.wait(10) == 0
 
 
 def test_without_shared_memory_the_run_goes_on(monkeypatch):
@@ -190,10 +207,26 @@ def test_old_logs_are_deleted_before_they_fill_the_card(tmp_path, monkeypatch):
 
 
 @linux
-def test_a_nearly_full_card_is_left_alone(tmp_path, monkeypatch):
+def test_a_nearly_full_card_is_left_alone_and_nothing_is_lost_when_there_is_room_again(tmp_path, monkeypatch):
     monkeypatch.setattr(blackbox, "MIN_FREE", 1 << 62)
-    monkeypatch.setattr(blackbox, "SAVE_S", 0.05)
-    writer = blackbox.Writer(str(tmp_path))
-    writer.put("a line\r\n")
+    monkeypatch.setattr(blackbox, "SAVE_S", 0.02)
+    writer = blackbox.Writer(str(tmp_path / "logs"))        # a folder that is not there yet
+    writer.put("first\r\n")
+    time.sleep(0.2)
+    assert not list(tmp_path.glob("logs/box_*"))
+    monkeypatch.setattr(blackbox, "MIN_FREE", 0)
+    writer.put("second\r\n")
     writer.close()
-    assert writer.failed and not list(tmp_path.glob("box_*"))
+    assert next(tmp_path.glob("logs/box_*")).read_text().splitlines()[1:] == ["first", "second"]
+
+
+def test_the_firmware_message_is_short_enough_to_leave_other_threads_running(monkeypatch):
+    fcntl = pytest.importorskip("fcntl")
+    asked = []
+
+    def answer(fd, request, message, mutate):
+        asked.append((request, len(message)))
+        message[24:] = b"EXT5V_V volt(24)=5.10V\0".ljust(len(message) - 24, b"\0")
+    monkeypatch.setattr(fcntl, "ioctl", answer)
+    assert blackbox.Firmware().ask("pmic_read_adc EXT5V_V") == "EXT5V_V volt(24)=5.10V"
+    assert asked[0][1] <= 1024

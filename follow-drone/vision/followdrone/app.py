@@ -412,13 +412,15 @@ def main(argv=None) -> int:
             warn(f"the live page gets no pictures ({e}), the run goes on without it")
     box = blackbox.Box(cfg.log.dir) if cfg.log.box else None
     if box is not None and box.error:
-        warn(f"the flight logger did not start ({box.error}), the run goes on without it")
+        warn(f"the flight logger does not work ({box.error}), the run goes on")
     try:
         stats = run(cfg, connect=bool(args.mavlink), display=not args.no_display, max_frames=args.max_frames,
                     live_view=live_view, shelf=shelf)
     finally:
         if box is not None:
             box.close()
+            if box.error:
+                warn(f"the flight logger: {box.error}")
         if claim is not None:
             claim.close()
         if live_view is not None:
