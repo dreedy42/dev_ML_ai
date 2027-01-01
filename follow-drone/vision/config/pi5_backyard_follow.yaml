@@ -1,0 +1,17 @@
+# pi5_first_follow.yaml for a small yard: 8 m away, from a hover at about 3.5 m (12 ft). Not for hovering below 3.2 m.
+# Run with:  python3 -m followdrone.app --config config/pi5_backyard_follow.yaml --no-display --mavlink /dev/ttyAMA0 --live
+#
+# The minimum height is lower than in every other drone file. At the usual 3.0 the program climbs whenever the height
+# reading is below 3.3 m, so it would climb out of a hover at 3 m, and above the roof when the reading is too low.
+# At 2.0 it climbs back below a reading of 2.3 m.
+# The drone holds its height READING, which wandered by up to about 1.4 m in the flight logs. In the simulator that
+# took the real drone from 3.5 m down to 2.3 m, and nothing here can see it. The pilot has to: if the drone is
+# visibly lower or higher than where it was left, switch SD off.
+
+extends: pi5_first_follow.yaml
+
+follow:
+  target_range_m: 8.0
+
+behaviour:
+  min_alt_m: 2.0
