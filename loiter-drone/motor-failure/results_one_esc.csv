@@ -1,0 +1,5 @@
+layout,heavy,scen,motor,result,tilt,yawrate,drop,drift,vz,vh,t,msgs
+x8,1,hover,1015,landed,0,0,1.5,0,0.5,0.0,24.2,SIM Hit ground at 0.500796 m/s
+x8,1,hover,1240,landed,0,0,1.5,0,0.5,0.0,24.2,SIM Hit ground at 0.500731 m/s
+x8,1.15,fwd+wind,1015,landed,21,1,1.5,22,0.6,0.0,24.1,SIM Hit ground at 0.468638 m/s
+x8,1.15,fwd+wind,1240,landed,22,1,1.5,22,0.5,0.0,24.3,SIM Hit ground at 0.534232 m/s

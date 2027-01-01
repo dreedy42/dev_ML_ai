@@ -1,0 +1,10 @@
+Reviewer's corrections: +150 g, 4.15 V charge, 8.6% saving when circling. * = efficiency estimated, no bench data
+8xM4006UL/16in   24 cells 3.55 kg 1.52 m hover 89 min (84-102) circling 97 $2704
+8xM4006UL/16in   36 cells 4.49 kg 1.52 m hover 99 min (93-114) circling 108 $2848
+8xM4006UL/16in   48 cells 5.42 kg 1.52 m hover 103 min (97-119) circling 113 $2992
+8xM4006HP/17in   36 cells 4.62 kg 1.62 m hover 103 min (97-118) circling 112 $2987
+8xM4006HP/17in   48 cells 5.55 kg 1.62 m hover 107 min (100-122) circling 117 $3131
+8xMN5006/22in*   48 cells 6.13 kg 2.09 m hover 111 min (104-128) circling 121 $3799
+8xMN5006/22in*   60 cells 7.07 kg 2.09 m hover 113 min (106-129) circling 123 $3943
+8xMN5006/22in*   72 cells 8.01 kg 2.09 m hover 112 min (105-129) circling 123 $4087
+No security equipment: V4004/15in 24 cells 3.33 kg hover 96 min, aircraft $1166 plus basic electronics

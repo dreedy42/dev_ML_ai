@@ -7,6 +7,7 @@ Hardware integrated machine-learning and computer-vision projects
 | Project | What it is | Status |
 |---|---|---|
 | [follow-drone](follow-drone/) | A 7-inch quadcopter that finds a target with an onboard camera and follows it | Flies by hand. The follow code runs on a PC and in the ArduPilot simulator, not yet on the flying drone. |
+| [loiter-drone](loiter-drone/) | A larger, more efficient second drone for longer flights | First sizing only. Nothing bought or built. |
 
 ## Follow drone
 
