@@ -138,7 +138,7 @@ const $ = id => document.getElementById(id);
 const css = name => getComputedStyle(document.documentElement).getPropertyValue("--" + name).trim();
 const C = Object.fromEntries(["text", "soft", "line", "green", "yellow", "red"].map(n => [n, css(n)]));
 const FONT = 'Archivo, "Helvetica Neue", Arial, sans-serif';
-const STALE_MS = 2500, HISTORY_MS = 60000;
+const STALE_MS = 2500, HISTORY_MS = 60000, SILENT_MS = 4000;
 
 let now = null;              // the newest picture and its numbers: {image, s}
 let arrived = 0;             // when it came in
@@ -390,6 +390,7 @@ const time = s => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart
 function verdict(s) {                              // [words, colour, explanation]
   const who = s.set.person ? "person" : "target", held = s.target && s.target.n;
   if (dark) return ["Picture is black", "red", "Frames arrive, but with no light in them"];
+  if (s.state === "WAITING") return ["Camera only", "yellow", "The follow program is not running. At power-on it waits until SD is off."];
   if (s.state === "HOLD" && s.reason && !/^target/.test(s.reason)) return ["Holding still", "red", s.reason[0].toUpperCase() + s.reason.slice(1)];
   if (s.target && s.target.seen) return ["Locked on", "green", `${who[0].toUpperCase() + who.slice(1)} ${held}, tracked for ${time(s.target.age_s)}`];
   if (s.target) return ["Predicting", "yellow", `${who[0].toUpperCase() + who.slice(1)} ${held} is hidden right now`];
@@ -401,7 +402,7 @@ function verdict(s) {                              // [words, colour, explanatio
 }
 
 function panel() {
-  if (abort && performance.now() - heard > 8000) abort.abort();   // a Pi that lost power never says goodbye
+  if (abort && performance.now() - heard > SILENT_MS) abort.abort();   // a Pi that lost power or its network never says goodbye
   set("clock", new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }));
   const old = stale(), quiet = Math.round((performance.now() - arrived) / 1000);
   $("link").className = old ? (now ? "bad" : "") : "ok";
@@ -415,7 +416,7 @@ function panel() {
     drawPicture();
   } else if (!now) {
     n.firstChild.textContent = "Connecting";
-    n.lastChild.textContent = connected ? "Connected. Waiting for the first picture." : "Waiting for the follow code to start with --stream.";
+    n.lastChild.textContent = connected ? "Connected. Waiting for the first picture." : "Waiting for the drone's computer to answer.";
   }
   if (now && !old) {
     measure();
@@ -474,8 +475,8 @@ function panel() {
   rows("people", seen.length > 8 ? [...seen.slice(0, 7), [`and ${seen.length - 7} more`, ""]] : seen);
   rows("system", [
     ["Pictures shown", old ? "–" : (came.filter(t => performance.now() - t < 2000).length / 2).toFixed(0) + " per second"],
-    ["Pictures searched", old ? "–" : s.fps.toFixed(0) + " per second"],
-    ["Work per picture", old ? "–" : s.work_ms.toFixed(0) + " ms"],
+    ["Pictures searched", old || s.state === "WAITING" ? "–" : s.fps.toFixed(0) + " per second"],
+    ["Work per picture", old || s.state === "WAITING" ? "–" : s.work_ms.toFixed(0) + " ms"],
     ["Picture age", old ? "–" : unit(s.age_ms, 0, " ms")],
     ["Picture size", `${now.image.width} × ${now.image.height}`],
     ["Detector", lim.detector]]);

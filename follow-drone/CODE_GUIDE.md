@@ -53,6 +53,8 @@ All in [`vision/followdrone/`](vision/followdrone/). Each file starts with a doc
 | `mavlink_io.py` | Talking to ArduPilot: commands out, state in. | `MavlinkVehicle`, `DryRunVehicle` |
 | `telemetry.py` | The overlay, the live page's numbers and the CSV log. | `draw_overlay`, `live_state`, `RunLog` |
 | `people.py` | Short, lasting numbers for everybody in view, for the page and the overlay only. | `People` |
+| `shelf.py` | Shared memory between the follow program and the live page in flight, and who has the camera. | `Shelf`, `CameraClaim` |
+| `page.py` | The live page as a program of its own, for flying. Shows the bare camera while nothing follows. | `serve`, `look` |
 | `stream.py` | Serves the live page (`web/live.html`) and sends it each picture with its numbers. | `LiveView` |
 | `app.py` | The loop that joins everything, and the command-line options. | `run`, `main` |
 | `sim.py` | A pretend world: a walking person and a drone that moves like a quadcopter, with the real code in the loop. | `simulate` |
