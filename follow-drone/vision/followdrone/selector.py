@@ -7,7 +7,8 @@ swap to somebody else because they walked past. The selector:
     2. returns that same track every frame for as long as it lives;
     3. when the track is lost, waits for the same target to come back. A new track is only
        accepted if it looks like the target did (see appearance.py), and not if two
-       candidates look equally likely. A slower, smarter judge can be plugged in for those
+       candidates look equally likely. It must also stand where the target can have got to
+       since it was last seen. A slower, smarter judge can be plugged in for those
        ties through `resolve`;
     4. keeps checking that the track it is following still looks like the target, and drops
        it if it has drifted on to somebody else;
@@ -23,6 +24,14 @@ import numpy as np
 
 from .config import SelectorConfig
 from .tracker import Track, overlap
+
+
+# How far from its last place a lost target may turn up. In the flight of January 1 the same person came back up to
+# 3.0 m to the side and 4.6 m nearer or farther, within 1.2 s, mostly because the distance had been read wrong.
+SIDE_SLACK_M = 1.5
+DEPTH_SLACK_M = 1.0
+DEPTH_SLACK = 0.2           # and this part of the distance
+WALK_S = 1.5                # the allowance for walking on stops growing after this
 
 
 class TargetSelector:
@@ -45,13 +54,44 @@ class TargetSelector:
         self.clear_view = False                 # this picture shows the target itself, alone and looking right
         self.last: Optional[Track] = None
         self.lost_since: Optional[float] = None
+        self.last_place = None                  # (when, where the target stood, where the drone was) at the last real view
         self.doubt_s = 0.0                      # how long it has looked wrong, counting only views that were checked
         self.doubt_at: Optional[float] = None   # the last such view
         self.gave_up = False
         self.status = "no target"
 
     # ------------------------------------------------------------------ the three situations
-    def update(self, tracks: List[Track], frame, t: float) -> Optional[Track]:
+    def update(self, tracks: List[Track], frame, t: float,
+               place: Optional[Callable[[Track], Optional[np.ndarray]]] = None, drone=None) -> Optional[Track]:
+        """place(track) gives where a track stands on the ground, and drone is where the drone is, both in metres.
+        Without them a lost target is recognised by its looks alone."""
+        target = self._choose(tracks, frame, t, place, drone)
+        if target is not None and not target.coasting and place is not None:
+            where = place(target)
+            self.last_place = None if where is None else (t, where, np.array(drone, dtype=float))
+        return target
+
+    def _can_be_there(self, track: Track, t: float, place) -> bool:
+        """Whether the lost target can have got to where this track stands.
+
+        On January 1 the drone lost somebody 19 m away behind a wall, turned, and took a person 6 m away on
+        the other side for them. The distance is the weak part: half-hidden legs make a person look farther off."""
+        if place is None or self.last_place is None or self.cfg.reacquire_speed <= 0:
+            return True
+        now = place(track)
+        if now is None:
+            return True
+        then, where, drone = self.last_place
+        away = where - drone
+        far = float(np.hypot(*away))
+        along = away / max(far, 1e-6)
+        moved = now - where
+        walked = self.cfg.reacquire_speed * min(t - then, WALK_S)
+        depth, side = abs(float(moved @ along)), abs(float(moved @ np.array([-along[1], along[0]])))
+        far = max(far, float(np.hypot(*(now - drone))))
+        return side <= SIDE_SLACK_M + walked and depth <= DEPTH_SLACK_M + DEPTH_SLACK * far + walked
+
+    def _choose(self, tracks: List[Track], frame, t: float, place, drone) -> Optional[Track]:
         by_id = {k.id: k for k in tracks}
         self.clear_view = False
 
@@ -79,7 +119,7 @@ class TargetSelector:
                 self.status = "gave up"
                 return None
             fresh = [k for k in tracks if k.confirmed and not k.coasting
-                     and k.id not in self.beside]
+                     and k.id not in self.beside and self._can_be_there(k, t, place)]
             found = self._recognise(fresh, frame)
             if found is None:
                 self.status = "looking"
