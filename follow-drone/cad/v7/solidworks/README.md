@@ -8,3 +8,5 @@ The printed parts are designed in CadQuery. `rec.py` records how each one is put
 - Run with SolidWorks open: `SwBuild part "recipes\Rear bay tub.txt" "C:\...\Rear bay tub.SLDPRT"`.
 
 Recipes are made with `python make_recipes.py OUTDIR SHARD_SOURCE_DIR`.
+
+Built on SolidWorks 2027 on 1 January 2027: all nine parts match in volume and box. The cover took 8 minutes, the base 2, the others under a minute each. Two hand edits are in the files: the two clip recipes have the 0.001 mm near misses at the tie groove snapped to exact values (SolidWorks refuses to combine them otherwise; `make_recipes.py` will write the near misses again), and the colour lines in `SwBuild.cs` worked from a separate helper but have not been run from there.

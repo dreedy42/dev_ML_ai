@@ -6,7 +6,7 @@ class Body { public string id; public double vol; public double[] bb; }
 class Step { public char t; public string op, main, lab; public List<string> ids = new List<string>(); public double[] v; public List<string[]> ent = new List<string[]>(); public List<Body> o = new List<Body>(); }
 static class P {
   static readonly CultureInfo C = CultureInfo.InvariantCulture; static double D(string s) { return double.Parse(s, C); }
-  static ISldWorks sw; static IModelDoc2 doc; static IPartDoc part; static ISketchManager sk; static IFeatureManager fm; static ISelectionMgr sel;
+  static ISldWorks sw; static IModelDoc2 doc; static IPartDoc part; static ISketchManager sk; static IFeatureManager fm; static int loose = 0; static ISelectionMgr sel;
   static Dictionary<string, string> name = new Dictionary<string, string>();          // recipe body -> SolidWorks body name
   static Dictionary<string, IFeature> planes = new Dictionary<string, IFeature>(); static IFeature[] basePl = new IFeature[3];
   static Dictionary<string, int> combo = new Dictionary<string, int>(); static Dictionary<string, int> used = new Dictionary<string, int>();
@@ -41,14 +41,16 @@ static class P {
       if (e[0] == "C") r = sk.CreateCircleByRadius(a[0], a[1], 0, q[3]);
       else { var b = X(m, q[3], q[4], q[5]); if (e[0] == "L") r = sk.CreateLine(a[0], a[1], 0, b[0], b[1], 0); else { var c = X(m, q[6], q[7], q[8]); r = sk.Create3PointArc(a[0], a[1], 0, c[0], c[1], 0, b[0], b[1], 0); } }
       if (r == null) throw new Exception("sketch entity failed"); }
-    sk.AddToDB = false; sk.DisplayWhenAdded = true; var sf = (IFeature)act; sk.InsertSketch(true); Rename(sf, "Sk " + s.lab);
+    sk.AddToDB = false; sk.DisplayWhenAdded = true; act.MergePoints(1e-7);
+    if (s.ent.All(e => e[0] == "L")) { var sp = act.GetSketchPoints2() as object[]; if (sp == null || sp.Length != s.ent.Count) loose++; }
+    var sf = (IFeature)act; sk.InsertSketch(true); Rename(sf, "Sk " + s.lab);
     // direction and start side are found once per kind of plane by looking at the body that comes out
     string key = pl.Name + (d0 < 0) + (n.First(q => Math.Abs(q) > 1e-9) > 0); int c0; combo.TryGetValue(key, out c0); double depth = (d1 - d0) * 1e-3, ang = Math.Atan(Math.Abs(g));
     for (int t = 0; t < 4; t++) { int c = (c0 + t) % 4; doc.ClearSelection2(true); sf.Select2(false, 0); bool st = Math.Abs(d0) > 1e-7; if (!st && (c & 2) != 0) continue;
       var f = fm.FeatureExtrusion3(true, false, (c & 1) != 0, 0, 0, depth, 0, g != 0, false, g > 0, false, ang, 0, false, false, false, false, false, true, true, st ? 3 : 0, Math.Abs(d0) * 1e-3, (c & 2) != 0) as IFeature;
       if (f == null) continue; var fa = f.GetFaces() as object[]; var bd = ((IFace2)fa[0]).GetBody() as IBody2;
       if (Good(bd, s.o[0])) { combo[key] = c; name[s.o[0].id] = bd.Name; Rename(f, s.lab); var fb = ((IFace2)((object[])f.GetFaces())[0]).GetBody() as IBody2; name[s.o[0].id] = fb.Name; return f; }
-      if (Environment.GetEnvironmentVariable("SWV") == "1") Console.WriteLine("   try " + c + " vol " + Vol(bd).ToString("F3", C) + " want " + s.o[0].vol + " box " + string.Join(",", Box(bd).Select(q => q.ToString("F2", C)).ToArray()) + " want " + string.Join(",", s.o[0].bb.Select(q => q.ToString("F2", C)).ToArray()));
+      if (System.Environment.GetEnvironmentVariable("SWV") == "1") Console.WriteLine("   try " + c + " vol " + Vol(bd).ToString("F3", C) + " want " + s.o[0].vol + " box " + string.Join(",", Box(bd).Select(q => q.ToString("F2", C)).ToArray()) + " want " + string.Join(",", s.o[0].bb.Select(q => q.ToString("F2", C)).ToArray()));
       doc.ClearSelection2(true); f.Select2(false, 0); doc.Extension.DeleteSelection2(0); }
     throw new Exception("extrude never matched"); }
   static IBody2 Get(string id, List<IBody2> bs) { var b = bs.FirstOrDefault(q => q.Name == name[id]); if (b == null) throw new Exception("lost body " + id + " " + name[id]); return b; }
@@ -85,6 +87,8 @@ static class P {
     finally { sw.CommandInProgress = false; fm.EnableFeatureTree = true; if (view != null) view.EnableGraphicsUpdate = true; }
     foreach (var b in Bodies()) Console.WriteLine("body " + b.Name + " " + Vol(b).ToString("F2", C) + " mm3  box " + string.Join(" ", Box(b).Select(q => q.ToString("F2", C)).ToArray()));
     Console.WriteLine("want " + tot[0].ToString("F2", C) + " mm3  box " + string.Join(" ", tot.Skip(1).Select(q => q.ToString("F2", C)).ToArray()) + "   steps " + done + "/" + steps.Count);
-    doc.MaterialPropertyValues = new double[] { col[0], col[1], col[2], .4, 1, .3, .3, 0, 0 }; doc.ForceRebuild3(false); doc.ShowNamedView2("*Isometric", 7); doc.ViewZoomtofit2();
-    int er = 0, wa = 0; bool ok = doc.Extension.SaveAs(a[2], 0, 1, null, ref er, ref wa); Console.WriteLine("saved " + ok + " " + er + " " + a[2]); return ret; }
+    Console.WriteLine("straight-line sketches with unmerged ends: " + loose);
+    if (ret != 0) { if (System.Environment.GetEnvironmentVariable("SWKEEP") != "1") sw.CloseDoc(doc.GetTitle()); Console.WriteLine("NOT SAVED"); return ret; }
+    var mp = new double[] { col[0], col[1], col[2], 1, 1, .3, .3, 0, 0 }; doc.Extension.SetMaterialPropertyValues(mp, 2, null); foreach (var b in Bodies()) ((Body2)b).MaterialPropertyValues2 = mp;      // worked from a separate helper; not yet run from here doc.ForceRebuild3(false); doc.ShowNamedView2("*Isometric", 7); doc.ViewZoomtofit2();
+    int er = 0, wa = 0; bool ok = doc.Extension.SaveAs(a[2], 0, 1, null, ref er, ref wa); Console.WriteLine("saved " + ok + " " + er + " " + a[2]); if (!ok) return 3; sw.CloseDoc(doc.GetTitle()); return ret; }
 }
