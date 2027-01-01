@@ -35,6 +35,8 @@ BEC_X, BEC_Y = -84.5, -9.0                   # converter centre; inboard face of
 RX_X, RX_Y = -86.0, 9.6
 BEC_SIZE, RX_SIZE = (35.0, 24.0, 5.5), (20.0, 13.0, 4.0)
 PCB_BEC, PCB_RX = 1.2, 1.0                   # board thickness: ESTIMATES (from model.py)
+SLOT = 2.2                                   # both board slots: loose on purpose, takes any board up to 2 mm; the boards are taped in
+END_FIT, TOP_FIT = 0.4, 0.5                  # room at each end of a board, and above it under the snap hook
 BEC_FIN = -79.0                              # x of the converter's snap finger and tie
 GPS_FORK = (12.0, 24.5)                      # y and bottom z of the GPS lead forks
 FORK_X = -65.6                               # front fork; 8 mm in front of the receiver, so its wires can go down with it
@@ -153,20 +155,20 @@ def tub():
         t = t.cut(bx(x - 2.0, x + 1.2, -6, 6, 0, Z_BOT + TIE_T))
     # ---- right: converter
     x0, x1 = BEC_X - BEC_SIZE[0] / 2, BEC_X + BEC_SIZE[0] / 2
-    yi, yo = BEC_Y + 0.12, BEC_Y - PCB_BEC - 0.12                          # slot faces
+    yi, yo = BEC_Y + 0.12, BEC_Y + 0.12 - SLOT                          # slot faces
     blk = [(yi + 1.6, zf - 0.5), (yi + 1.6, 26.0), (yi, 28.0), (yo, 28.0), (yo - 1.7, 26.0), (yo - 1.7, zf - 0.5)]
     r = yz(blk, x0 - 1.7, x0 + 1.2).union(_rib([(yo, zf - 0.5), (yo, 23.0), (-22, 26.0), (-30, 20), (-30, zf - 0.5)], x0 - 1.7, x0 - 0.1, outr))
     f = yz([(yi + 1.6, zf - 0.5), (yi + 1.6, 7.2), (yo - 1.7, 7.2), (yo - 1.7, zf - 0.5)], x1 - 1.2, x1 + 1.7)      # low corner only: pads and wires stay free
-    f = f.union(_rib([(-15.6, zf - 0.5), (-15.6, 20.6), (yo, 20.6 + 15.6 + yo), (yo, 28.4), (yo - 0.9, 29.3), (-30, 29.3), (-30, zf - 0.5)], x1 - 4.8, x1 - 3.2, outr))   # backs the top corner
+    f = f.union(_rib([(-16.6, zf - 0.5), (-16.6, 20.6), (yo, 20.6 + 16.6 + yo), (yo, 28.4), (yo - 0.9, 29.3), (-30, 29.3), (-30, zf - 0.5)], x1 - 4.8, x1 - 3.2, outr))   # backs the top corner
     t = t.union(r).union(f)
-    t = t.cut(bx(x0 - 0.15, x1 + 0.15, yo, yi, Z_BOARD - 0.05, 40))
-    zt = Z_BOARD + BEC_SIZE[1] + 0.12
+    t = t.cut(bx(x0 - END_FIT, x1 + END_FIT, yo, yi, Z_BOARD - 0.05, 40))
+    zt = Z_BOARD + BEC_SIZE[1] + TOP_FIT
     fin = yz([(yi, zf - 0.5), (yi, zt), (yi - 0.95, zt), (yi - 0.95, zt + 0.7), (yi + 0.3, 31.4), (yi + 1.6, 31.4), (yi + 1.6, zf + 1.2), (yi + 2.4, zf), (yi + 2.4, zf - 0.5)], BEC_FIN - 4, BEC_FIN + 4)
     fin = fin.cut(bx(BEC_FIN - TIE_W / 2, BEC_FIN + TIE_W / 2, yi + 1.0, yi + 9, 0, 40))                 # tie groove
     t = t.union(fin).cut(bx(BEC_FIN - TIE_W / 2, BEC_FIN + TIE_W / 2, -17.2, -6.2, 0, Z_BOARD - 0.1))
     # ---- left: receiver, and the GPS lead forks on its two ribs
     x0, x1 = RX_X - RX_SIZE[0] / 2, RX_X + RX_SIZE[0] / 2
-    yi, yo = RX_Y - 0.12, RX_Y + PCB_RX + 0.12
+    yi, yo = RX_Y - 0.12, RX_Y - 0.12 + SLOT
     gy, gz = GPS_FORK
     rib = [(yi - 1.6, zf - 0.5), (yi - 1.6, 28.4), (yi - 0.6, 29.4), (gy - 2.2, 29.4), (gy - 1.3, 28.2), (gy - 1.7, 27.4), (gy - 1.7, gz + 0.8), (gy - 0.9, gz),
            (gy + 0.9, gz), (gy + 1.7, gz + 0.8), (gy + 1.7, 27.4), (gy + 1.3, 28.2), (gy + 2.2, 29.4), (30, 29.4), (30, zf - 0.5)]
@@ -175,8 +177,8 @@ def tub():
         t = t.union(r.cut(yz([(10.4, 7.4), (18.6, 7.4), (18.6, 11.5), (10.4, 21.0)], a - 1, a + 3, 1.0)) if a == FORK_X else r)
     for a, b, top in ((x0 - 1.7, x0 + 1.2, 16.0), (x1 - 1.2, x1 + 1.7, 7.2)):
         t = t.union(yz([(yi - 1.6, zf - 0.5), (yi - 1.6, top), (yo + 1.5, top), (yo + 1.5, zf - 0.5)], a, b))
-    t = t.cut(bx(x0 - 0.15, x1 + 0.15, yi, yo, Z_BOARD - 0.05, 22))
-    zt = Z_BOARD + RX_SIZE[1] + 0.12
+    t = t.cut(bx(x0 - END_FIT, x1 + END_FIT, yi, yo, Z_BOARD - 0.05, 22))
+    zt = Z_BOARD + RX_SIZE[1] + TOP_FIT
     fin = yz([(yi, zf - 0.5), (yi, zt), (yi + 0.8, zt), (yi + 0.8, zt + 0.6), (yi - 0.2, zt + 2.0), (yi - 1.4, zt + 2.0), (yi - 1.4, zf + 1.0), (yi - 2.0, zf), (yi - 2.0, zf - 0.5)], RX_X - 3.4, RX_X + 3.4)
     fin = fin.cut(bx(RX_X - TIE_W / 2, RX_X + TIE_W / 2, yi - 9, yi - 0.8, 0, 40))
     t = t.union(fin).cut(bx(RX_X - TIE_W / 2, RX_X + TIE_W / 2, 6.4, 16.0, 0, Z_BOARD - 0.1))
@@ -237,6 +239,7 @@ def _facets():
             ("rear", (POST_N[0] + d * nr[0], POST_N[1] + d * nr[1]), nr)]
 
 
+LINK, LINK_T = (4.0, 28.0), 1.6                          # x range and depth of the rib behind the link under the cable notch
 X_F, X_R = POST_F[0] + 1.6, POST_N[0] - 1.6             # end faces
 ZG = Z0 - 0.5
 GATE_F = [(7.6, ZG), (8.4, 17.6), (11.4, 20.8), (21.6, 20.8), (25.0, 17.4), (26.2, ZG)]       # motor wires, front arm
@@ -281,6 +284,11 @@ def cover(usb=False):
     out, c, pl = cover_body()
     for pts, r in [(GATE_F, 0.8), (GATE_R, 0.8)] + ([(USB, 0.8)] if usb else []):
         c = c.cut(xz(pts, 15, 45, [0] + [r] * (len(pts) - 2) + [0] if pts[0][1] == ZG else r))
+    if usb:                                                            # no middle leg on this side: what the window leaves of it is too thin to print or to last
+        c = c.cut(xz([(-20.0, ZG), (-20.8, 20.8), (-15.8, 25.8), (2.6, 25.8), (7.6, 20.8), (12.0, 20.8), (12.0, ZG)], 15, 45, 0))
+    rib = below(bx(LINK[0], LINK[1], 0, 40, 20.8, Z1), pl, CT - 0.2).cut(below(bx(-90, 90, -5, 45, 0, 40), pl, CT + LINK_T))    # thicker behind the thin links
+    rib = rib.intersect(yz([(26.5, 24.6), (25.3, 23.3), (25.3, 20.0), (40, 20.0), (40, 24.6)], *LINK))                  # sloped top: room for the serial wires, and it prints clean
+    c = c.union(rib.cut(xz(GATE_F, 15, 45, [0] + [0.8] * 4 + [0])).cut(xz(USB, 15, 45, 0.8)) if usb else rib.cut(xz(GATE_F, 15, 45, [0] + [0.8] * 4 + [0])))
     c = c.cut(xz(NOTCH, 15, 45, 0))
     n = {k: v for k, _, v in _facets()}["front"]
     for pts in gills(2.6, 2, 4.4, 15.6, 26.4):
@@ -295,7 +303,7 @@ def cover(usb=False):
         s = s.cut(cq.Workplane("XY", origin=(px, py, 0)).circle(CLIP_R).extrude(50))
         m = CLIP_OPEN / 2; ym = py - math.sqrt(CLIP_R ** 2 - m ** 2)
         s = s.cut(xy([(px - m, py), (px - m, ym), (px - m - 1.6, py - 5), (px + m + 1.6, py - 5), (px + m, ym), (px + m, py)], 0, 50))
-        s = s.cut(yz([(py - 0.2, 17.6), (py - 6, 17.6), (py - 6, 29.6), (py - 0.2, 23.8)], px - 8, px + 8))
+        s = s.cut(yz([(py - 0.2, 29.6), (py - 6, 29.6), (py - 6, 17.6), (py - 0.2, 23.4)], px - 8, px + 8))
         c = c.union(s)
     px, py = POST_F                                                    # front tie: round post and saddle, through the panel behind it
     return c.cut(bx(px - 8, px + 8, py + CLIP_R + CLIP_T - 0.5, py + CLIP_R + CLIP_T + TIE_T - 0.5, zt - TIE_W / 2, zt + TIE_W / 2))
@@ -348,12 +356,17 @@ def _one(w):
 _CACHE = {}
 
 
+def flip(s):
+    """Covers print standing on their straight top edge: one long footprint, and the arm openings face up, so they need no bridges."""
+    return s.rotate(Vector(0, 0, 0), Vector(1, 0, 0), 180)
+
+
 def parts():
     if not _CACHE:
         t, l, r = _one(tub().clean()), _one(cover().clean()), _one(cover(True).clean()).mirror("XZ")
         _CACHE["p"] = [dict(name="Rear bay tub", shape=t, print=t, rgb=PRINT, qty=1),
-                       dict(name="Side cover left", shape=l, print=l, rgb=PRINT, qty=1),
-                       dict(name="Side cover right", shape=r, print=r, rgb=PRINT, qty=1)]
+                       dict(name="Side cover left", shape=l, print=flip(l), rgb=PRINT, qty=1),
+                       dict(name="Side cover right", shape=r, print=flip(r), rgb=PRINT, qty=1)]
     return _CACHE["p"]
 
 

@@ -241,11 +241,11 @@ TIE = "2.5 mm nylon tie"
 HELD = {"Battery wire": f"solder at the tabs, {TIE} round pair and capacitor between the neck posts, rear bay tub, XT60 screws", "Capacitor": f"{TIE} round it and the battery wires",
         "Motor leads": "two arm clips, each with its tie", "ESC to FC": "its two plugs", "GPS lead": f"{TIE} at the left neck post, rear bay tub, two mast clips",
         "Receiver lead": "plug, rear bay tub", "Receiver antenna": "hub between the two mast clips, rod in their back grooves", "Converter input": "in the capacitor's tie, rear bay tub",
-        "Converter output": f"rear bay tub, {TIE} at the right neck post, {TIE} through a front slot of the top plate, USB-C plug",
+        "Converter output": f"rear bay tub, {TIE} at the right neck post, {TIE} where it enters the right side cover, USB-C plug",
         "FC to Pi": f"{TIE} round the top bar of the left side cover, {TIE} round the left rear HAT spacer, plugs held down by the AI HAT", "Radar lead": f"nose, {TIE} round the left front HAT spacer, plugs held down by the AI HAT", "Camera": "its two latches, nose"}
 
 
-def wires(camera_loc=None, radar_plug=RADAR_PLUG, ribbon_points=None, bec_pads=None, rx_pads=RX_PADS, rx_ant=RX_ANT, right_angle=True):
+def wires(camera_loc=None, radar_plug=RADAR_PLUG, ribbon_points=None, bec_pads=None, rx_pads=RX_PADS, rx_ant=RX_ANT, right_angle=False):
     """bec_pads: dict IN, GIN, GOUT, OUT (pads face forward). rx_pads: dict GND, 5V, RX, TX. ribbon_points: the whole centre
     line, camera to Pi (nose.ribbon_points() as it is). Vectors, tuples and nose/bay return values are all accepted. camera_loc: not needed."""
     tup = lambda p: tuple(p.toTuple()) if hasattr(p, "toTuple") else tuple(p)
@@ -346,12 +346,12 @@ def wires(camera_loc=None, radar_plug=RADAR_PLUG, ribbon_points=None, bec_pads=N
         tail = [(cx, -21.8, 27.4), (cx, -37.0, 43.0), (cx, -37.0, cz - 4.0)]
         plug = box(cx, -36.6, cz, 11.0, 12.0, 8.0).edges("|X").chamfer(1.8)
     else:
-        tail = [(cx, -26.4, 27.6), (cx, -62.5, 27.6), (cx, -62.5, cz), (cx, cy - 19.0, cz)]
+        tail = [(-14.0, -25.0, 23.0), (-6.5, -34.0, 23.0), (-3.5, -44.0, 38.0), (2.0, -52.0, 49.0), (cx, -56.0, cz), (cx, cy - 20.0, cz)]   # out through the right side cover's window, up outside the cover
         plug = box(cx, cy - 11.0, cz, 10.6, 18.0, 6.0)
-    s, L = pipe([tuple(st), (-51.0, -17.4, 16.6), (-36.0, -17.6, 16.6), (-22.0, -22.0, 27.4)] + tail, 4.0, 9.0)
+    s, L = pipe([tuple(st), (-51.0, -17.4, 16.6), (-36.0, -17.6, 16.6)] + ([(-22.0, -22.0, 27.4)] if right_angle else [(-25.0, -21.5, 24.0)]) + tail, 4.0, 9.0 if right_angle else 5.0)
     sh = [(s, WHITE), (plug, WHITE), (box(cx, cy - 1.0, cz, 8.3, 3.0, 2.5), SILVER)] + sh
     add("Converter output (USB-C)", sh, "4 mm cable", 2, "BEC12S-PRO OUT, G", "Pi 5 USB-C", "OUT to VBUS, G to GND", L + max(Ls), 15, "P3",
-        "right-angle USB-C plug, cable leaving downwards" if right_angle else "straight plug: the cable loop enters the propeller disc")
+        "right-angle USB-C plug, cable leaving downwards" if right_angle else "straight USB-C plug through the hole in the right of the cover; the cable runs back and down outside the cover and in through the window of the right side cover")
 
     # S1 FC UART1 to the Pi header
     ux, uy, uz, _ = FC_PORTS["UART1"]; col = {6: BLACK, 8: GREEN, 10: YELLOW}
@@ -368,8 +368,8 @@ def wires(camera_loc=None, radar_plug=RADAR_PLUG, ribbon_points=None, bec_pads=N
 
     # radar
     R0 = N(radar_plug); col = {4: RED, 30: BLACK, 33: YELLOW, 32: GREEN}
-    trunk = [tuple(R0), tuple(R0 + rdir * 5.0), (98.5, 24.5, 30.0), (98.5, 26.0, 46.0), (88.0, 31.4, 57.0), (76.0, 31.8, 60.5), (60.0, 31.8, 60.0)]
-    s, L0 = pipe(trunk, 2.4, 5.0); sh = [(s, SLEEVE), (box(R0[0] + 1.6, R0[1], R0[2] - .4, 3.4, 7.5, 4.0), WHITE)]; Ls = {}
+    trunk = [tuple(R0), (R0[0], 42.6, R0[2]), (R0[0] - 4.9, 42.6, R0[2]), (R0[0] - 4.9, 34.5, R0[2]), (98.5, 27.0, 28.5), (98.5, 26.0, 46.0), (88.0, 31.4, 57.0), (76.0, 31.8, 60.5), (60.0, 31.8, 60.0)]
+    s, L0 = pipe(trunk, 2.0, 2.4); sh = [(s, SLEEVE), (box(R0[0], R0[1] - 3.3, R0[2], 3.4, 6.5, 7.5), WHITE)]; Ls = {}
     e = N(trunk[-1])
     for i, pn in enumerate((4, 30, 33, 32)):
         w, L = gap_tail(pn, e + N((.4, (.5, -.5, 0, .3)[i], (.3, -.3, .5, -.5)[i])), col[pn], 33.4 if pn == 4 else 31.6, {4: 63.0, 30: 59.6, 32: 60.2, 33: None}[pn]); sh.append(w); Ls[pn] = L

@@ -25,7 +25,7 @@ Import base before gps_twin / nose_opts (it sets sys.path). Do NOT edit base.py,
 |---|---|---|
 | P1 | battery pair 12 AWG (3.9 mm each), twisted, ESC rear tabs to XT60 | centre, |y| < 6, z 13..24 for x -20..-55, then down to z 6..18 for x -57..-115 |
 | P2 | motor wires, 3 x 18 AWG (2.2 mm each) per arm | along the arm's top face, enter the body between the arm root and the ESC edge at z 12..20, x -14..-4 (rear arms) and x 11..23 (front arms), y 21..32 |
-| P3 | converter output, white USB-C cable (4 mm round) | RIGHT side: leaves the rear bay at x -62..-54, y < -14, z 14..30; runs forward just under the top plate's right edge (y -24..-29, z 24..31); up at x 5..15 to the Pi's USB-C (x 15.5, y -29, z 53) |
+| P3 | converter output, white USB-C cable (4 mm round) | RIGHT side: leaves the rear bay at x -62..-54, y < -14, z 14..30; runs forward just under the top plate's right edge (y -24..-29, z 24..31); out through the window of the right side cover at x -6, up outside the A3 Shard cover, and in through its hole to the Pi's USB-C (x 15.5, y -29, z 53), straight plug |
 | S1 | serial link FC UART1 to Pi header pins 6, 8, 10 (3 x 28 AWG) and radar | LEFT side: from the FC's rear edge round the left at z 25..30, y 19..26; up the left edge at x 14..24, y 29..34, to the header (y 25, z 54 to 67) |
 | S2 | GPS lead (6 x 28 AWG bundle, 3 mm) | LEFT: FC rear edge (GPS socket), back through the rear bay high on the left (y 9..15, z 24..31), out at x -110, up E1's left leg front face to the GPS |
 | S3 | receiver lead (4 wires) | FC rear edge to the receiver in the rear bay, left |

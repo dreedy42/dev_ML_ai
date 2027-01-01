@@ -28,10 +28,10 @@ def routes(bk):
         l["cut"] = {"Receiver antenna": "own", "ESC to FC lead": "own", "Capacitor 470 uF": "own", "Camera ribbon": "200"}.get(l["name"], l["cut"])
         if l["name"].startswith("Converter output"): l["spec"] = "USB-C, 4 mm"
     its = kept_items(kit.load(skip=())) + [item(p["name"], p["shape"]) for p in bay.parts() + HA.parts()]
-    bk.route_sheet(its, L, title="Wire routes", notes=[
+    bk.route_sheet(its, L, title="Wire routes", half=47.0, notes=[
         "Path = length along the route. Cut = path plus slack and stripping. own = the part's own lead or legs: do not shorten the antenna. Buy the camera ribbon 200 mm long.",
         "Wires are drawn over everything in front of them. Front (F) and rear (R) motor wires: two clips on each arm.",
-        "P1 battery wires run as a twisted pair. P3 needs a right-angle USB-C plug with the cable leaving downwards.", FRONT])
+        "P1 battery wires run as a twisted pair. P3 has a straight USB-C plug in the hole on the right of the cover. Its cable passes 9 mm above the front right propeller: tie it where it enters the right side cover, so that it can't swing out.", FRONT])
 
 
 def tub(bk):
@@ -46,7 +46,7 @@ def tub(bk):
     bk.part_sheet("Rear bay tub", s, base="side", dims=dims, sections=[("x", -79.0)], print_shape=s, notes=[
         "Print standing on its floor, no supports, 0.4 mm nozzle, 0.2 mm layers.",
         "Fix from below with four M3x6 button-head screws. They cut their own thread in holes A1 to A4: stop when snug.",
-        "Right side holds the 5 V converter, left side the receiver, each with one 2.5 mm zip tie. The slots fit boards of 35 x 24 x 1.2 mm and 20 x 13 x 1.0 mm. The thicknesses are estimates: measure both boards first.",
+        "Right side holds the 5 V converter, left side the receiver, each with one 2.5 mm zip tie. The slots are 2.2 mm wide, loose on purpose, for boards of 35 x 24 mm and 20 x 13 mm up to 2 mm thick. Tape the boards in.",
         "The four pins on top enter the holes in the top plate."])
 
 
@@ -57,11 +57,11 @@ def cover(bk):
         return [H("top", f((-1, 0, 0)), f((1, 0, 0)), "bottom"), V("front", f((0, 0, -1), (-1, 0, 0)), f((0, 0, 1), (-1, 0, 0)), "left"),
                 V("top", f((0, -1, 0)), f((0, 1, 0)), "left"), H("top", p.fillet((n[0], n[1] + 2.55, 14))[2], p.fillet((g[0], g[1] + 2.55, 14))[2], "bottom"),
                 RAD("top", p.fillet((n[0], n[1] + 2.55, 14)), 2), ANG("right", f((0, 1, 0), (1, 0, 0)), f((0, 0, 1), (0, 1, 0), (1, 0, 0)), "v")]
-    bk.part_sheet("Side cover", s, base="side", dims=dims, sections=[("x", 3.0)], print_shape=s, qty=2, titles=dict(front="SEEN FROM INSIDE THE DRONE"), notes=[
+    bk.part_sheet("Side cover", s, base="side", dims=dims, sections=[("x", 3.0)], print_shape=bay.flip(s), qty=2, titles=dict(front="SEEN FROM INSIDE THE DRONE"), notes=[
         "Drawn: left cover. The right cover is its mirror image plus an opening for the flight controller's USB-C port. Make one of each.",
-        "Print standing on its lower edge, no supports, 0.4 mm nozzle, 0.2 mm layers.",
+        "Print standing on its straight top edge, no supports, 0.4 mm nozzle, 0.2 mm layers.",
         "Press straight in from the side onto the neck post and the front post, then one 2.5 mm zip tie round each post.",
-        "The two openings in the lower edge let the motor wires out. The notch in the upper edge is for the two cables that rise to the Pi, under the front body."])
+        "The two openings in the lower edge let the motor wires out. The notch in the upper edge is for the serial cable that rises to the Pi, under the front body. The Pi's power cable comes in through the window of the right cover."])
 
 
 def arm(bk):
@@ -128,9 +128,9 @@ def shard(name, key, notes, sections):
 
 
 PR = "0.4 mm nozzle, 0.2 mm layers. Outer faces are many flat facets: use the STEP file for the shape, this sheet for sizes and holes."
-base_ = shard("Shard base", "base", [PR, "Holds the camera, the radar and the Pi. Fix to the frame with the four M3x12 deck screws.", "The slot in the floor behind the camera is for its ribbon, the hole in the deck near the front left for the radar cable.", "Side holes E1 and F1 are for the cover's M3x8 screws. The same two are on the other side, mirrored."], [("y", -22.45)])
+base_ = shard("Shard base", "base", [PR, "Holds the camera, the radar and the Pi. Fix to the frame with the four M3x12 deck screws.", "The slot in the floor behind the camera is for its ribbon, the hole in the deck near the front left for the radar cable, which turns round inside the bulge on the left wall.", "Side holes E1 and F1 are for the cover's M3x8 screws. The same two are on the other side, mirrored."], [("y", -22.45)])
 clamp = shard("Shard sensor clamp", "clamp", [PR, "Holds down the camera and the radar. Three M2.5x8 screws into the base."], [])
-hood = shard("Shard cover", "cover", [PR, "Four M3x8 screws from the sides into the base: holes A1 and B1, and the same two mirrored on the other side.", "Print the base first and try the camera, radar and Pi in it."], [("y", 0.0)])
+hood = shard("Shard cover", "cover", [PR, "Four M3x8 screws from the sides into the base: holes A1 and B1, and the same two mirrored on the other side.", "The hole in the right flank is for a straight USB-C plug, up to about 11 x 6 mm."], [("y", 0.0)])
 
 
 ALL = dict(ga=ga, exploded=exploded, wiring=wiring, routes=routes, pins=pins, base=base_, clamp=clamp, hood=hood, tub=tub, cover=cover, arm=arm, mast=mast, e1=e1)

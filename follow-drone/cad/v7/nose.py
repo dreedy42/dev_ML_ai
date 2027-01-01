@@ -341,11 +341,10 @@ def ribbon_solid(width=16.0, th=0.3, end=11.6):
 
 
 def radar_plug():
-    """(point, direction) where the 4 wires leave the plug. ESTIMATE: socket in the middle of the board's back, opening to the rear;
-    the housing is open behind the board from y -5 to 35, so another place on the back works as well."""
-    p = FACE * Location(Vector(R_N - 7.5, R_Y0 + R_L / 2, R_U))
-    a, b = p.toTuple()[0], (p * Location(Vector(-1, 0, 0))).toTuple()[0]
-    return Vector(*a), (Vector(*b) - Vector(*a)).normalized()
+    """(point, direction) where the 4 wires leave the plug. ESTIMATE: socket on the board's back at its left end, opening to the left,
+    so the wires turn round inside the bulge of the A3 Shard base."""
+    p = (FACE * Location(Vector(R_N - 3.0, R_Y0 + R_L + 0.4, R_U))).toTuple()[0]
+    return Vector(*p), Vector(0, 1, 0)
 
 
 def tie_point():
