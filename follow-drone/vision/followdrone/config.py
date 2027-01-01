@@ -203,6 +203,7 @@ class LogConfig:
     dir: str = "logs"
     csv: bool = True
     video: bool = False
+    box: bool = True                # the flight logger (blackbox.py): what the Pi was doing, to explain a freeze
 
 
 @dataclass

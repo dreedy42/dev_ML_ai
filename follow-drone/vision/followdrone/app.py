@@ -15,8 +15,10 @@ from pathlib import Path
 
 import cv2
 
+from . import blackbox
 from .appearance import make_appearance
 from .behaviour import FOLLOW, HOLD, IDLE, Behaviour, VehicleState
+from .blackbox import mark
 from .camera import Intrinsics, open_source
 from .config import Config, load_config
 from .controller import Command, FollowController
@@ -114,6 +116,7 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
     try:
         while True:
             tic = time.perf_counter()
+            mark(blackbox.CAMERA)                  # for the flight logger, here and below: where the loop is now
 
             # 1. Get a picture. A file or a test scene that runs out ends the run. A live camera
             #    that misses a picture is given dropout_s to come back, with the drone told to
@@ -143,6 +146,7 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
 
             # 2. Read what the flight controller has sent since the last picture: mode, lean,
             #    height, speed, battery. A fresh switch into GUIDED starts a new lock.
+            mark(blackbox.LINK)
             vehicle.poll()
             polled = time.perf_counter()
             state = VehicleState.of(vehicle)
@@ -163,6 +167,7 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
                 behaviour.reset()
 
             # 3. The pipeline, one stage after another:
+            mark(blackbox.FIND)
             try:
                 dets = detector.detect_all(frame)          # everything that looks like a target
             except ChipError as e:
@@ -179,6 +184,7 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
                     warn(f"no answer from the AI HAT for {patience:.0f} s, stopping")
                     break
                 continue
+            mark(blackbox.STEER)
             t_last_dets = time.monotonic()
             seen = time.perf_counter()
             t_prev = t
@@ -206,6 +212,7 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
             if behaviour.state == HOLD:
                 controller.held()                          # the drone was told to stop, not to follow
             want = behaviour.limit(follow_cmd, state)      # what following would ask for, in any flight mode
+            mark(blackbox.SEND)
             sent = vehicle.send(cmd)                       # goes out only when live and in GUIDED
             stalled = getattr(vehicle, "overrode", False)
             if stalled:                                    # the program had stalled, and zero speed went out instead
@@ -215,6 +222,7 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
             # 4. Bookkeeping: statistics, the CSV log, the picture with its overlay.
 
             done = time.perf_counter()
+            mark(blackbox.SAVE)
             # from the last command to this one, so that saving and drawing the last picture count too
             loop_ms, work_ms = (done - (done_prev or tic)) * 1000.0, (done - got) * 1000.0
             done_prev = done
@@ -224,6 +232,7 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
             age_total += age_ms or 0.0
             fps = 0.9 * fps + 0.1 * (1000.0 / max(loop_ms, 0.01)) if fps else 1000.0 / max(loop_ms, 0.01)
             stats.frames += 1
+            blackbox.handled(stats.frames)
             stats.detected += bool(dets)
             stats.tracked += track is not None
             stats.following += behaviour.state == FOLLOW
@@ -285,6 +294,7 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
     except KeyboardInterrupt:
         print("stopped by the user")            # the finally block below still closes the log and the video
     finally:
+        mark(blackbox.ENDED)
         # stopping the drone comes first, and one step that fails does not keep the others from running
         steps = [vehicle.close]
         if judge is not None:
@@ -400,10 +410,15 @@ def main(argv=None) -> int:
             shelf = Shelf()
         except Exception as e:
             warn(f"the live page gets no pictures ({e}), the run goes on without it")
+    box = blackbox.Box(cfg.log.dir) if cfg.log.box else None
+    if box is not None and box.error:
+        warn(f"the flight logger did not start ({box.error}), the run goes on without it")
     try:
         stats = run(cfg, connect=bool(args.mavlink), display=not args.no_display, max_frames=args.max_frames,
                     live_view=live_view, shelf=shelf)
     finally:
+        if box is not None:
+            box.close()
         if claim is not None:
             claim.close()
         if live_view is not None:

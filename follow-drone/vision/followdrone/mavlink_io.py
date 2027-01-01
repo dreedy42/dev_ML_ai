@@ -30,6 +30,7 @@ import time
 from collections import deque
 from typing import Optional
 
+from .blackbox import BEAT, mark
 from .config import MavlinkConfig
 from .controller import Command
 from .geometry import LEVEL, Attitude, AttitudeHistory
@@ -317,6 +318,7 @@ class MavlinkVehicle:
             now = time.monotonic()
             self.watch_gap_s = max(self.watch_gap_s, now - before)
             before = now
+            mark(BEAT)
             try:
                 self._stop_if_stalled()
             except Exception as e:          # a broken link: the loop meets the same error and ends the run
