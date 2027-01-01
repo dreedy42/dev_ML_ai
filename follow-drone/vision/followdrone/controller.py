@@ -133,6 +133,8 @@ class FollowController:
         self.climb = Pid(cfg.climb)
         self.forward = Pid(replace(cfg.forward, slew=0.0))      # the rate limit goes on the total, below
         self.motion = TargetMotion()
+        self.turning = TargetMotion(cfg.chase.turn_accel)       # quicker and noisier: only ever slows the drone
+        self.turning_away = 0.0                      # the target's speed away from the drone by that one
         self.was_held = False                        # the drone was told to stand still since the last step
         self.last_vx = 0.0                           # forward speed while the target was last seen
         self.sent_vx = 0.0                           # forward speed last asked for, faded or not
@@ -147,6 +149,8 @@ class FollowController:
         self.climb.reset()
         self.forward.reset()
         self.motion.reset()
+        self.turning.reset()
+        self.turning_away = 0.0
         self.last_vx = self.sent_vx = 0.0
         self.was_held = False
         self.last_heading = None
@@ -157,6 +161,20 @@ class FollowController:
         """Call this when zero speed was sent instead of this controller's command (no picture, or a safety
         hold). The next step then builds up from the speed the drone really has, not from the old command."""
         self.was_held = True
+
+    def _top_speed(self) -> float:
+        """The most the drone may fly forward now, in m/s.
+
+        Two limits, and the lower one counts. The first is on the drone's speed: full speed only when the
+        target is well beyond the wanted distance. The second is on the speed at which the gap closes, so a
+        target that stops or turns back slows the drone at once, before it is near. It can be below zero:
+        somebody who runs at the drone makes it back away.
+        """
+        c, top = self.cfg.chase, self.cfg.forward.limit
+        if c.near_limit <= 0:
+            return top
+        gap = 0.0 if self.nearest_m is None else max(self.nearest_m - self.cfg.target_range_m, 0.0)
+        return min(top, c.near_limit + c.limit_per_m * gap, self.turning_away + c.closing_limit + c.closing_per_m * gap)
 
     def _distance(self, track: Track, b: Bearing, intr: Intrinsics, frame_h: int, attitude: Attitude,
                   alt_m: Optional[float]) -> tuple:
@@ -282,7 +300,12 @@ class FollowController:
             self.target_velocity = v_t
             heading = np.array([math.cos(yaw_now), math.sin(yaw_now)])
             self.last_heading = heading
-            ff_forward = self.cfg.feed_forward * float(v_t @ heading)
+            pace = float(v_t @ heading)
+            # around zero this answers little, so the errors of somebody standing still do not rock the drone
+            ff_forward = self.cfg.feed_forward * pace * abs(pace) / max(abs(pace) + self.cfg.calm_speed, 1e-6)
+            if self.cfg.chase.near_limit > 0:
+                quick = self.turning.update(rel, drone_v, max(dt, 1e-3), max(0.03 * measured, 0.1))
+                self.turning_away = min(float(quick @ heading), float(v_t @ heading))
             # the line of sight turns as the target moves across it: turn with it
             across = np.array([-math.sin(los), math.cos(los)])
             sight_rate = float((v_t - drone_v) @ across) / max(measured, 1.0)
@@ -291,8 +314,8 @@ class FollowController:
             yaw_rate = max(-self.cfg.yaw.limit, min(self.cfg.yaw.limit, yaw_rate))
 
         # last, the limits: top speed, turn before going forward, minimum range, acceleration
-        lim = self.cfg.forward.limit
-        vx = max(-lim, min(lim, vx + ff_forward))
+        chase = self.cfg.chase
+        vx = max(-(chase.back_limit or self.cfg.forward.limit), min(self._top_speed(), vx + ff_forward))
         # "forward" is along the nose: with the target well off to one side, turn first
         vx *= max(math.cos(b.azimuth), 0.0)
         if self.nearest_m is not None and self.nearest_m < self.cfg.min_range_m:
@@ -301,8 +324,10 @@ class FollowController:
             if self.was_held:
                 now = 0.0 if velocity is None else velocity[0] * math.cos(yaw_now) + velocity[1] * math.sin(yaw_now)
                 self.sent_vx = max(min(self.sent_vx, 0.0), min(max(self.sent_vx, 0.0), now))
-            step = self.cfg.forward.slew * min(dt, 0.1)                     # an acceleration limit; dt can span a gap
-            vx = max(self.sent_vx - step, min(self.sent_vx + step, vx))
+            # an acceleration limit; dt can span a gap. Braking may be quicker than speeding up
+            step = self.cfg.forward.slew * min(dt, 0.1)
+            down = (chase.brake or self.cfg.forward.slew) * min(dt, 0.1)
+            vx = max(self.sent_vx - down, min(self.sent_vx + step, vx))
         if measured is not None and measured < self.cfg.min_range_m:
             # really inside the minimum range: stop at once, whatever the acceleration limit. Not for a person who
             # is only cut off by the picture edge: that happens at 8 m in a gust, and braking hard there swings

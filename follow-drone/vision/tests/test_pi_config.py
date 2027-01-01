@@ -101,8 +101,14 @@ def test_every_drone_config_keeps_the_limits(path):
     assert cfg.mavlink.rate_hz >= cfg.camera.fps
 
 
-def test_the_backyard_file_changes_only_the_distance_and_the_lowest_height():
+def test_the_backyard_file_changes_only_the_distance_the_lowest_height_and_the_chase():
     yard, first = load_config(CONFIG / "pi5_backyard_follow.yaml"), load_config(CONFIG / "pi5_first_follow.yaml")
-    assert yard.follow.target_range_m == 8.0 and yard.follow.hold_altitude and yard.follow.forward.limit == 1.5
+    assert yard.follow.target_range_m == 8.0 and yard.follow.hold_altitude
+    f, c = yard.follow.forward, yard.follow.chase
+    assert f.limit == 3.0 and 0 < c.near_limit <= 1.5 and c.closing_limit <= 0.5 and c.back_limit == 2.0
+    assert first.follow.chase.near_limit == 0 and first.follow.forward.limit == 1.5
+    yard.follow.forward, yard.follow.chase = first.follow.forward, first.follow.chase
+    yard.follow.feed_forward = first.follow.feed_forward
     yard.follow.target_range_m, yard.behaviour.min_alt_m = first.follow.target_range_m, first.behaviour.min_alt_m
     assert yard == first
+

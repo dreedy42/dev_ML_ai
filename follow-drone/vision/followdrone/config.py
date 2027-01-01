@@ -131,6 +131,23 @@ class PidConfig:
 
 
 @dataclass
+class ChaseConfig:
+    """A fast chase that slows down as the gap closes. Off while near_limit is 0: then only forward.limit counts.
+
+    gap is how much farther away than target_range_m the target may be, counted from the nearest it can be.
+    """
+    near_limit: float = 0.0         # m/s forward at the wanted distance; forward.limit is the most at any distance
+    limit_per_m: float = 0.5        # m/s more for every metre of gap
+    closing_limit: float = 0.8      # m/s: the most the drone may gain on the target at the wanted distance. A target
+                                    # that comes back at the drone uses this up, and the drone backs away
+    closing_per_m: float = 0.35     # m/s more for every metre of gap
+    back_limit: float = 0.0         # m/s backward; 0 means forward.limit
+    turn_accel: float = 6.0         # m/s2: how hard the target is taken to stop or turn when watching for that.
+                                    # Higher notices it sooner, and brakes for noise more often
+    brake: float = 0.0              # m/s2 for slowing down and backing away; 0 means forward.slew
+
+
+@dataclass
 class FollowConfig:
     target_range_m: float = 8.0         # hold this distance along the ground when a range is available
     min_range_m: float = 4.0            # never move towards the target inside this distance
@@ -140,7 +157,10 @@ class FollowConfig:
                                                     # None means the camera's own tilt (image centre in level flight)
     hold_altitude: bool = False         # True: never climb or descend, the flight controller keeps the height
     feed_forward: float = 1.0           # 0..1: how much of the target's own estimated motion to match directly
+    calm_speed: float = 0.0             # m/s: a target estimated to move slower than about this is mostly measuring noise,
+                                        # so less of its speed is matched. 0 turns this off
     coast_fade_s: float = 0.7           # while the target is briefly unseen, the forward speed fades to zero over this
+    chase: ChaseConfig = field(default_factory=ChaseConfig)
     # yaw: error is the target's bearing in radians (+ right), output is rad/s
     yaw: PidConfig = field(default_factory=lambda: PidConfig(kp=2.0, ki=0.0, kd=0.25, limit=1.0, deadband=0.015))
     # climb: error is radians below the wanted sight line, output is m/s, positive down
