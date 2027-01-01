@@ -126,6 +126,7 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
             # 2. Read what the flight controller has sent since the last picture: mode, lean,
             #    height, speed, battery. A fresh switch into GUIDED starts a new lock.
             vehicle.poll()
+            polled = time.perf_counter()
             state = VehicleState.of(vehicle)
             if behaviour.entered_guided(state) and cfg.behaviour.relock_on_guided:
                 selector.release()                 # each time the pilot hands over, pick the target afresh
@@ -161,6 +162,7 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
                     break
                 continue
             t_last_dets = time.monotonic()
+            seen = time.perf_counter()
             t_prev = t
             # the lean when this picture was taken, not the lean now: the picture is already old
             lean = vehicle.attitude_at(t) if hasattr(vehicle, "attitude_at") else vehicle.attitude
@@ -184,6 +186,10 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
                 controller.held()                          # the drone was told to stop, not to follow
             want = behaviour.limit(follow_cmd, state)      # what following would ask for, in any flight mode
             sent = vehicle.send(cmd)                       # goes out only when live and in GUIDED
+            stalled = getattr(vehicle, "overrode", False)
+            if stalled:                                    # the program had stalled, and zero speed went out instead
+                cmd = Command()
+                controller.held()
 
             # 4. Bookkeeping: statistics, the CSV log, the picture with its overlay.
 
@@ -204,7 +210,8 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
             det = dets[0] if dets else None
             log.write(t, det, track, cmd, sent, vehicle.mode, loop_ms, behaviour.state, selector.status,
                       controller, lean, state.alt_m, len(tracks), want, state.battery_v,
-                      work_ms, age_ms)
+                      work_ms, age_ms, (polled - got) * 1000.0, (seen - polled) * 1000.0, (done - seen) * 1000.0,
+                      stalled, vehicle.take_watch_gap() * 1000.0 if hasattr(vehicle, "take_watch_gap") else None)
             if on_frame is not None:
                 on_frame(source, det, track, cmd)
 

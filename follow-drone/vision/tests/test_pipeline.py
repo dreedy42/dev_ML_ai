@@ -155,3 +155,29 @@ def test_watch_only_run_logs_what_following_would_ask_for(tmp_path):
     turning = [r for r in rows if r["azimuth_deg"] and abs(float(r["azimuth_deg"])) > 5]
     agree = [float(r["want_yaw_rate"]) * float(r["azimuth_deg"]) > 0 for r in turning]
     assert len(agree) > 30 and sum(agree) / len(agree) > 0.95
+
+
+def test_after_a_stall_the_row_says_so_and_the_speed_builds_up_again(tmp_path, monkeypatch):
+    """The vehicle puts zero speed in place of the first command after a stall."""
+    from followdrone.controller import FollowController
+    held = []
+    monkeypatch.setattr(FollowController, "held", lambda self: held.append(len(vehicle.seen)))
+
+    class Stalled(DryRunVehicle):
+        overrode, seen = False, []
+
+        def send(self, cmd):
+            self.seen.append(cmd)
+            self.overrode = len(self.seen) == 30
+            return True
+    vehicle = Stalled()
+    cfg = Config()
+    cfg.camera.source = "synthetic"
+    cfg.log.dir = str(tmp_path)
+    run(cfg, display=False, max_frames=40, vehicle=vehicle)
+    rows = list(csv.DictReader(next(tmp_path.glob("run_*.csv")).open()))
+    assert [i for i, r in enumerate(rows) if r["stalled"] == "1"] == [29]
+    assert float(rows[29]["vx"]) == float(rows[29]["yaw_rate"]) == 0.0
+    assert 30 in held
+    parts = sum(float(rows[35][k]) for k in ("poll_ms", "detect_ms", "steer_ms"))
+    assert abs(parts - float(rows[35]["work_ms"])) < 0.1
