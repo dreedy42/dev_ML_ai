@@ -1,0 +1,101 @@
+{
+ "name": "E1  A-frame",
+ "overlaps_with_drone": [],
+ "nearest_parts_mm": [
+  [
+   "Frame/Top plate",
+   0.0
+  ],
+  [
+   "Frame/Rear mount",
+   0.31
+  ],
+  [
+   "Battery/Battery lead +",
+   1.19
+  ],
+  [
+   "Battery/Battery lead -",
+   1.19
+  ],
+  [
+   "Frame/Battery pad",
+   1.26
+  ],
+  [
+   "Frame/Rear post L",
+   2.0
+  ]
+ ],
+ "battery_pad_gap_mm": 1.26,
+ "plug_pulled_30mm_overlap_mm3": 0.0,
+ "prop_clearance_mm": [
+  13.8,
+  13.8
+ ],
+ "screw_washer_and_key_overlap_mm3": 0,
+ "seat_under_head_mm2": 9.6,
+ "seat_under_7mm_washer_mm2": 22.6,
+ "bed_contact_mm2": 1339,
+ "overhang_past_45_mm2": 50.2,
+ "volume_cm3": 12.26,
+ "mass_g": 12.8,
+ "gps_centre": [
+  -131.7,
+  0.0,
+  97.5
+ ],
+ "strength": {
+  "side": {
+   "worst_at": [
+    -116.3,
+    -17.0,
+    36.0
+   ],
+   "stress_mpa": 2.15,
+   "layer_peel_mpa": 0.5,
+   "move_mm": 0.114
+  },
+  "back": {
+   "worst_at": [
+    -119.5,
+    -18.6,
+    34.4
+   ],
+   "stress_mpa": 5.81,
+   "layer_peel_mpa": 2.11,
+   "move_mm": 0.982
+  },
+  "forward": {
+   "worst_at": [
+    -120.3,
+    15.0,
+    36.8
+   ],
+   "stress_mpa": 5.4,
+   "layer_peel_mpa": 1.4,
+   "move_mm": 0.832
+  },
+  "down": {
+   "worst_at": [
+    -119.5,
+    -18.6,
+    34.4
+   ],
+   "stress_mpa": 1.78,
+   "layer_peel_mpa": 0.49,
+   "move_mm": 0.222
+  },
+  "twist": {
+   "worst_at": [
+    -129.1,
+    -11.4,
+    80.0
+   ],
+   "stress_mpa": 0.88,
+   "layer_peel_mpa": 0.43,
+   "move_mm": 0.077
+  },
+  "_elements": 23601
+ }
+}
