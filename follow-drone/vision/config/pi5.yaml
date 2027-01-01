@@ -33,7 +33,13 @@ follow:
   forward:
     limit: 2.0            # m/s; raise only after the first flights
 
+selector:
+  reacquire_s: 3.0        # a person gone for longer stays lost until the pilot switches SD off and on. On January 1 it
+                          # turned 120 degrees after somebody went behind a wall, and followed somebody else
+
 behaviour:
+  search_turn_deg: 45     # look only this far towards where they were last seen
+  search_wait_s: 8.0      # lost straight ahead: do not turn at all. They come back where they went out of sight
   min_alt_m: 3.0
   max_alt_m: 20.0
   floor_climb_rate: 0.5   # m/s: climb back when a gust pushes the drone below min_alt_m

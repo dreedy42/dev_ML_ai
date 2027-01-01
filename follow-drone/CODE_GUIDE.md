@@ -119,7 +119,8 @@ ArduPilot only acts on these messages in GUIDED mode, and the code also refuses 
 | Never waits long for a frozen camera | `Picamera2Source.read` |
 | Never descends below `behaviour.min_alt_m` or climbs above `max_alt_m` | `Behaviour._limit` |
 | Battery below `battery_min_v` for `battery_low_s`, or below `battery_min_pct`: holds still until the pilot takes over, even if the reading recovers | `Behaviour.step` |
-| Target lost: turns to look for 8 s at most, never more than one full turn, then holds | `Behaviour.step` |
+| Target lost: turns 45 degrees at most, never when they were straight ahead, then holds | `Behaviour.step` |
+| Somebody standing where the lost target cannot have got to is never taken for them | `TargetSelector._can_be_there` |
 | Two people who look alike: does not guess | `TargetSelector._recognise` |
 | Camera stops: holds still, then ends the run | `app.run` |
 | On exit, also when the terminal closes, sends one last zero command before anything else | `app.run`, `MavlinkVehicle.close` |

@@ -135,6 +135,8 @@ class Behaviour:
                 self.lost_at = t
             if t - self.lost_at <= self.cfg.search_s and self.searched < 2 * math.pi:
                 self._set(SEARCH, "target lost, looking")
+                if self.searched >= math.radians(self.cfg.search_turn_deg):
+                    return self.limit(Command(), vehicle)       # far enough: wait here for it to come back
                 ahead = abs(self.last_azimuth) < math.radians(self.cfg.search_ahead_deg)
                 if ahead and t - self.lost_at < self.cfg.search_wait_s:
                     return self.limit(Command(), vehicle)

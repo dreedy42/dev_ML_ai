@@ -133,7 +133,7 @@ How the model was built, step by step, is in the [CAD modelling guide](docs/CAD_
 - With `--live`, commands go out only while the vehicle is in GUIDED mode and its own heartbeat is arriving.
 - The code never arms, takes off, lands or changes mode. The pilot does that from the radio.
 - It never moves towards the person inside 4 m, never goes below the height floor, and holds still on a low battery until the pilot takes over.
-- Target lost: it turns towards where the target was last seen for a few seconds without moving, then holds still.
+- Target lost: it stops, turns at most 45 degrees towards where the target was last seen, and holds still after 3 to 6 s. Only somebody who looks right and stands where the target can have walked to is taken back.
 - First tests on the real drone are with the propellers off.
 
 The full list, with where each rule lives in the code, is in the [code guide](CODE_GUIDE.md#safety-rules-and-where-they-live).

@@ -7,7 +7,8 @@ swap to somebody else because they walked past. The selector:
     2. returns that same track every frame for as long as it lives;
     3. when the track is lost, waits for the same target to come back. A new track is only
        accepted if it looks like the target did (see appearance.py), and not if two
-       candidates look equally likely. A slower, smarter judge can be plugged in for those
+       candidates look equally likely. It must also stand where the target can have got to
+       since it was last seen. A slower, smarter judge can be plugged in for those
        ties through `resolve`;
     4. keeps checking that the track it is following still looks like the target, and drops
        it if it has drifted on to somebody else;
@@ -23,6 +24,16 @@ import numpy as np
 
 from .config import SelectorConfig
 from .tracker import Track, overlap
+
+
+# How far from its last place a lost target may turn up. In the flight of January 1 the same person came back up to
+# 3.0 m to the side and 4.6 m nearer or farther, within 1.2 s, mostly because the distance had been read wrong.
+SIDE_SLACK_M = 1.5
+DEPTH_SLACK_M = 1.0
+DEPTH_SLACK = 0.2           # and this part of the distance
+WALK_S = 1.5                # the allowance for walking on stops growing this long after it was last seen
+SETTLE_S = 0.5             # after a gap the smoothed size and place of a track need this long to show where it really is
+LOOK_ALIKE_REACH = 2.0      # somebody who looks the same makes the choice a tie within this many times those limits
 
 
 class TargetSelector:
@@ -45,13 +56,52 @@ class TargetSelector:
         self.clear_view = False                 # this picture shows the target itself, alone and looking right
         self.last: Optional[Track] = None
         self.lost_since: Optional[float] = None
+        self.back_at = -math.inf                # when the followed track was last picked up again after a gap
+        self.glimpsed = -math.inf               # when somebody was last seen where the lost target can be
+        self.last_place = None                  # (when, where the target stood, where the drone was) at the last sure view
+        self.seen_at = 0.0                      # when its track was last seen at all, sure or not
         self.doubt_s = 0.0                      # how long it has looked wrong, counting only views that were checked
         self.doubt_at: Optional[float] = None   # the last such view
         self.gave_up = False
         self.status = "no target"
 
     # ------------------------------------------------------------------ the three situations
-    def update(self, tracks: List[Track], frame, t: float) -> Optional[Track]:
+    def update(self, tracks: List[Track], frame, t: float,
+               place: Optional[Callable[[Track], Optional[np.ndarray]]] = None, drone=None) -> Optional[Track]:
+        """place(track) gives where a track stands on the ground, and drone is where the drone is, both in metres.
+        Without them a lost target is recognised by its looks alone."""
+        target = self._choose(tracks, frame, t, place, drone)
+        if target is not None and not target.coasting and place is not None:
+            self.seen_at = t
+            where = place(target)
+            # a doubtful view may be of somebody else, and then the real one would be refused for standing elsewhere
+            if where is not None and (self.last_place is None or self.clear_view and t - self.back_at >= SETTLE_S):
+                self.last_place = (t, where, np.array(drone, dtype=float))
+        return target
+
+    def _can_be_there(self, track: Track, t: float, place, reach: float = 1.0) -> bool:
+        """Whether the lost target can have got to where this track stands. `reach` stretches the limits.
+
+        On January 1 the drone lost somebody 19 m away behind a wall, turned, and took a person 6 m away on
+        the other side for them. The distance is the weak part: half-hidden legs make a person look farther off."""
+        if place is None or self.last_place is None or self.cfg.reacquire_speed <= 0:
+            return True
+        now = place(track)
+        if now is None:
+            return True
+        then, where, drone = self.last_place
+        away = where - drone
+        far = float(np.hypot(*away))
+        along = away / max(far, 1e-6)
+        moved = now - where
+        # while its track was there but the view was not sure, it was being followed and may have walked all that time
+        walked = self.cfg.reacquire_speed * (self.seen_at - then + min(t - self.seen_at, WALK_S))
+        depth, side = abs(float(moved @ along)), abs(float(moved @ np.array([-along[1], along[0]])))
+        far = max(far, float(np.hypot(*(now - drone))))
+        return (side <= reach * (SIDE_SLACK_M + walked)
+                and depth <= reach * (DEPTH_SLACK_M + DEPTH_SLACK * far + walked))
+
+    def _choose(self, tracks: List[Track], frame, t: float, place, drone) -> Optional[Track]:
         by_id = {k.id: k for k in tracks}
         self.clear_view = False
 
@@ -59,7 +109,13 @@ class TargetSelector:
         # looking like the target (the tracker can slide on to another person after a crossing)
         if self.locked_id is not None:
             target = by_id.get(self.locked_id)
-            if target is not None and (target.coasting or self._still_the_target(frame, target, tracks, t)):
+            # after a gap the tracker may have put somebody else on the same track
+            if target is not None and not target.coasting and self.status == "coasting":
+                self.back_at = t
+            elsewhere = (target is not None and not target.coasting and t - self.back_at < SETTLE_S
+                         and not self._can_be_there(target, t, place))
+            if target is not None and not elsewhere and (
+                    target.coasting or self._still_the_target(frame, target, tracks, t)):
                 self.last, self.lost_since = target, None
                 self._note_neighbours(target, tracks)
                 self.status = "coasting" if target.coasting else "locked"
@@ -69,18 +125,25 @@ class TargetSelector:
                 self.beside -= self.crossed     # the two may have swapped, so the one it met may be the target
             self.matched = (None, 0)
             self.locked_id, self.seeking, self.lost_since, self.doubt_s = None, True, t, 0.0
-            self.doubt_at = None
+            self.doubt_at, self.back_at = None, -math.inf
 
         # situation 2: the target's track is gone. Wait for a new track that looks like it,
         # for up to reacquire_s, then give up
         if self.seeking:
-            if self.gave_up or t - self.lost_since > self.cfg.reacquire_s:
+            # somebody seen for a moment where the target was may be it coming back: wait a little longer, once over
+            if place is not None and any(not k.coasting and k.id not in self.beside and self._can_be_there(k, t, place)
+                                         and not self._looks_different(frame, k) for k in tracks):
+                self.glimpsed = t
+            waited = t - max(self.lost_since, self.glimpsed)
+            if self.gave_up or waited > self.cfg.reacquire_s or t - self.lost_since > 2 * self.cfg.reacquire_s:
                 self.gave_up = True
                 self.status = "gave up"
                 return None
+            # Somebody just outside the limits is still weighed against the others, because the distance can be wrong:
+            # two who look alike are a tie, not a win for the one who happens to stand inside them.
             fresh = [k for k in tracks if k.confirmed and not k.coasting
-                     and k.id not in self.beside]
-            found = self._recognise(fresh, frame)
+                     and k.id not in self.beside and self._can_be_there(k, t, place, LOOK_ALIKE_REACH)]
+            found = self._recognise(fresh, frame, lambda k: self._can_be_there(k, t, place))
             if found is None:
                 self.status = "looking"
                 return None
@@ -158,7 +221,14 @@ class TargetSelector:
         """How much a view looks like the target, now or as it was at the lock."""
         return max(self.appearance.similarity(self.template, sig), self.appearance.similarity(self.first_look, sig))
 
-    def _recognise(self, candidates: List[Track], frame) -> Optional[Track]:
+    def _looks_different(self, frame, track: Track) -> bool:
+        """Clearly somebody else by their looks. False when that cannot be told."""
+        if self.appearance is None or self.template is None or frame is None:
+            return False
+        sig = self.appearance.embed(frame, track.box)
+        return sig is not None and self._alike(sig) < self.cfg.min_similarity - self.cfg.audit_slack
+
+    def _recognise(self, candidates: List[Track], frame, allowed: Callable[[Track], bool]) -> Optional[Track]:
         if not candidates:
             return None
         if self.appearance is not None and self.template is None:
@@ -171,7 +241,7 @@ class TargetSelector:
             near = [(math.hypot(k.cx - self.last.cx, k.cy - self.last.cy) / size, k) for k in candidates]
             near = sorted((d, k.id, k) for d, k in near if d <= self.cfg.reacquire_gate)
             if len(near) == 1 or (len(near) > 1 and near[1][0] - near[0][0] > 0.5):
-                return near[0][2]
+                return near[0][2] if allowed(near[0][2]) else None
             return None
 
         scored = []
@@ -190,9 +260,12 @@ class TargetSelector:
             tied = [k for s, _i, k in scored if s >= self.cfg.min_similarity and scored[0][0] - s < self.cfg.margin]
             if self.resolve is not None and len(tied) > 1:
                 chosen = self.resolve(frame, tied, self.template)
-                return next((k for k in tied if k.id == chosen), None)
+                return next((k for k in tied if k.id == chosen and allowed(k)), None)
             return None
         # one lucky view is not enough: the same candidate has to look right several times running
         best = scored[0][2]
+        if not allowed(best):
+            self.matched = (None, 0)
+            return None
         self.matched = (best.id, self.matched[1] + 1 if self.matched[0] == best.id else 1)
         return best if self.matched[1] >= self.cfg.reacquire_checks else None
