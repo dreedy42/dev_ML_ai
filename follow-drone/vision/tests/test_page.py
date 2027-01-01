@@ -72,7 +72,8 @@ def test_a_fault_in_the_sharing_does_not_end_the_run(tmp_path, capsys):
         raise OSError("gone")
     shelf.put = broken
     assert run(config(tmp_path), display=False, max_frames=20, shelf=shelf).frames == 20
-    assert capsys.readouterr().err.count("no more pictures") == 1
+    assert capsys.readouterr().err.count("for the live page failed") == 1
+    assert shelf.watched() and not shelf.due()               # it waits before trying again
 
 
 def test_following_starts_without_the_page(monkeypatch, tmp_path, capsys):
@@ -138,3 +139,31 @@ def test_only_the_home_network_may_watch():
         assert not view.may_watch("192.168.2.20") and not view.may_watch("10.0.0.5") and not view.may_watch("8.8.8.8")
     finally:
         view.close()
+
+
+def test_the_page_gets_pictures_for_the_whole_flight_whoever_is_flying(tmp_path):
+    from followdrone.mavlink_io import DryRunVehicle
+    from followdrone.shelf import FPS
+    shelf, modes, missed = Shelf(), [], []
+
+    class Flown(DryRunVehicle):
+        """The pilot hands over (GUIDED) and takes back (LOITER) every 20 pictures."""
+        n = 0
+
+        def poll(self):
+            self.n += 1
+            self.mode = "GUIDED" if self.n // 20 % 2 else "LOITER"
+
+    flown = Flown()
+
+    def look(*_):
+        shelf.ask()
+        shelf.t_put -= 1 / FPS                  # as if the next picture came a whole period later
+        new = shelf.get(0)
+        if new is not None:
+            modes.append(new[2]["vehicle"]["mode"])
+            missed.append(new[0] != len(modes))
+
+    run(config(tmp_path), display=False, max_frames=200, shelf=shelf, vehicle=flown, on_frame=look)
+    assert len(modes) >= 198 and not any(missed)
+    assert sum(a != b for a, b in zip(modes, modes[1:])) == 9 + (len(modes) == 200)

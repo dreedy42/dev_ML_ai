@@ -238,8 +238,10 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
                         frame, intr, dets, tracks, track, shown, vehicle, behaviour,
                         selector.status, controller, lean, sent, fps, work_ms, age_ms, cfg, numbers))
                 except Exception as e:                     # watching must never end a flight
-                    warn(f"no more pictures for the live page: {type(e).__name__}: {e}")
-                    shelf = None
+                    shelf.rest()
+                    if not shelf.failed:
+                        warn(f"a picture for the live page failed, trying again every few seconds: {type(e).__name__}: {e}")
+                    shelf.failed = True
             if streaming:                                  # before the overlay: the browser draws its own
                 bigger = getattr(source, "view", None)
                 live_view.show(frame.copy() if bigger is None else bigger, live_state(

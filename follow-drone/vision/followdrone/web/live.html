@@ -138,7 +138,7 @@ const $ = id => document.getElementById(id);
 const css = name => getComputedStyle(document.documentElement).getPropertyValue("--" + name).trim();
 const C = Object.fromEntries(["text", "soft", "line", "green", "yellow", "red"].map(n => [n, css(n)]));
 const FONT = 'Archivo, "Helvetica Neue", Arial, sans-serif';
-const STALE_MS = 2500, HISTORY_MS = 60000;
+const STALE_MS = 2500, HISTORY_MS = 60000, SILENT_MS = 4000;
 
 let now = null;              // the newest picture and its numbers: {image, s}
 let arrived = 0;             // when it came in
@@ -402,7 +402,7 @@ function verdict(s) {                              // [words, colour, explanatio
 }
 
 function panel() {
-  if (abort && performance.now() - heard > 8000) abort.abort();   // a Pi that lost power never says goodbye
+  if (abort && performance.now() - heard > SILENT_MS) abort.abort();   // a Pi that lost power or its network never says goodbye
   set("clock", new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }));
   const old = stale(), quiet = Math.round((performance.now() - arrived) / 1000);
   $("link").className = old ? (now ? "bad" : "") : "ok";

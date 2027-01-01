@@ -17,6 +17,10 @@ config=$(realpath "${2:-config/pi5_backyard_follow.yaml}")
 home=$(ip -4 -o route show dev wlan0 scope link | awk '$1 ~ /\// { print $1; exit }')
 [ -n "$home" ] || { echo "The Wi-Fi (wlan0) is not connected, so the home network is not known." >&2; exit 1; }
 
+# Left alone, the Pi stops looking for the Wi-Fi for minutes after four failed tries. Now it never gives up.
+con=$(nmcli -t -f NAME,DEVICE connection show --active | awk -F: '$2 == "wlan0" { print $1; exit }')
+[ -z "$con" ] || sudo nmcli connection modify "$con" connection.autoconnect yes connection.autoconnect-retries 0
+
 # Everything here makes the page give way: it only gets processor time nobody else wants, and when memory runs
 # out it goes first. Before= makes its folder exist when follow starts; follow starts just the same if the page fails.
 sudo tee "$unit" > /dev/null <<UNIT

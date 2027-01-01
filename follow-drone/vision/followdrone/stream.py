@@ -29,13 +29,22 @@ from pathlib import Path
 
 import cv2
 
+try:
+    import fcntl
+    import termios
+except ImportError:
+    fcntl = termios = None
+
 WEB = Path(__file__).with_name("web")
 FILES = {"/": ("live.html", "text/html; charset=utf-8"), "/archivo.woff2": ("archivo.woff2", "font/woff2")}
 
 
-# size, JPEG quality and the most pictures a second, best first. The last two are for a weak signal:
+# size, JPEG quality and the most pictures a second, best first. The last ones are for a weak signal:
 # a few recent pictures beat a full rate that arrives seconds late, or freezes while Wi-Fi resends
-LEVELS = [(1.0, 80, None), (1.0, 60, None), (0.75, 60, None), (0.5, 60, None), (0.5, 45, 15.0), (0.5, 35, 8.0)]
+LEVELS = [(1.0, 80, None), (1.0, 60, None), (0.75, 60, None), (0.5, 60, None), (0.5, 45, 15.0), (0.5, 35, 8.0),
+          (0.35, 30, 4.0)]
+FIRST_LEVEL = 4         # a new viewer starts small: one big picture can hold up a weak link for many seconds
+SEND_LIMIT_S = 10.0     # a viewer that takes nothing for this long is gone
 
 
 def level_period(level: int, period: float) -> float:
@@ -49,21 +58,29 @@ def send_buffer(jpeg_bytes: int) -> int:
     return max(8 * 1024, min(2 * jpeg_bytes, 128 * 1024))
 
 
+def unsent(connection) -> int:
+    """Bytes the viewer has not confirmed yet. Written is not arrived: they can sit in the network's queue for seconds."""
+    if fcntl is None:
+        return 0                                # Windows, for the bench: the short queue has to do
+    return struct.unpack("i", fcntl.ioctl(connection, termios.TIOCOUTQ, b"\0" * 4))[0]
+
+
 class Pace:
     """Picks a viewer's level from how long its pictures take to send."""
 
-    def __init__(self, period: float, now: float):
+    def __init__(self, period: float, now: float, level: int = 0):
         self.period = period
-        self.level = 0
+        self.level = level
         self.slow = 0.0                             # smoothed share of the time that sending takes; 1 is all of it
-        self.wait = 5.0                             # seconds of easy sending before a better picture is tried
+        self.wait = 1.0                             # seconds of easy sending before a better picture is tried
         self.since = now
 
     def sent(self, took: float, now: float):
         self.slow += 0.15 * (min(took / level_period(self.level, self.period), 3.0) - self.slow)
         if self.slow > 0.8:
             if self.level < len(LEVELS) - 1:
-                self.level += 1
+                self.level += 1 if took < 1.0 else 2
+                self.level = min(self.level, len(LEVELS) - 1)
                 if LEVELS[self.level][2] is None:   # the weak-signal levels add no wait: it would take minutes to climb back
                     self.wait = min(2 * self.wait, 60.0)    # so that it does not hop up and down all the time
             self.slow, self.since = 0.4, now
@@ -91,7 +108,7 @@ class LiveView:
         view = self
 
         class Handler(BaseHTTPRequestHandler):
-            timeout = 10                            # a viewer that vanished does not hold its thread
+            timeout = SEND_LIMIT_S                  # a viewer that vanished does not hold its thread
 
             def do_GET(self):
                 path = self.path.split("?")[0]
@@ -195,7 +212,7 @@ class LiveView:
             # a short queue: pictures waiting in it are old by the time they are seen
             request.connection.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 128 * 1024)
             queue = 128 * 1024
-            pace = Pace(self.period, time.monotonic())
+            pace = Pace(self.period, time.monotonic(), FIRST_LEVEL)
             t_sent = -1e9
             while True:
                 with self.new:
@@ -214,6 +231,14 @@ class LiveView:
                         queue = want
                     start = time.monotonic()
                     request.wfile.write(pack(jpeg, state))
+                    # let it arrive before the next one, which is then a new picture and not one that waited in
+                    # a queue. At full rate one may still be under way, or a long round trip would cost pictures.
+                    under_way = 0 if LEVELS[pace.level][2] else len(jpeg)
+                    while unsent(request.connection) > under_way:
+                        if (self.closing or time.monotonic() - start > SEND_LIMIT_S
+                                or request.connection.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR)):
+                            return                  # the page closed while this was under way, or it is gone
+                        time.sleep(0.003)
                     now = time.monotonic()
                     t_sent = t_taken
                     pace.sent(now - start, now)

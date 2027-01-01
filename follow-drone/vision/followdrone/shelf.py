@@ -49,6 +49,7 @@ class Shelf:
         self.numbers = whole[HEAD:HEAD + 2 * MOST_NUMBERS].reshape(2, MOST_NUMBERS)
         self.pictures = whole[HEAD + 2 * MOST_NUMBERS:].reshape(2, MOST_PICTURE)
         self.t_put = -1e9
+        self.failed = False
 
     # the side with the camera
     def watched(self, within_s: float = WATCHED_S) -> bool:
@@ -57,6 +58,10 @@ class Shelf:
     def due(self) -> bool:
         """Somebody is watching and it is time for the next picture."""
         return self.watched() and time.monotonic() - self.t_put > 0.7 / FPS
+
+    def rest(self, seconds: float = 5.0):
+        """Something went wrong: no pictures for a while."""
+        self.t_put = time.monotonic() + seconds
 
     def put(self, frame, state: dict):
         self.t_put = time.monotonic()
