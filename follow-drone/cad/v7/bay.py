@@ -133,7 +133,16 @@ def _rib(pts, x0, x1, out):
     return yz(pts, x0, x1).intersect(out)
 
 
-def tub():
+NUT_AF, NUT_CLEAR, BOLT_D = 5.5, 0.25, 3.3     # M3 nut across flats, room round it in total, through hole
+NUT_Z, NUT_TOP = Z_BOT + 1.6, 9.0            # the nut's seat; top of its pad
+
+
+def _hex(x, y, af):
+    r = af / math.sqrt(3); return [(x + r * math.cos(k * math.pi / 3), y + r * math.sin(k * math.pi / 3)) for k in range(6)]      # flats face left and right
+
+
+def tub(nuts=False):
+    """nuts=False: four M3x6 cut their own thread from below. nuts=True: through holes, and a pocket for a lock nut in each pad."""
     wl, fl, outl = _half_shell()
     outr = mir(outl)
     t = wl.union(fl); t = t.union(mir(t))
@@ -146,7 +155,7 @@ def tub():
         t = t.cut(xy([(a, -17.4), (a, -13.0), (b, -13.0), (b, -17.4)], 0, zf + 1, 1.0))
     # screw bosses, chamfered pads
     for x, y in SCREWS:
-        t = t.union(xy(octagon(x, y, 7.4), Z_BOT, 7.6))
+        t = t.union(xy(octagon(x, y, 9.4), Z_BOT, NUT_TOP) if nuts else xy(octagon(x, y, 7.4), Z_BOT, 7.6))
     # battery saddles
     for x in SADDLES:
         t = t.union(yz([(-6.6, Z_BOT), (-4.9, 6.2), (4.9, 6.2), (6.6, Z_BOT)], x - 3.2, x + 2.4))
@@ -195,7 +204,10 @@ def tub():
             t = t.union(w.intersect(xz(SIDE, -40, 40)))
         t = t.union(p)
     # ---- screw pilots last
-    for x, y in SCREWS:
+    for x, y in SCREWS if nuts else ():
+        t = t.cut(cq.Workplane("XY", origin=(x, y, 0)).circle(BOLT_D / 2).extrude(20)).cut(xy(_hex(x, y, NUT_AF + NUT_CLEAR), NUT_Z, 14.0))
+        t = t.cut(xy(_hex(x, y, NUT_AF + NUT_CLEAR), 13.99, 14.0).faces(">Z").workplane().circle(3.3).workplane(offset=3.0).circle(0.3).loft())      # the ribs over the right pads close again in a cone that prints
+    for x, y in () if nuts else SCREWS:
         t = t.cut(cq.Workplane("XY", origin=(x, y, Z_BOT - 1)).circle(PILOT / 2).extrude(4.6)).cut(
             cq.Workplane("XY", origin=(x, y, Z_BOT)).circle(1.7).workplane(offset=0.5).circle(PILOT / 2).loft())
     return t
