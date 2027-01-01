@@ -134,7 +134,11 @@ class RunLog:
               "want_vx", "want_vy", "want_vz", "want_yaw_rate", "battery_v",
               # loop_ms includes waiting for the camera; work_ms does not. age_ms is how old the
               # picture was when its command was ready, for a live camera.
-              "work_ms", "age_ms"]
+              "work_ms", "age_ms",
+              # the three parts of work_ms: reading the flight controller, the detector, and everything from
+              # the tracker to the command. stalled is 1 when the stall stop had taken over before this row.
+              # watch_ms is the longest the stall stop itself was held up; near 30 is normal.
+              "poll_ms", "detect_ms", "steer_ms", "stalled", "watch_ms"]
     FLUSH_S = 1.0                    # write to the card this often, so a power cut loses little
 
     def __init__(self, directory: str, enabled: bool = True):
@@ -184,7 +188,9 @@ class RunLog:
     def write(self, t, det: Optional[Detection], track: Optional[Track], cmd: Command, sent: bool, mode: str,
               loop_ms: float, state: str = "", lock: str = "", controller=None, attitude=None,
               alt_m: Optional[float] = None, n_tracks: int = 0, want: Optional[Command] = None,
-              battery_v: Optional[float] = None, work_ms: Optional[float] = None, age_ms: Optional[float] = None):
+              battery_v: Optional[float] = None, work_ms: Optional[float] = None, age_ms: Optional[float] = None,
+              poll_ms: Optional[float] = None, detect_ms: Optional[float] = None, steer_ms: Optional[float] = None,
+              stalled: bool = False, watch_ms: Optional[float] = None):
         if self.file is None:
             return
         f = lambda v: "" if v is None else f"{v:.3f}"
@@ -202,7 +208,7 @@ class RunLog:
             f(cmd.vx), f(cmd.vy), f(cmd.vz), f(cmd.yaw_rate), state, lock, int(sent), mode, f"{loop_ms:.2f}",
             f(want.vx if want else None), f(want.vy if want else None),
             f(want.vz if want else None), f(want.yaw_rate if want else None), f(battery_v),
-            f(work_ms), f(age_ms)])
+            f(work_ms), f(age_ms), f(poll_ms), f(detect_ms), f(steer_ms), int(stalled), f(watch_ms)])
 
     def close(self):
         if self.path is not None:
