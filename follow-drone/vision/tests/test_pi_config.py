@@ -93,8 +93,8 @@ def test_the_drone_stops_following_by_voltage_before_the_flight_controllers_fail
 @pytest.mark.parametrize("path", sorted(CONFIG.glob("pi5*.yaml")), ids=lambda p: p.name)
 def test_every_drone_config_keeps_the_limits(path):
     cfg = load_config(path)
-    # the backyard file alone may go lower, to stay below a one-storey roof; the reasons are in the file
-    lowest = 2.0 if path.name.startswith("pi5_backyard_follow") else 3.0
+    # the two backyard files alone may go lower, to stay below a one-storey roof; the reasons are in the first
+    lowest = 2.0 if path.name in ("pi5_backyard_follow.yaml", "pi5_backyard_follow_medium.yaml") else 3.0
     assert (cfg.behaviour.min_alt_m, cfg.behaviour.max_alt_m, cfg.follow.min_range_m) == (lowest, 20.0, 4.0)
     assert cfg.mavlink.heartbeat_timeout_s <= 2.5 and cfg.mavlink.height_timeout_s <= 1.0
     assert cfg.mavlink.live is False and cfg.hailo.timeout_ms <= 200
