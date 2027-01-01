@@ -192,8 +192,9 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
             lean_prev = lean
             tracks = tracker.update(dets, t, moved)        # smoothed, numbered, gaps bridged
             places.fly(getattr(vehicle, "velocity", None), dt)
-            track = selector.update(tracks, frame, t, partial(places.of, intr=intr, tilt_down_deg=cfg.camera.tilt_down_deg,
-                                                              att=lean), places.drone)      # the one target being followed, or None
+            metres = partial(controller.measured_m, intr=intr, frame_h=h, attitude=lean, alt_m=state.alt_m)
+            place = partial(places.of, intr=intr, tilt_down_deg=cfg.camera.tilt_down_deg, att=lean, distance=metres)
+            track = selector.update(tracks, frame, t, place, places.drone)      # the one target being followed, or None
             if judge is not None and selector.clear_view:
                 judge.observe(frame, track, selector.status, t)   # keep a clear picture of the target
             follow_cmd = controller.step(track, w, h, dt, lean, intr,

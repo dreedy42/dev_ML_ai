@@ -19,7 +19,7 @@ from __future__ import annotations
 import math
 from collections import deque
 from dataclasses import dataclass
-from typing import Optional
+from typing import Callable, Optional
 
 import numpy as np
 
@@ -98,13 +98,17 @@ class GroundPlaces:
         if velocity is not None:
             self.drone = self.drone + np.array(velocity[:2], dtype=float) * dt
 
-    def of(self, track, intr: Intrinsics, tilt_down_deg: float, att: Attitude) -> Optional[np.ndarray]:
-        """The place of a track, or None when its distance is not known."""
+    def of(self, track, intr: Intrinsics, tilt_down_deg: float, att: Attitude,
+           distance: Optional[Callable] = None) -> Optional[np.ndarray]:
+        """The place of a track, or None when its distance is not known.
+
+        distance(track, bearing) gives the metres along the ground. Without it they come from the size of the box."""
         if track.range_m is None:
             return None
         b = pixel_bearing(track.cx, track.cy, intr, tilt_down_deg, att)
         way = att.yaw + b.azimuth
-        return self.drone + ground_range(track.range_m, b) * np.array([math.cos(way), math.sin(way)])
+        metres = ground_range(track.range_m, b) if distance is None else distance(track, b)
+        return self.drone + metres * np.array([math.cos(way), math.sin(way)])
 
 
 # Rotation matrices: multiplying a direction by one of these turns it by angle a (radians) about
