@@ -12,6 +12,10 @@ extends: pi5_first_follow.yaml
 
 follow:
   target_range_m: 8.0
+  # On January 1 the drone rocked forward and back about once a second while the person stood still. It was matching a
+  # speed worked out from the angle to their head, which jumps when the drone tips, most of all when it flies low.
+  pace_slack: 0.1
+  pace_check_accel: 1.6
 
 behaviour:
   min_alt_m: 2.0
