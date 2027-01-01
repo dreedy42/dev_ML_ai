@@ -64,7 +64,7 @@ def test_the_top_speed_falls_with_the_gap_and_with_the_persons_speed():
     c = FollowController(CFG.follow, CFG.camera)
 
     def top(nearest, away):
-        c.nearest_m, c.turning_away = nearest, away
+        c.nearest_m, c.turning_away, c.box_away = nearest, away, away
         return c._top_speed()
     assert top(20.0, 3.0) == 3.0
     assert top(8.0, 3.0) == top(5.0, 3.0) == 1.5

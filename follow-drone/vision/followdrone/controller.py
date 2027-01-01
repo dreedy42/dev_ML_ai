@@ -141,6 +141,7 @@ class FollowController:
         self.head_motion = TargetMotion(cfg.pace_check_accel)   # by the head, smoothed until the jumps are gone
         self.box_m = 0.0                             # distance by the size of the box alone
         self.turning_head = TargetMotion(cfg.chase.turn_accel)
+        self.box_away = 0.0                          # the same by its box alone
         self.turning_away = 0.0                      # the target's speed away from the drone by that one
         self.was_held = False                        # the drone was told to stand still since the last step
         self.last_vx = 0.0                           # forward speed while the target was last seen
@@ -158,6 +159,7 @@ class FollowController:
         self.motion.reset()
         self.turning.reset()
         self.turning_head.reset()
+        self.box_away = 0.0
         self.box_motion.reset()
         self.head_motion.reset()
         self.turning_away = 0.0
@@ -190,6 +192,7 @@ class FollowController:
         quick_head = speed(self.turning_head, rel, max(0.03 * measured, 0.1))
         quick_box = speed(self.turning, box, max(0.03 * self.box_m, 0.1))
         self.turning_away = min(pace, max(quick_box, min(steady, quick_head) - slack))
+        self.box_away = min(pace, quick_box)
         return pace
 
     def _top_speed(self) -> float:
@@ -204,7 +207,10 @@ class FollowController:
         if c.near_limit <= 0:
             return top
         gap = 0.0 if self.nearest_m is None else max(self.nearest_m - self.cfg.target_range_m, 0.0)
-        return min(top, c.near_limit + c.limit_per_m * gap, self.turning_away + c.closing_limit + c.closing_per_m * gap)
+        closing = c.closing_limit + c.closing_per_m * gap
+        # The box alone may stop the chase, because braking tips the drone and then the head says nothing true for a
+        # moment. It may not send the drone backwards: legs that come back into sight look like a rush at the drone.
+        return min(top, c.near_limit + c.limit_per_m * gap, self.turning_away + closing, max(self.box_away + closing, 0.0))
 
     def _distance(self, track: Track, b: Bearing, intr: Intrinsics, frame_h: int, attitude: Attitude,
                   alt_m: Optional[float]) -> tuple:

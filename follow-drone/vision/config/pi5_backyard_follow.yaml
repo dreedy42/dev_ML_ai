@@ -15,14 +15,15 @@ follow:
   # On January 1 the drone rocked forward and back about once a second while the person stood still. It was matching a
   # speed worked out from the angle to their head, which jumps when the drone tips, most of all when it flies low.
   pace_slack: 0.1
+  pace_check_accel: 1.6
   forward:
-    kd: 0.05
+    kd: 0.15
     limit: 3.0              # m/s, only when the person is 7.5 m or more beyond the wanted distance, see chase
   chase:                    # a plain 3 m/s limit hits somebody who turns and runs back at the drone
     near_limit: 1.5
     limit_per_m: 0.2
     closing_limit: 0.6
-    closing_per_m: 0.15
+    closing_per_m: 0.05
     back_limit: 3.0         # backing away is what keeps it off somebody who runs at it. It cannot see behind itself
     brake: 3.0              # the flight controller brakes at 2.5 at most (WP_ACC)
 
