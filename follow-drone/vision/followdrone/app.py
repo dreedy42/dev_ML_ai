@@ -92,6 +92,10 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
     live = getattr(source, "live", False)   # a live camera can miss a picture; a file just ends
     t_last_frame = t_last_dets = time.monotonic()
     done_prev = None                        # when the last command went out
+    guard = None                            # in flight, the page only gets pictures while the loop keeps up
+    if live_view is not None and cfg.mavlink.live:
+        from .stream import FlightGuard
+        guard = FlightGuard(cfg.camera.fps)
 
     try:
         while True:
@@ -100,8 +104,10 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
             # 1. Get a picture. A file or a test scene that runs out ends the run. A live camera
             #    that misses a picture is given dropout_s to come back, with the drone told to
             #    hold still meanwhile, because one bad read should not end a flight.
-            streaming = live_view is not None and live_view.wants_frame()
-            source.want_view = streaming           # a camera that has a bigger picture to show copies it only then
+            streaming = (live_view is not None and (guard is None or guard.allows())
+                         and live_view.wants_frame())
+            # a camera that has a bigger picture to show copies it only then, and never while the code flies
+            source.want_view = streaming and guard is None
             frame, t = source.read()
             if frame is None:
                 patience = cfg.camera.dropout_s if stats.frames else cfg.camera.start_timeout_s
@@ -196,6 +202,11 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
             work_total += work_ms
             age_total += age_ms or 0.0
             fps = 0.9 * fps + 0.1 * (1000.0 / max(loop_ms, 0.01)) if fps else 1000.0 / max(loop_ms, 0.01)
+            if guard is not None and stats.frames > 2 * cfg.camera.fps:     # the first pictures are always slow
+                paused = guard.paused
+                guard.note(fps)
+                if guard.paused and not paused:
+                    warn(f"live page paused: the follow loop is at {fps:.0f} of {cfg.camera.fps:.0f} pictures a second")
             stats.frames += 1
             stats.detected += bool(dets)
             stats.tracked += track is not None
@@ -214,7 +225,7 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
             if people is not None:
                 numbers = people.update(tracks, track, selector.status in ("locked", "coasting", "looking"), frame, t)
             if streaming:                                  # before the overlay: the browser draws its own
-                bigger = getattr(source, "view", None)
+                bigger = getattr(source, "view", None) if guard is None else None
                 live_view.show(frame.copy() if bigger is None else bigger, live_state(
                     frame, intr, dets, tracks, track, shown, vehicle, behaviour,
                     selector.status, controller, lean, sent, fps, work_ms, age_ms, cfg, numbers))
@@ -283,7 +294,7 @@ def main(argv=None) -> int:
     p.add_argument("--no-display", action="store_true", help="run without a window")
     p.add_argument("--record", action="store_true", help="save the overlay video next to the log")
     p.add_argument("--stream", metavar="PORT", type=int, nargs="?", const=8080, help="show the picture live in a "
-                   "browser on the same network (default port 8080); for the bench, not with --live")
+                   "browser on the same network (default port 8080). With --live: the small picture, about 10 a second")
     p.add_argument("--max-frames", type=int, default=0, help="stop after this many frames")
     args = p.parse_args(argv)
 
@@ -313,14 +324,14 @@ def main(argv=None) -> int:
     if cfg.mavlink.live and not args.mavlink:
         print("--live needs --mavlink URL", file=sys.stderr)
         return 2
-    if cfg.mavlink.live and args.stream is not None:
-        print("--stream is for the bench: leave it out with --live", file=sys.stderr)
-        return 2
     if cfg.mavlink.live and cfg.selector.judge == "vlm":
         print("selector.judge: vlm can stop the follow loop while it answers: set it to none with --live", file=sys.stderr)
         return 2
     if cfg.mavlink.live:
         print("LIVE: velocity commands will be sent whenever the vehicle is in GUIDED mode.")
+        if args.stream is not None:
+            print("The live page runs as a flight stream: the small picture, about 10 a second, and none while "
+                  "the follow loop falls behind. It can freeze or lag at any time: the pilot watches the drone.")
 
     # a plain kill (pkill -f followdrone.app) ends the run as cleanly as Ctrl+C, so that a run left
     # in the background still finishes its video file. The same when the terminal or the SSH session goes
@@ -339,15 +350,18 @@ def main(argv=None) -> int:
         signal.signal(s, end_run)
     live_view = None
     if args.stream is not None:
-        from .stream import LiveView
+        from .stream import FLIGHT_FPS, LiveView
         try:
-            live_view = LiveView(args.stream, fps=cfg.camera.fps)
+            live_view = LiveView(args.stream, fps=min(cfg.camera.fps, FLIGHT_FPS) if cfg.mavlink.live else cfg.camera.fps)
         except (OSError, OverflowError) as e:
             print(f"cannot use port {args.stream} for the live page ({e}). Is another run still going? "
                   f"Another port: --stream 8081", file=sys.stderr)
             return 2
-        cfg.camera.view_size = (cfg.camera.view_size or cfg.camera.sensor_size
-                                or [2 * cfg.camera.width, 2 * cfg.camera.height])
+        if cfg.mavlink.live:
+            cfg.camera.view_size = None         # in flight only the follow code's own picture: no second one to copy
+        else:
+            cfg.camera.view_size = (cfg.camera.view_size or cfg.camera.sensor_size
+                                    or [2 * cfg.camera.width, 2 * cfg.camera.height])
         print(f"live view: http://{socket.gethostname()}.local:{live_view.port}", flush=True)
     try:
         stats = run(cfg, connect=bool(args.mavlink), display=not args.no_display, max_frames=args.max_frames,

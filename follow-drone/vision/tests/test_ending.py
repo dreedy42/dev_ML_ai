@@ -275,4 +275,9 @@ def test_a_port_in_use_is_explained(capsys, monkeypatch, tmp_path):
         port = str(s.getsockname()[1])
         assert app.main(["--source", "synthetic", "--no-display", "--stream", port]) == 2
     assert port in capsys.readouterr().err
-    assert app.main(["--live", "--mavlink", "tcp:127.0.0.1:1", "--stream", "0"]) == 2
+    # in flight too: a port in use stops the run before anything is flown
+    with socket.socket() as s:
+        s.bind(("0.0.0.0", 0))
+        s.listen()
+        port = str(s.getsockname()[1])
+        assert app.main(["--live", "--mavlink", "tcp:127.0.0.1:1", "--stream", port]) == 2

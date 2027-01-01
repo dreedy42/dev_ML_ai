@@ -1,6 +1,8 @@
 """Watch the run live in a browser on the same network: the picture, the tracking and the numbers.
 
-For the bench. The app refuses --stream together with --live, so nothing is streamed while the code flies.
+On the bench it shows everything. With --live (the code flying the drone) it runs as a flight stream:
+the follow code's own small picture only, at most FLIGHT_FPS a second, and none at all while the follow
+loop is falling behind the camera (FlightGuard). The page is for watching: the pilot watches the drone.
 
 The follow loop only leaves the newest picture and its numbers here, and only while somebody is
 watching. Turning the picture into a JPEG and sending it happens in the viewers' own threads, and the
@@ -71,6 +73,35 @@ class Pace:
         elif self.level and now - self.since > self.wait:
             self.level -= 1
             self.since = now
+
+
+FLIGHT_FPS = 10.0       # about how many pictures a second the page gets while the code flies the drone (up to 14)
+
+
+class FlightGuard:
+    """In flight the follow loop comes first: the page only gets pictures while the loop keeps up.
+
+    Feed it the loop's rate after every picture. It pauses the page when the rate falls below `pause`
+    of the camera's, and lets it go on once the rate is back above `resume`. Sending the page its
+    pictures costs the loop a copy and some numbers per picture; if even that is too much, the page
+    waits, not the drone.
+    """
+
+    def __init__(self, camera_fps: float, pause: float = 0.85, resume: float = 0.92):
+        self.camera_fps = camera_fps
+        self.pause, self.resume = pause, resume
+        self.paused = False
+        self.times_paused = 0
+
+    def note(self, loop_fps: float):
+        if not self.paused and loop_fps < self.pause * self.camera_fps:
+            self.paused = True
+            self.times_paused += 1
+        elif self.paused and loop_fps >= self.resume * self.camera_fps:
+            self.paused = False
+
+    def allows(self) -> bool:
+        return not self.paused
 
 
 class LiveView:

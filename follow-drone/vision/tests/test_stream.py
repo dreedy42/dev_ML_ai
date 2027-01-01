@@ -1,9 +1,11 @@
-"""The live view: pictures reach a browser, cost nothing when nobody watches, and never run with --live."""
+"""The live view: pictures reach a browser and cost nothing when nobody watches. With --live it is a flight
+stream: the small picture, about 10 a second, and none while the follow loop falls behind."""
 import json
 import re
 import struct
 import threading
 import time
+import types
 import urllib.request
 
 import cv2
@@ -13,7 +15,7 @@ import pytest
 from followdrone.app import main, run
 from followdrone.config import Config
 from followdrone.detector import Detection
-from followdrone.stream import LEVELS, LiveView, Pace, level_period, send_buffer
+from followdrone.stream import FLIGHT_FPS, LEVELS, FlightGuard, LiveView, Pace, level_period, send_buffer
 from followdrone.telemetry import unsure
 from followdrone.tracker import MultiTracker
 
@@ -78,10 +80,89 @@ def test_a_browser_sees_the_run_and_nothing_is_drawn_without_a_viewer(tmp_path):
         view.close()
 
 
-def test_the_stream_is_refused_when_commands_are_live(capsys):
-    assert main(["--live", "--mavlink", "udp:127.0.0.1:1", "--stream", "--no-display"]) == 2
-    assert "bench" in capsys.readouterr().err
+def test_with_live_the_stream_runs_as_a_flight_stream(monkeypatch, capsys):
+    got = {}
 
+    def fake_run(cfg, **kw):
+        got.update(cfg=cfg, view=kw["live_view"])
+        from followdrone.app import RunStats
+        return RunStats()
+
+    monkeypatch.setattr("followdrone.app.run", fake_run)
+    assert main(["--live", "--mavlink", "udp:127.0.0.1:1", "--stream", "0", "--no-display"]) == 0
+    assert got["view"].period == pytest.approx(1 / FLIGHT_FPS)
+    assert got["cfg"].camera.view_size is None              # no big second picture to copy in flight
+    assert "pilot watches the drone" in capsys.readouterr().out
+
+
+def test_the_flight_guard_pauses_the_page_while_the_loop_falls_behind():
+    guard = FlightGuard(40.0)
+    guard.note(39.0)
+    assert guard.allows()
+    guard.note(33.0)                                         # below 85 % of the camera's rate
+    assert not guard.allows()
+    guard.note(36.0)                                         # not yet back above 92 %
+    assert not guard.allows()
+    guard.note(37.5)
+    assert guard.allows() and guard.times_paused == 1
+
+
+class Watching:
+    """A page that always wants a picture, and notes what it was given."""
+
+    def __init__(self):
+        self.shown = []
+
+    def wants_frame(self):
+        return True
+
+    def show(self, frame, state=None):
+        self.shown.append(frame.shape)
+
+    def let_go(self):
+        pass
+
+
+class Blank:
+    live = False
+
+    def __init__(self, n):
+        self.i, self.n, self.asked_view = -1, n, []
+
+    def read(self):
+        self.i += 1
+        self.asked_view.append(self.want_view)
+        return (None if self.i >= self.n else np.zeros((480, 640, 3), np.uint8)), self.i / 30
+
+    def release(self):
+        pass
+
+
+def flight_run(monkeypatch, detect_s):
+    cfg = Config()
+    cfg.log.csv = False
+    cfg.mavlink.live = True
+    cfg.camera.fps = 30.0
+
+    def detect_all(frame):
+        time.sleep(detect_s)
+        return []
+
+    monkeypatch.setattr("followdrone.app.make_detector", lambda *a: types.SimpleNamespace(detect_all=detect_all))
+    view, src = Watching(), Blank(150)
+    run(cfg, display=False, source=src, live_view=view)
+    return view, src
+
+
+def test_in_flight_the_page_gets_the_small_picture_while_the_loop_keeps_up(monkeypatch):
+    view, src = flight_run(monkeypatch, 0.0)
+    assert len(view.shown) >= 140 and set(view.shown) == {(480, 640, 3)}
+    assert not any(src.asked_view)                           # the camera is never asked for its big picture
+
+
+def test_in_flight_a_loop_that_falls_behind_stops_the_page(monkeypatch):
+    view, _src = flight_run(monkeypatch, 0.045)              # about 20 pictures a second against a camera at 30
+    assert len(view.shown) <= 70                             # only the first two seconds, before the guard looks
 
 def test_two_viewers_share_one_jpeg():
     view = LiveView(port=0, host="127.0.0.1")
