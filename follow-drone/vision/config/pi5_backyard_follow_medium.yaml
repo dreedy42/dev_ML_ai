@@ -1,0 +1,19 @@
+# pi5_backyard_follow.yaml with the larger network, YOLOv8m, at 30 pictures a second instead of 40. Nothing else differs.
+# Run with:  python3 -m followdrone.app --config config/pi5_backyard_follow_medium.yaml --no-display --mavlink /dev/ttyAMA0 --live
+# UNTESTED in flight. To go back to YOLOv8s, start pi5_backyard_follow.yaml again.
+#
+# On the Pi (1 January 2027) YOLOv8m took 28.6 ms per picture and YOLOv8s 21.4 ms. 40 a second leaves 25 ms, 30 leaves 33.
+# In 397 aerial photos on the chip it found the person in 66 %, YOLOv8s in 57 %. In the simulator it followed as well
+# as YOLOv8s at 40, not better. If the log's loop_ms is often above 34, the Pi cannot keep up: go back.
+
+extends: pi5_backyard_follow.yaml
+
+camera:
+  fps: 30
+
+detector:
+  yolo:
+    model: /usr/share/hailo-models/yolov8m_h10.hef      # installed by hailo-h10-all
+
+mavlink:
+  rate_hz: 30        # one command per picture
