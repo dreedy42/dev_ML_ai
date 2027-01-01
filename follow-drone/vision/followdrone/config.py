@@ -119,6 +119,18 @@ class SelectorConfig:
     reacquire_gate: float = 2.0     # with no appearance model: box sizes from where it was last seen
     audit_s: float = 0.7            # a locked track that stops looking like the target for this long is dropped
     audit_slack: float = 0.1        # how far below min_similarity the locked track may fall before that counts
+    reid: str = "none"              # none | hailo: a re-identification network in the background, on top of the colour
+                                    # check (see reid.py and hailo.reid_model). NOT TRIED ON THE PI
+    reid_same: float = 0.7          # likeness from which it is the target, and up to which it is somebody else (-1..1).
+    reid_other: float = 0.45        # Between the two the colour check decides alone. BOTH ARE GUESSES
+    reid_colour_share: float = 0.0  # 0..1: how much of that likeness is the colour check's
+    reid_votes: int = 2             # looks needed to be certain of the target again, or to let somebody ruled out back in
+    reid_drop_votes: int = 3        # looks needed to let go of the one being followed (3 at most). 0: never
+    reid_min_views: int = 3         # no verdict before this many views of the target have been kept
+    reid_max_views: int = 8
+    reid_learn_s: float = 1.0       # time between views to keep
+    reid_doubt_s: float = 0.1       # time between looks at the same person while there is doubt
+    reid_min_height_px: int = 40    # a smaller person is not looked at. A guess: about 16 m away
 
 
 @dataclass
@@ -215,6 +227,7 @@ class HailoConfig:
     vlm_max_age_s: float = 3.0      # an answer older than this is thrown away: the scene has moved on
     vlm_min_interval_s: float = 1.0 # never ask the VLM more often than this
     vlm_max_tokens: int = 8         # the answer is one number; a short limit keeps it quick
+    reid_model: str = ""            # re-identification .hef, for selector.reid: hailo
     timeout_ms: int = 200           # longest wait for one YOLO or CLIP inference (about 30 ms); no command goes out meanwhile
 
 

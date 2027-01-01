@@ -12,6 +12,8 @@ swap to somebody else because they walked past. The selector:
        ties through `resolve`;
     4. keeps checking that the track it is following still looks like the target, and drops
        it if it has drifted on to somebody else;
+       With a re-identification network (reid.py) running in the background, its answer is added
+       to both checks when there is one in time;
     5. gives up after `reacquire_s`. It does not then pick a new person by itself: releasing
        the lock (the pilot switching into GUIDED again) is what starts a new lock.
 """
@@ -38,10 +40,12 @@ LOOK_ALIKE_REACH = 2.0      # somebody who looks the same makes the choice a tie
 
 class TargetSelector:
     def __init__(self, cfg: SelectorConfig, appearance=None,
-                 resolve: Optional[Callable[[object, List[Track], Optional[np.ndarray]], Optional[int]]] = None):
+                 resolve: Optional[Callable[[object, List[Track], Optional[np.ndarray]], Optional[int]]] = None,
+                 reid=None):
         self.cfg = cfg
         self.appearance = appearance
         self.resolve = resolve          # called with (frame, candidates, template) when the choice is a tie
+        self.reid = reid                # a reid.Reid, or None. It can only answer None, True or False, and never waits
         self.release()
 
     def release(self):
@@ -64,12 +68,17 @@ class TargetSelector:
         self.doubt_at: Optional[float] = None   # the last such view
         self.gave_up = False
         self.status = "no target"
+        self.alike: Optional[float] = None      # how much the followed track looked like the target when last checked
+        if self.reid is not None:
+            self.reid.release()
 
     # ------------------------------------------------------------------ the three situations
     def update(self, tracks: List[Track], frame, t: float,
                place: Optional[Callable[[Track], Optional[np.ndarray]]] = None, drone=None) -> Optional[Track]:
         """place(track) gives where a track stands on the ground, and drone is where the drone is, both in metres.
         Without them a lost target is recognised by its looks alone."""
+        if self.reid is not None:
+            self.reid.notice(tracks, self.locked_id, self.alike)
         target = self._choose(tracks, frame, t, place, drone)
         if target is not None and not target.coasting and place is not None:
             self.seen_at = t
@@ -77,6 +86,11 @@ class TargetSelector:
             # a doubtful view may be of somebody else, and then the real one would be refused for standing elsewhere
             if where is not None and (self.last_place is None or self.clear_view and t - self.back_at >= SETTLE_S):
                 self.last_place = (t, where, np.array(drone, dtype=float))
+        if self.reid is not None:
+            lost = [k for k in tracks if (k.id not in self.beside or k.id in self.reid.maybe)
+                    and self._can_be_there(k, t, place, LOOK_ALIKE_REACH)] if self.seeking and not self.gave_up else []
+            if target is not None or lost:
+                self.reid.look(frame, target, self.clear_view, lost, t)
         return target
 
     def _can_be_there(self, track: Track, t: float, place, reach: float = 1.0) -> bool:
@@ -115,7 +129,8 @@ class TargetSelector:
             elsewhere = (target is not None and not target.coasting and t - self.back_at < SETTLE_S
                          and not self._can_be_there(target, t, place))
             if target is not None and not elsewhere and (
-                    target.coasting or self._still_the_target(frame, target, tracks, t)):
+                    target.coasting or self._still_the_target(frame, target, tracks, t)
+                    and not self._ruled_out(target, self.alike, self.cfg.reid_drop_votes)):
                 self.last, self.lost_since = target, None
                 self._note_neighbours(target, tracks)
                 self.status = "coasting" if target.coasting else "locked"
@@ -123,16 +138,22 @@ class TargetSelector:
             if target is not None:
                 # the track is alive but has drifted on to somebody else
                 self.beside -= self.crossed     # the two may have swapped, so the one it met may be the target
+                self.clear_view = False
             self.matched = (None, 0)
             self.locked_id, self.seeking, self.lost_since, self.doubt_s = None, True, t, 0.0
-            self.doubt_at, self.back_at = None, -math.inf
+            self.doubt_at, self.back_at, self.alike = None, -math.inf, None
 
         # situation 2: the target's track is gone. Wait for a new track that looks like it,
         # for up to reacquire_s, then give up
         if self.seeking:
+            if self.reid is not None:
+                # When two tracks swap and the target's old one then ends, the target is among those ruled out.
+                # Only re-ID can tell it from somebody who just walked in front.
+                self.beside -= {i for i in self.beside & self.reid.maybe if self.reid.says(i, None, self.cfg.reid_votes)}
             # somebody seen for a moment where the target was may be it coming back: wait a little longer, once over
             if place is not None and any(not k.coasting and k.id not in self.beside and self._can_be_there(k, t, place)
-                                         and not self._looks_different(frame, k) for k in tracks):
+                                         and not self._looks_different(frame, k) and not self._ruled_out(k)
+                                         for k in tracks):
                 self.glimpsed = t
             waited = t - max(self.lost_since, self.glimpsed)
             if self.gave_up or waited > self.cfg.reacquire_s or t - self.lost_since > 2 * self.cfg.reacquire_s:
@@ -204,7 +225,7 @@ class TargetSelector:
             self.template = self.first_look = sig
             self.clear_view = True
             return True
-        alike = self._alike(sig)
+        alike = self.alike = self._alike(sig)
         if alike >= self.cfg.min_similarity - self.cfg.audit_slack:
             self.doubt_s, self.doubt_at = 0.0, None
             if alike >= self.cfg.min_similarity:        # a doubtful view must not teach us a new look
@@ -227,6 +248,19 @@ class TargetSelector:
             return False
         sig = self.appearance.embed(frame, track.box)
         return sig is not None and self._alike(sig) < self.cfg.min_similarity - self.cfg.audit_slack
+
+    def _ruled_out(self, track: Track, colour: Optional[float] = None, votes: int = 1) -> bool:
+        """Re-ID says that this is somebody else."""
+        return self.reid is not None and self.reid.says(track.id, colour, votes) is False
+
+    def _told_apart(self, scored: list) -> list:
+        """Look-alikes as re-ID sees them. Unchanged unless it knows something; empty when the best one is somebody else."""
+        said = {i: self.reid.says(i, s) for s, i, _k in scored}
+        alike = [x for x in scored if x[0] >= self.cfg.min_similarity]
+        same = [x for x in alike if said[x[1]]]
+        if len(same) == 1 and all(said[x[1]] is False for x in alike if x is not same[0]):
+            return same
+        return [] if said[scored[0][1]] is False else scored
 
     def _recognise(self, candidates: List[Track], frame, allowed: Callable[[Track], bool]) -> Optional[Track]:
         if not candidates:
@@ -252,6 +286,11 @@ class TargetSelector:
         scored.sort(reverse=True)
         if not scored:
             return None                 # nothing to judge on this picture (a model that skips frames)
+        if self.reid is not None:
+            scored = self._told_apart(scored)
+            if not scored:
+                self.matched = (None, 0)
+                return None
         if scored[0][0] < self.cfg.min_similarity:
             self.matched = (None, 0)
             return None
