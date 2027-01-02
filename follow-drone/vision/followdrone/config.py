@@ -120,7 +120,7 @@ class SelectorConfig:
     audit_s: float = 0.7            # a locked track that stops looking like the target for this long is dropped
     audit_slack: float = 0.1        # how far below min_similarity the locked track may fall before that counts
     reid: str = "none"              # none | hailo: a re-identification network in the background, on top of the colour
-                                    # check (see reid.py and hailo.reid_model). NOT TRIED ON THE PI
+                                    # check (see reid.py and hailo.reid_model). NOT FLOWN
     # Both limits are for repvgg_a0_person_reid_512 and must be set again for another network. On 40 people they were not
     # set on, in daylight at 12 to 19 m: 82 % of the views of the target count as the target and under 1 % as somebody
     # else; of other people 3 % and 68 %.

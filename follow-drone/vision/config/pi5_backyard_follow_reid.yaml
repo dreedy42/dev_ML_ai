@@ -1,5 +1,5 @@
 # pi5_backyard_follow_medium.yaml with re-ID: a second network on the AI HAT that recognises the walker after a loss.
-# NOT TRIED ON THE PI AND NOT FLOWN. First, props off:  python3 scripts/bench_reid.py models/repvgg_a0_person_reid_512.hef
+# NOT FLOWN. On the Pi, props off, YOLOv8m kept 30 pictures a second beside it (scripts/bench_reid.py).
 # The network has to be downloaded first, see "Re-ID" in HAILO.md. Without the file the program warns and goes on with
 # the colour check alone.
 

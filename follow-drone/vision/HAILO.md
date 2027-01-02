@@ -130,7 +130,7 @@ CLIP scores two *different* people much higher than the colour fingerprint does,
 `selector.reid: hailo` adds a small network trained to recognise people (`followdrone/reid.py`). It keeps up to eight
 views of the walker while they are in plain sight. After a loss, or when somebody has touched them, it compares whoever
 is there with those views. The loop never waits for it: with no answer, the colour check decides as before.
-`config/pi5_backyard_follow_reid.yaml` turns it on. **Not tried on the Pi and not flown.**
+`config/pi5_backyard_follow_reid.yaml` turns it on. **Not flown.**
 
 Get the network once. Release 5.1.0 is the one that matches the Pi's 5.1.1:
 
@@ -148,6 +148,20 @@ back with others about. "First choice" is how often the right person was the mos
 | very dark, 54 px | 57 % | 50 % | 64 % |
 | smeared over 11 px, 54 px | 54 % | 53 % | 40 % |
 | from a drone high up, 31 px, 20 people | 62 % | 45 % | 76 % |
+
+On the Pi (2 January 2027, props off, `scripts/bench_reid.py`, with YOLOv8m at 30 pictures a second), in ms:
+
+| Looks a second | YOLO middle / 95 % / 99 % | Answer after | Pictures a second |
+|---|---|---|---|
+| none | 28.1 / 28.5 / 28.7 | | 29.79, and 29.33 at the end |
+| repvgg_a0, 1 | 28.1 / 28.7 / 30.4 | 6 | 29.93 |
+| repvgg_a0, 10 | 28.2 / 30.5 / 30.8 | 6 | 30.00 |
+| repvgg_a0, 30 | 30.2 / 30.9 / 31.1 | 6 | 29.66 |
+| osnet_x1_0, 10 | 28.2 / 30.3 / 30.7 | 9 | 29.32 |
+
+A look costs the picture it meets about 2 ms. Re-ID takes one look a second while all is well and up to ten while there
+is doubt. The runs differ among themselves by more than most of these rows, and a whole follow flight leaves only about
+2 ms to spare, so watch `work_ms` in the first logs.
 
 - It is no better than the colours in the dark and when the picture is smeared, so such pictures are skipped
   (`reid_min_light`, and `SHARP` in reid.py).
