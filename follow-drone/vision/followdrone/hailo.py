@@ -24,6 +24,9 @@ from typing import Dict, Optional
 
 import numpy as np
 
+from .blackbox import BOXES, CHIP, mark
+
+
 class ChipError(RuntimeError):
     """The AI HAT failed or did not answer in time. The follow loop holds still and tries the next picture."""
 
@@ -149,10 +152,12 @@ class HailoNetwork:
                 bindings.output(name).set_buffer(buf)
                 buffers[name] = buf
             # new buffers every time: after a timeout the chip may still write into the old ones
+            mark(CHIP)                          # for the flight logger: waiting for the chip from here
             try:
                 self._configured.run([bindings], self.timeout_ms if self._ran else max(self.timeout_ms, 1000))
             except self._error as e:
                 raise ChipError(f"{type(e).__name__}: {e}") from e
+            mark(BOXES)
             self._ran = True
             return {name: bindings.output(name).get_buffer() for name in self.output_names}
 
