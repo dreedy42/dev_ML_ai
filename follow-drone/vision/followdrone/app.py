@@ -25,6 +25,7 @@ from .controller import Command, FollowController
 from .detector import make_detector
 from .geometry import GroundPlaces, pixel_after_turn
 from .hailo import ChipError
+from .height import HeightCheck
 from .judge import make_judge
 from .mavlink_io import open_vehicle
 from .people import People
@@ -98,6 +99,7 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
     selector = TargetSelector(cfg.selector, make_appearance(cfg.selector.appearance, cfg.hailo), resolve=judge)
     controller = FollowController(cfg.follow, cfg.camera)
     behaviour = Behaviour(cfg.behaviour)
+    height = HeightCheck(cfg.height, cfg.camera.tilt_down_deg, cfg.follow.person_height_m, warn)
     places = GroundPlaces()
     numbering = live_view is not None or display or cfg.log.video
     people = People() if numbering or shelf is not None else None       # numbers for people to read
@@ -158,6 +160,7 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
                     judge.reset()
                 controller.reset()
                 behaviour.reset()
+                height.reset()
 
             elif selector.gave_up and (state.mode == "DRY-RUN" or (state.mode not in ("GUIDED", "SIM")
                                                                         and cfg.behaviour.relock_on_guided)):
@@ -206,6 +209,9 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
             follow_cmd = controller.step(track, w, h, dt, lean, intr,
                                          getattr(vehicle, "velocity", None), state.alt_m,
                                          vehicle.attitude.yaw, age_s)       # the speeds that would follow it
+            height.look(track, intr, h, lean, state.alt_m, t)
+            if behaviour.state == FOLLOW and state.mode in ("GUIDED", "SIM"):
+                follow_cmd = height.climb(follow_cmd, dt)          # lower than it thinks: climb back slowly
             azimuth = controller.bearing.azimuth if controller.bearing is not None else None
             cmd = behaviour.step(follow_cmd, track is not None, selector.gave_up, azimuth,
                                  state, t, dt)             # follow, search or hold, inside the limits
@@ -241,7 +247,8 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
             log.write(t, det, track, cmd, sent, vehicle.mode, loop_ms, behaviour.state, selector.status,
                       controller, lean, state.alt_m, len(tracks), want, state.battery_v,
                       work_ms, age_ms, (polled - got) * 1000.0, (seen - polled) * 1000.0, (done - seen) * 1000.0,
-                      stalled, vehicle.take_watch_gap() * 1000.0 if hasattr(vehicle, "take_watch_gap") else None)
+                      stalled, vehicle.take_watch_gap() * 1000.0 if hasattr(vehicle, "take_watch_gap") else None,
+                      height.seen_m)
             if on_frame is not None:
                 on_frame(source, det, track, cmd)
 
