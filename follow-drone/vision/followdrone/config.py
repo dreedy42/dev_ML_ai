@@ -224,7 +224,8 @@ class ObstacleConfig:
     enabled: bool = False
     act: bool = True                # False: measure and log only, the drone flies as if this were off
     model: str = "models/scdepthv3.hef"     # the depth network for the AI HAT+ 2
-    every_n: int = 8                # look on every Nth picture: 8 is almost four times a second. Each look keeps the chip from YOLO for 11 ms
+    every_n: int = 10               # look on every Nth picture: 10 is three times a second. Each look keeps the chip from
+                                    # YOLO for 11 ms, and YOLOv8m leaves about 2 ms per picture to catch up
     margin_m: float = 2.2           # stop with the drone's centre this far away. The propellers reach 0.35 m out, and the
                                     # network can read a near thing 1 m too far
     half_width_m: float = 0.8       # half the width of the path that must be free
@@ -232,7 +233,7 @@ class ObstacleConfig:
     range_m: float = 10.0           # farther than this, what the network says is not worth keeping
     unsure: float = 0.25            # share of a distance that is left open: free is only marked up to this much before it
     brake: float = 1.5              # m/s2 counted on for stopping; the flight controller can do 2.5 (WP_ACC)
-    react_s: float = 0.75           # from something coming into view to the drone starting to brake
+    react_s: float = 0.8            # from something coming into view to the drone starting to brake
     blind_speed: float = 0.5        # m/s forward while there is no fresh measurement. 0 when pictures do come but
                                     # show no ground: then it may be right in front of something
     max_age_s: float = 0.7          # a measurement older than this is not fresh

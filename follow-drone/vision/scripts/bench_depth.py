@@ -4,8 +4,8 @@
     python3 scripts/bench_depth.py --every 6,8,10       # which pace the Pi can keep up with; half a minute more for each
 
 Nothing is sent: the flight controller is not even connected. Camera and chip are the real ones, and the loop runs
-without the network, with it, and both once more. The network looks at every eighth picture or so, as in flight. Its answer is then
-swapped for level ground with a wall, so that the Pi has its full share of work wherever the camera points. So this
+without the network, with it, and both once more. 3 ms of work are added to every picture, about what steering after a person in view costs.
+The network's answer is swapped for level ground with a wall, so that the Pi has its full share of work wherever the camera points. So this
 says nothing about distances: scripts/check_depth.py is for that.
 """
 import argparse
@@ -62,7 +62,7 @@ class Timed:
         return None if self.net.ready() is None else self.answer.copy()
 
 
-def child(config, folder, frames, every):
+def child(config, folder, frames, every, load_ms):
     limit = 30 + frames / 15                        # after this long it says where it hangs, and ends
     faulthandler.dump_traceback_later(limit, exit=True)
     from followdrone import app, obstacles
@@ -75,17 +75,23 @@ def child(config, folder, frames, every):
     cfg.log.dir, cfg.log.csv, cfg.log.video = folder, True, False
     nets = []
     app.make_depth = lambda o, h: nets.append(Timed(obstacles.make_depth(o, h), floor_and_wall(cfg))) or nets[0]
+
+    def work(*_):                                   # what steering after a person would cost
+        end = time.perf_counter() + load_ms / 1000.0
+        while time.perf_counter() < end:
+            pass
     vehicle = DryRunVehicle()
     vehicle.alt_m = HEIGHT_M
-    app.run(cfg, connect=False, display=False, max_frames=frames, source=open_source(cfg.camera), vehicle=vehicle)
+    app.run(cfg, connect=False, display=False, max_frames=frames, source=open_source(cfg.camera), vehicle=vehicle,
+            on_frame=work)
     print(f"{time.strftime('%T')} the loop has ended, closing the chip", flush=True)
     if every:
         pathlib.Path(folder, "depth.json").write_text(json.dumps({"took": nets[0].took, "failed": nets[0].failed}))
 
 
-def one_run(config, folder, frames, every):
+def one_run(config, folder, frames, every, load_ms):
     """Numbers of one run in a process of its own, leaving out the first two seconds."""
-    job = json.dumps([config, folder, frames, every])
+    job = json.dumps([config, folder, frames, every, load_ms])
     said = pathlib.Path(folder, "said.txt")
     with said.open("w") as f:                       # a file, so that nothing is lost when it hangs
         code = subprocess.run([sys.executable, "-u", __file__, "--child", job], stdout=f, stderr=f, cwd=ROOT).returncode
@@ -122,6 +128,7 @@ def main():
     p.add_argument("--config", default="config/pi5_backyard_follow_obstacles.yaml")
     p.add_argument("--frames", type=int, default=900, help="pictures in each run")
     p.add_argument("--every", help="paces to try, such as 5,6,8 (default: the one in the settings)")
+    p.add_argument("--load-ms", type=float, default=3.0, help="extra work per picture, as with a person in view")
     p.add_argument("--child", help=argparse.SUPPRESS)
     args = p.parse_args()
     if args.child:
@@ -134,7 +141,7 @@ def main():
         for i, n in enumerate(list(runs) * (2 if len(every) == 1 else 1)):
             folder = pathlib.Path(tmp, str(i))
             folder.mkdir()
-            r = one_run(args.config, str(folder), args.frames, n)
+            r = one_run(args.config, str(folder), args.frames, n, args.load_ms)
             runs[n].append(r)
             print(f"{f'every {n}' if n else 'without'}  {r['rate']:.2f} pictures a second, {r['missed']:.1f} % came more than 50 ms "
                   f"after the last, longest {r['longest']:.0f} ms; work per picture ms: "

@@ -288,7 +288,7 @@ def test_it_backs_freely_along_the_way_it_came():
 def test_the_room_says_when_it_was_measured_and_stays_unknown_behind():
     guard = guard_with(lambda: answer(3.5, 6.0), back_blind_m=0.0)
     fly(guard, 1.0)
-    assert 0.7 < guard.room.t < 1.0 and guard.room.room_behind_m is None
+    assert 0.6 < guard.room.t < 1.0 and guard.room.room_behind_m is None
     assert Room() == Room(None, None, -1e9)
 
 
@@ -311,11 +311,11 @@ def follow_towards_a_wall(monkeypatch, enabled, act=True):
 
 def test_the_loop_stops_at_a_wall_and_without_the_setting_it_does_not(monkeypatch):
     north, nets, _ = follow_towards_a_wall(monkeypatch, True)
-    assert -4.0 < north < -0.8 and nets[0].closed and nets[0].started > 50
+    assert -4.0 < north < -0.8 and nets[0].closed and nets[0].started > 40
     north, nets, off = follow_towards_a_wall(monkeypatch, False)
     assert north > 0.2 and not nets
     north, nets, watching = follow_towards_a_wall(monkeypatch, True, act=False)
-    assert watching == off and nets[0].started > 50
+    assert watching == off and nets[0].started > 40
 
 
 class FakeNetwork:
