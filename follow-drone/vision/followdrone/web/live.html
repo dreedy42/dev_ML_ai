@@ -395,6 +395,7 @@ function verdict(s) {                              // [words, colour, explanatio
   if (s.target && s.target.seen) return ["Locked on", "green", `${who[0].toUpperCase() + who.slice(1)} ${held}, tracked for ${time(s.target.age_s)}`];
   if (s.target) return ["Predicting", "yellow", `${who[0].toUpperCase() + who.slice(1)} ${held} is hidden right now`];
   if (s.lock === "looking") return ["Looking again", "yellow", `Lost the ${who}, waiting for the same one`];
+  if (s.lock === "waiting") return ["Lost", "yellow", `Holding still until the same ${who} is back`];
   if (s.lock === "gave up") return ["Lost", "yellow", `The ${who} did not come back`];
   if (s.tracks.length) return ["Picking a target", "", s.tracks.length + " in view"];
   if (maybes.length) return [s.set.person ? "Maybe a person" : "Maybe a target", "yellow", "Not sure enough to follow"];

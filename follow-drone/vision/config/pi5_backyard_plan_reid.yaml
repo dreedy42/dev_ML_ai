@@ -5,6 +5,7 @@ extends: pi5_backyard_plan_medium.yaml
 
 selector:
   reid: hailo
+  reid_wait_s: 30.0       # as in pi5_backyard_follow_reid.yaml
 
 hailo:
   reid_model: models/repvgg_a0_person_reid_512.hef
