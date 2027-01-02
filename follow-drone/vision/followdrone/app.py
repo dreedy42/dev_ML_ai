@@ -28,7 +28,9 @@ from .hailo import ChipError
 from .height import HeightCheck
 from .judge import make_judge
 from .mavlink_io import open_vehicle
+from .corrections import Corrections, file_beside
 from .people import People
+from .reid import make_reid
 from .selector import TargetSelector
 from .telemetry import RunLog, draw_overlay, live_state
 from .tracker import MultiTracker
@@ -81,6 +83,17 @@ def claim_camera():
         return None
 
 
+def open_reid(cfg: Config):
+    """The re-ID network, or None. One that will not load is no reason not to fly: the colour check is still there."""
+    try:
+        return make_reid(cfg.selector, cfg.hailo)
+    except ValueError:                          # a mistake in the settings
+        raise
+    except Exception as e:
+        warn(f"re-ID did not start ({type(e).__name__}: {e}), going on with the colour check alone")
+        return None
+
+
 def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: int = 0,
         on_frame=None, source=None, vehicle=None, live_view=None, shelf=None, handle=None) -> RunStats:
     """Run the loop until the source ends, max_frames is reached or the user presses q.
@@ -90,14 +103,15 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
     source and vehicle can be given directly; the simulation does that.
     live_view, if given, is a stream.LiveView that shows the run in a browser.
     shelf, if given, is a shelf.Shelf where pictures are left for the live page, a program of its own.
-    handle(message), if given, answers the corrections and notes from the live page (say.py). It must be quick.
+    handle(message), if given, answers what is said on the live page (say.py) instead of corrections.Corrections.
     """
     source = source or open_source(cfg.camera)
     intr = Intrinsics.from_config(cfg.camera)
     detector = make_detector(cfg.detector, intr, cfg.hailo.timeout_ms)
     tracker = MultiTracker(cfg.tracker)
     judge = make_judge(cfg.selector.judge, cfg.hailo)        # None unless a VLM settles look-alike ties
-    selector = TargetSelector(cfg.selector, make_appearance(cfg.selector.appearance, cfg.hailo), resolve=judge)
+    reid = open_reid(cfg)
+    selector = TargetSelector(cfg.selector, make_appearance(cfg.selector.appearance, cfg.hailo), resolve=judge, reid=reid)
     controller = FollowController(cfg.follow, cfg.camera)
     behaviour = Behaviour(cfg.behaviour)
     height = HeightCheck(cfg.height, cfg.camera.tilt_down_deg, cfg.follow.person_height_m, warn)
@@ -106,6 +120,8 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
     people = People() if numbering or shelf is not None else None       # numbers for people to read
     vehicle = vehicle or open_vehicle(cfg.mavlink, connect)
     log = RunLog(cfg.log.dir, cfg.log.csv)
+    corrections = Corrections(selector, file_beside(log.path, cfg.log.dir), cfg.mavlink.live)     # from the live page
+    handle = handle or corrections.handle
     writer = None
     stats = RunStats()
     t_prev = None
@@ -163,8 +179,8 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
                 behaviour.reset()
                 height.reset()
 
-            elif selector.gave_up and (state.mode == "DRY-RUN" or (state.mode not in ("GUIDED", "SIM")
-                                                                        and cfg.behaviour.relock_on_guided)):
+            elif selector.gave_up and not selector.waits(t) and (state.mode == "DRY-RUN"
+                                       or state.mode not in ("GUIDED", "SIM", "DRY-RUN") and cfg.behaviour.relock_on_guided):
                 # In flight, a lost target stays lost until the pilot hands over again. On the bench there
                 # is no pilot to do that, and the run would never lock on to anybody again.
                 selector.release()
@@ -200,6 +216,7 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
                 moved = partial(pixel_after_turn, intr=intr, tilt_down_deg=cfg.camera.tilt_down_deg,
                                 before=lean_prev, after=lean)
             lean_prev = lean
+            corrections.t = t
             tracks = tracker.update(dets, t, moved)        # smoothed, numbered, gaps bridged
             places.fly(getattr(vehicle, "velocity", None), dt)
             metres = partial(controller.measured_m, intr=intr, frame_h=h, attitude=lean, alt_m=state.alt_m)
@@ -249,22 +266,27 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
                       controller, lean, state.alt_m, len(tracks), want, state.battery_v,
                       work_ms, age_ms, (polled - got) * 1000.0, (seen - polled) * 1000.0, (done - seen) * 1000.0,
                       stalled, vehicle.take_watch_gap() * 1000.0 if hasattr(vehicle, "take_watch_gap") else None,
-                      height.seen_m, selector.alike, selector.why, selector.broke)
+                      height.seen_m, selector.judged, selector.why, selector.broke)
             if on_frame is not None:
                 on_frame(source, det, track, cmd)
+
+            def number_people():
+                if reid is not None:                       # they last for the whole run, whatever was followed meanwhile
+                    return reid.number(frame, tracks, t)
+                return people.update(tracks, track, selector.status in ("locked", "coasting", "looking", "waiting"), frame, t)
 
             # while the pilot flies, the picture shows what following would ask for
             shown = want if behaviour.state == IDLE else cmd
             numbers = {}
-            if numbering:
-                numbers = people.update(tracks, track, selector.status in ("locked", "coasting", "looking"), frame, t)
+            if numbering or reid is not None:
+                numbers = number_people()
             if shelf is not None and shelf.due():          # somebody has the live page open
                 try:
-                    if not numbering:
-                        numbers = people.update(tracks, track, selector.status in ("locked", "coasting", "looking"), frame, t)
+                    if not numbering and reid is None:
+                        numbers = number_people()
                     shelf.put(frame, live_state(
                         frame, intr, dets, tracks, track, shown, vehicle, behaviour,
-                        selector.status, controller, lean, sent, fps, work_ms, age_ms, cfg, numbers))
+                        selector.status, controller, lean, sent, fps, work_ms, age_ms, cfg, numbers, selector, corrections))
                 except Exception as e:                     # watching must never end a flight
                     shelf.rest()
                     if not shelf.failed:
@@ -277,7 +299,7 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
                 bigger = getattr(source, "view", None)
                 live_view.show(frame.copy() if bigger is None else bigger, live_state(
                     frame, intr, dets, tracks, track, shown, vehicle, behaviour,
-                    selector.status, controller, lean, sent, fps, work_ms, age_ms, cfg, numbers))
+                    selector.status, controller, lean, sent, fps, work_ms, age_ms, cfg, numbers, selector, corrections))
             if display or cfg.log.video:
                 view = draw_overlay(frame, dets, tracks, track, shown, fps, vehicle.mode, sent,
                                     behaviour.state, controller.ground_range_m, numbers)
@@ -310,6 +332,8 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
         steps = [vehicle.close]
         if judge is not None:
             steps.append(judge.close)
+        if reid is not None:
+            steps.append(reid.close)
         if live_view is not None:
             steps.append(live_view.let_go)      # a picture nobody took is still in the camera's memory
         steps += [source.release, log.close]
@@ -319,6 +343,8 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
             steps.append(cv2.destroyAllWindows)
         if judge is not None:
             steps.append(lambda: print(judge.summary()))
+        if reid is not None:
+            steps.append(lambda: print(reid.summary()))
         for step in steps:
             try:
                 step()

@@ -138,3 +138,18 @@ def test_an_answer_costs_the_loop_next_to_nothing():
     for _ in range(10_000):
         shelf.answer(None)
     assert (time.perf_counter() - start) / 10_000 < 50e-6
+
+
+def test_a_note_from_the_page_is_kept_beside_the_flight_log(tmp_path):
+    shelf, answers = Shelf(), []
+    worker = threading.Thread(target=lambda: answers.append(Shelf().say({"do": "note", "text": "it lost me"})))
+
+    def begin(*_):
+        if not answers and not worker.ident:
+            worker.start()
+            time.sleep(0.1)
+    run(config(tmp_path), display=False, max_frames=60, shelf=shelf, on_frame=begin)
+    worker.join()
+    assert answers == [{"ok": True}]
+    (kept,) = (tmp_path / "logs").glob("*.people.jsonl")
+    assert json.loads(kept.read_text().splitlines()[-1])["text"] == "it lost me"
