@@ -361,6 +361,10 @@ class Guard:
             clear += self.map.CELL_M
         return max(clear + self.cfg.back_blind_m - self.blind_m, 0.0)
 
+    def fresh_room(self, t: float) -> Optional[Room]:
+        """The room of the picture before, or None when the last look is too long ago. Planner input only: limit() still rules."""
+        return self.room if t - self.t_look <= self.cfg.max_age_s else None
+
     def _sideways(self, t: float, drone: np.ndarray, heading: float) -> float:
         """Speed to the right that takes the drone away from what stands beside it, 0 when nothing does.
 
