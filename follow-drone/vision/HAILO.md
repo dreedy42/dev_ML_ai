@@ -153,7 +153,7 @@ Off unless a settings file turns it on. **It has been timed on the Pi, but has n
    python3 scripts/bench_depth.py
    ```
 
-   It runs the real loop without and with the network, sends nothing, and ends in PASS or FAIL lines. On January 1, 2027 looking at every third picture was too much: each look kept the chip from YOLOv8m for 11 ms, and one picture in 14 was skipped. Every fifth still made 1.8 % late. Now it is every tenth (`obstacles.every_n`), three a second, and it starts right after YOLO: none late. At 1.5 m/s the drone flies 0.5 m between two looks, and two must agree before it brakes.
+   It runs the real loop without and with the network, sends nothing, and ends in PASS or FAIL lines. On January 1, 2027 looking at every third picture was too much: each look kept the chip from YOLOv8m for 11 ms, and one picture in 14 was skipped. Every fifth still made 1.8 % late. Now it is every tenth (`obstacles.every_n`), three a second, and it starts right after YOLO: none late at about 31 ms of work per picture. Following a real person took about 32, which has not been tried with it. At 1.5 m/s the drone flies 0.5 m between two looks, and two must agree before it brakes.
 4. Fly with `pi5_backyard_follow_watch.yaml` first. It measures and logs, and changes nothing. Compare `room_ahead_m` in the log with the real distances.
 5. Only then `pi5_backyard_follow_obstacles.yaml`, which slows and stops.
 
