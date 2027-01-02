@@ -108,6 +108,8 @@ def test_the_backyard_file_changes_only_the_distance_the_lowest_height_and_the_c
     yard.follow.target_range_m, yard.behaviour.min_alt_m = first.follow.target_range_m, first.behaviour.min_alt_m
     assert yard.follow.pace_slack > 0                   # the calmer follow, tried in the yard first
     yard.follow.pace_slack, yard.follow.pace_check_accel = first.follow.pace_slack, first.follow.pace_check_accel
+    assert yard.height.min_seen_m == 3.0                # the camera's check on the height reading, the same
+    yard.height.min_seen_m = first.height.min_seen_m
     assert yard == first
 
 

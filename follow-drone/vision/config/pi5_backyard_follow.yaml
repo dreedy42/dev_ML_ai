@@ -5,8 +5,9 @@
 # reading is below 3.3 m, so it would climb out of a hover at 3 m, and above the roof when the reading is too low.
 # At 2.0 it climbs back below a reading of 2.3 m.
 # The drone holds its height READING, which wandered by up to about 1.4 m in the flight logs. In the simulator that
-# took the real drone from 3.5 m down to 2.3 m, and nothing here can see it. The pilot has to: if the drone is
-# visibly lower or higher than where it was left, switch SD off.
+# took the real drone from 3.5 m down to 2.3 m. The camera checks it while it follows, see height below. It cannot
+# when nobody is in view or their feet are hidden, so the pilot still has to: if the drone is visibly lower or higher
+# than where it was left, switch SD off.
 
 extends: pi5_first_follow.yaml
 
@@ -19,3 +20,6 @@ follow:
 
 behaviour:
   min_alt_m: 2.0
+
+height:
+  min_seen_m: 3.0       # climb back while the camera says it is lower than this above the person's feet
