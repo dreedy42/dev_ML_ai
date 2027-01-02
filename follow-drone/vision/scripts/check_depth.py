@@ -6,7 +6,7 @@
 PROPELLERS OFF. Put the drone outdoors on something steady, at the very edge so that the table itself is not in the picture,
 level, with level ground in front. --height is the camera's height above that ground, at least 1 m and best about 1.5,
 --pitch how far the nose points up (degrees). Measure from the camera along the ground. Point it straight at a wall at 8 m, then 5,
-then 3: farthest first, because close to a wall it needs the scale it learned from farther away. Then a tree and a parked car.
+then 3: farthest first, because close to a wall it needs the scale it learned from farther away. Then a tree, a pole and a parked car.
 --image FILE uses a 640 x 480 photo from the drone's camera instead.
 """
 import argparse
@@ -61,7 +61,7 @@ def tape_check(look, cfg, height_m, folder, ask=input):
     print("Propellers off. Farthest first: 8 m, then 5, then 3. An empty line ends.")
     try:
         while True:
-            thing = ask("What is straight ahead (wall, tree, car)? ").strip()
+            thing = ask("What is straight ahead (wall, tree, pole, car)? ").strip()
             if not thing:
                 break
             try:
