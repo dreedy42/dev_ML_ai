@@ -206,6 +206,13 @@ class PlannerConfig:
 
 
 @dataclass
+class PredictConfig:
+    """Where the person is going, see predict.py. It is always worked out, for whoever looks for them once they are lost."""
+    accel: float = 3.0              # m/s2: how quickly people are taken to change speed
+    slow_s: float = 4.0             # out of sight they are taken to slow down over about this long
+
+
+@dataclass
 class FollowConfig:
     target_range_m: float = 8.0         # hold this distance along the ground when a range is available
     min_range_m: float = 4.0            # never move towards the target inside this distance
@@ -221,6 +228,7 @@ class FollowConfig:
     coast_fade_s: float = 0.7           # while the target is briefly unseen, the forward speed fades to zero over this
     chase: ChaseConfig = field(default_factory=ChaseConfig)
     planner: PlannerConfig = field(default_factory=PlannerConfig)
+    predict: PredictConfig = field(default_factory=PredictConfig)
     # yaw: error is the target's bearing in radians (+ right), output is rad/s
     yaw: PidConfig = field(default_factory=lambda: PidConfig(kp=2.0, ki=0.0, kd=0.25, limit=1.0, deadband=0.015))
     # climb: error is radians below the wanted sight line, output is m/s, positive down
@@ -404,6 +412,9 @@ def load_config(path: str | Path | None = None, overrides: dict | None = None) -
         raise ValueError("behaviour.min_alt_m must be above 0 and below behaviour.max_alt_m")
     if not 0 < f.min_range_m <= f.target_range_m:
         raise ValueError("follow.min_range_m must be above 0 and not above follow.target_range_m")
+    q = f.predict
+    if not (q.accel > 0 and q.slow_s > 0):
+        raise ValueError("follow.predict: accel and slow_s must be above 0")
     p = f.planner
     if p.enabled:
         if f.pace_slack <= 0 or f.feed_forward <= 0:

@@ -50,6 +50,7 @@ All in [`vision/followdrone/`](vision/followdrone/). Each file starts with a doc
 | `geometry.py` | Pixel to angle, with the drone's lean taken out. | `pixel_bearing`, `Attitude` |
 | `controller.py` | The three PID loops and the feed-forward. | `FollowController`, `Pid`, `Command` |
 | `planner.py` | Optional: plans the forward speed about 4 s ahead (model predictive control). | `Planner` |
+| `predict.py` | Where the person is going: a guess for while they are out of sight. | `Predictor` |
 | `behaviour.py` | Follow, search, hold, and the safety limits. | `Behaviour` |
 | `obstacles.py` | Walls, trees and other things: turns the depth network's picture into metres, remembers what it saw where, and slows or stops the drone. Off unless `obstacles.enabled` is on. | `Guard`, `Sight`, `SpaceMap` |
 | `height.py` | The camera's check on the height reading: warns, and climbs back slowly when the drone has sunk. | `HeightCheck` |
