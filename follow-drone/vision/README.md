@@ -66,21 +66,25 @@ To get the YOLO model: `pip install ultralytics`, then `yolo export model=yolov8
 
 ### The live page
 
-`--stream` serves one page (`followdrone/web/live.html`) that needs no internet. Boxes on the picture:
+`--stream` serves one page (`followdrone/web/live.html`) that needs no internet. The video is soft and small, so it is not the main thing on the page. The main thing is the plan: the drone at the bottom, looking up the page, and everybody where their distance and direction put them. The bright part is what the camera can see, the dashed line is the distance it keeps, and it backs off inside the red part. `V` or a tap on the video swaps the two.
 
-| Box | Meaning |
+Everybody wears a number like a runner's bib: the same one on the video, on the plan and in the list, where nobody's place ever moves. The colours mean the same everywhere:
+
+| Colour | Meaning |
 |---|---|
-| Green | A confirmed person: found in at least three pictures. The thick one with a filled label is the one being followed |
-| Yellow, "Person? 29 %" | Might be a person: the network's score is between 20 and 40 %, or they have only just appeared. The number is that score, smoothed. It says how sure the network is, not how often it is right. It goes when the object does |
-| Yellow, no question mark | A known person who is hidden at the moment, drawn where they should be |
+| Green | The person it is locked onto. Only ever one |
+| White | Somebody else, found in at least three pictures. Dashed while they are hidden |
+| Yellow with a number | The person it is locked onto or looking for, hidden or out of sight at the moment. On the plan, "Last seen here" is where they were |
+| Yellow "?" | Not sure: a low score (20 to 40 %), only just appeared, or a person re-ID has not recognized yet |
+| A red band at the top | Needs the pilot: battery low, no flight controller, holding still for safety, a black picture or no live data |
 
-Every box has a crosshair in its own colour at its middle. The white one in the picture is where the camera points.
+The big word at the top says what it is doing: Following (commands go out), Locked on (they do not: you are flying, or it is a bench run), Hidden, Searching, Waiting, Lost, Choosing. It changes to Hidden only after 0.4 s without a find, so a picture or two missed does not make it flicker.
 
 The page brightens a dim picture by itself, up to about four times in the shadows, and leaves a bright one alone. Only the page does this: the detector and `/stream` get the camera's own picture, so it costs no frame rate and adds no motion blur. It makes noise in a dark picture easier to see too, and it cannot show what the camera did not catch. A saved picture is the brightened one.
 
-Everybody in view is tracked and numbered from 1, and listed in the panel; the drone still follows only one of them. Somebody who leaves and comes back within 30 s keeps their number if their clothes look the same (`people.py`). A number can still change when two people are dressed alike, when somebody comes back in very different light, or after more than 30 s away. Then the lowest free number is used again, possibly for somebody else.
+Everybody in view is tracked and numbered from 1; the drone still follows only one of them. Somebody who leaves and comes back within 30 s keeps their number if their clothes look the same (`people.py`). A number can still change when two people are dressed alike, when somebody comes back in very different light, or after more than 30 s away. Then the lowest free number is used again, possibly for somebody else.
 
-The panel beside it also has the distance and its last minute, the turn and speed following would ask for, the flight controller's readings when one is connected, and the camera and detector speed. It says so plainly when the picture is black, has stopped or the connection is lost. `M` hides the marks, `S` saves the picture, `F` is full screen. A person's distance is worked out from how tall their box is, as if they were 1.7 m tall and standing. Somebody sitting or partly hidden is nearer than it says, also with a calibrated lens. Until the camera is calibrated (`camera.fx` in the settings) the lens is a guess: distances are then marked with ~, and angles, the degree scale and the horizon are left out. The page can only watch: nothing on it changes what the code does.
+Under the plan are the distance with its last minute, the height, the battery and the speed, each with the limit that goes with it. "Details" has the commands, the angles, and the camera and detector speed. The page is light because that reads best in the sun; `N` makes it dark, and the browser remembers. `M` hides the boxes, `S` saves the picture, `F` is full screen. A person's distance is worked out from how tall their box is, as if they were 1.7 m tall and standing. Somebody sitting or partly hidden is nearer than it says, also with a calibrated lens. Until the camera is calibrated (`camera.fx` in the settings) the lens is a guess: distances are then shown in whole metres, and the plan and the page's Details say they are rough. The page can only watch: nothing on it changes what the code does.
 
 On the Pi camera the page gets a picture of 1640 x 1232 while the follow code keeps its own 640 x 480; the camera delivers both, and the big one is copied outside the follow loop. The camera's choices:
 

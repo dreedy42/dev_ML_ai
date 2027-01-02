@@ -2,150 +2,177 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Follow drone live</title>
 <link rel="icon" href="data:,">
 <!-- The live page, served by followdrone/stream.py. It reads /live (picture plus numbers) and draws
      everything itself, so the drone's computer only sends. Nothing is loaded from the internet.
-     It only watches: there is no control here that can change what the follow code does. -->
+     It only watches: there is no control here that can change what the follow code does.
+
+     How it is laid out. The video is soft and small, so it is not the main thing: the plan is, a sharp
+     top-down drawing made from the numbers. Everybody wears a number like a runner's bib, the same one on
+     the video, on the plan and in the list, and keeps their place in the list. Only the person the drone is
+     locked onto is green. Yellow is "not sure", red is "needs you". Nothing else has a colour. -->
 <style>
 @font-face { font-family: Archivo; src: url(archivo.woff2) format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; }
-/* Green is a confirmed person, yellow one the code is not sure of, red something broken. Nothing else on
-   the page has a colour. The person being followed is the green box that is filled in with its distance. */
-:root {
+:root {                                            /* light by default: it reads best in the sun */
+  color-scheme: light;
+  --ground: #fff; --field: #e3e7e5; --lit: #f6f8f7; --line: #cbd2cf; --ink: #0c100f; --soft: #525c59;
+  --green: #1fd468; --yellow: #ffc31f; --red: #cf2318; --onred: #fff; --danger: #cf231822; --dark: #0c100f;
+}
+:root.night {
   color-scheme: dark;
-  --ground: #0b0d0e; --panel: #121516; --line: #262b2d; --text: #eceeed; --soft: #98a09f;
-  --green: #5fe08a; --yellow: #ffd23f; --red: #ff7561;
+  --ground: #0b0e0d; --field: #101413; --lit: #1b211f; --line: #333c39; --ink: #f1f5f3; --soft: #9aa6a2;
+  --red: #ff6a5c; --onred: #0c100f; --danger: #ff6a5c26;
 }
-* { box-sizing: border-box; min-width: 0; }
+* { box-sizing: border-box; min-width: 0; margin: 0; }
 html, body { height: 100%; }
-body { margin: 0; background: var(--ground); color: var(--text); font: 14px/1.4 Archivo, "Helvetica Neue", Arial, sans-serif;
-  font-variant-numeric: tabular-nums; display: grid; grid-template: 52px minmax(0, 1fr) / minmax(0, 1fr) 340px; }
-header { grid-column: 1 / -1; display: flex; align-items: center; gap: 20px; padding: 0 12px 0 20px; border-bottom: 1px solid var(--line); }
-h1 { margin: 0; font-size: 15px; font-weight: 650; font-stretch: 115%; white-space: nowrap; }
-#link { display: flex; align-items: center; gap: 8px; color: var(--soft); white-space: nowrap; }
-#link::before { content: ""; width: 8px; height: 8px; background: currentColor; }
-#link.ok { color: var(--text); } #link.bad { color: var(--red); }
-#clock { margin-left: auto; color: var(--soft); }
-.buttons { display: flex; gap: 4px; }
-button { font: inherit; color: var(--text); background: none; border: 1px solid transparent; padding: 0 12px; height: 36px; cursor: pointer; white-space: nowrap; }
-button:hover { background: var(--line); }
-button:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
-button[aria-pressed=false] { color: var(--soft); text-decoration: line-through; }
-#stage { position: relative; overflow: hidden; background: #000; }
-#picture { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-#notice { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(420px, 88%); padding: 18px 22px;
-  background: rgb(11 13 14 / .9); border-top: 3px solid var(--red); }
-#notice.wait { border-color: var(--soft); }
-#notice b { display: block; font-size: 20px; font-weight: 620; font-stretch: 110%; line-height: 1.2; margin-bottom: 4px; }
-#notice span { color: #c3c9c8; }
+body { background: var(--ground); color: var(--ink); font: 15px/1.4 Archivo, "Helvetica Neue", Arial, sans-serif;
+  font-variant-numeric: tabular-nums; -webkit-text-size-adjust: 100%; display: grid;
+  --side: clamp(380px, 36vw, 640px); --pad: clamp(16px, 2vw, 32px); --head: 148px;
+  grid-template: "head bar" 56px "head video" calc(var(--head) - 56px) "plan video" calc(var(--side) * .75 + 56px - var(--head))
+    "plan people" minmax(0, 1fr) "reads people" auto / minmax(0, 1fr) var(--side); }
 [hidden] { display: none !important; }
-aside { background: var(--panel); border-left: 1px solid var(--line); overflow-y: auto; display: flex; flex-direction: column; }
-section { padding: 18px 20px; border-bottom: 1px solid var(--line); }
-section:last-child { border-bottom: 0; }
-h2 { margin: 0 0 10px; font-size: 13px; font-weight: 600; color: var(--soft); display: flex; justify-content: space-between; gap: 8px; }
-#state { font-size: 28px; font-weight: 640; font-stretch: 112%; line-height: 1.1; }
-#why { color: var(--soft); margin-top: 4px; min-height: 20px; }
-.green { color: var(--green); } .yellow { color: var(--yellow); } .red { color: var(--red); }
-.pair { display: grid; grid-template-columns: 1fr 1fr; margin-top: 16px; }
-.pair div { font-size: 13px; color: var(--soft); }
-.pair b { display: block; font-size: 38px; line-height: 1; font-weight: 500; font-stretch: 100%; color: var(--text); white-space: nowrap; }
-.pair small { font-size: 17px; font-weight: 500; color: var(--soft); margin-left: 3px; }
-#trace { display: block; width: 100%; height: 112px; }
-.bar { display: grid; grid-template-columns: 62px 1fr 104px; align-items: center; gap: 10px; height: 28px; }
-.bar i { position: relative; height: 6px; background: var(--line); }
-.bar i::after { content: ""; position: absolute; left: 50%; top: -4px; height: 14px; width: 1px; background: var(--soft); }
-.bar u { position: absolute; top: 0; bottom: 0; background: var(--text); }
-.bar b, dd { font-weight: 550; text-align: right; }
-dl { margin: 0; display: grid; grid-template-columns: auto auto; row-gap: 7px; }
-dt { color: var(--soft); } dd { margin: 0; overflow-wrap: anywhere; }
-.none { color: var(--soft); margin: 0; }
-#scores { margin-top: 8px; font-size: 13px; }
-#rough { margin-top: 12px; }
-#rough.yellow { color: var(--yellow); }
-@media (max-width: 880px) {
-  html, body { height: auto; }
-  body { grid-template: 52px auto auto / minmax(0, 1fr); }
-  #stage { aspect-ratio: var(--shape, 4 / 3); max-height: 72vh; position: sticky; top: 0; z-index: 1; }
-  aside { border-left: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
-  header { gap: 12px; padding: 0 4px 0 16px; }
-  #clock, #save, #full { display: none; }
-  .buttons { margin-left: auto; }
+canvas { display: block; }
+
+/* what it is doing */
+#head { grid-area: head; background: var(--field); padding: 0 var(--pad); display: flex; align-items: center; gap: 20px; }
+#head.fault { background: var(--red); color: var(--onred); }
+#head.fault p { color: inherit; }
+.bib { flex: none; display: grid; place-items: center; width: 1.5em; height: 1.5em; font-weight: 800; font-stretch: 78%; line-height: 1;
+  border-radius: 3px; background: var(--ground); color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--ink); }
+.bib.target { background: var(--green); color: var(--dark); box-shadow: none; }
+.bib.unsure { background: var(--yellow); color: var(--dark); box-shadow: none; }
+.bib.away { background: none; color: var(--soft); box-shadow: inset 0 0 0 1.5px var(--line); }
+#who { font-size: 62px; }
+h1 { font-size: clamp(38px, 4.4vw, 68px); font-weight: 620; letter-spacing: -.025em; line-height: 1; }
+#why { font-size: 18px; color: var(--soft); margin-top: 6px; }
+
+/* the plan, the readings under it */
+#planbox { grid-area: plan; position: relative; background: var(--field); overflow: hidden; min-height: 0; }
+#plan, #picture { position: absolute; inset: 0; width: 100%; height: 100%; }
+#reads { grid-area: reads; background: var(--field); display: grid; grid-template-columns: 2.4fr 1fr 1fr 1fr; padding: 0 var(--pad) var(--pad); column-gap: 28px; }
+#reads > div { border-top: 1.5px solid var(--ink); padding-top: 10px; }
+#reads h2 { font-size: 15px; font-weight: 560; }
+#reads b { display: block; font-size: clamp(40px, 4.2vw, 64px); font-weight: 540; letter-spacing: -.03em; line-height: 1.05; white-space: nowrap; }
+#reads small { font-size: .42em; letter-spacing: 0; margin-left: .18em; font-weight: 540; }
+#reads p { font-size: 14px; color: var(--soft); }
+#reads .low b, #reads .low p { color: var(--red); }
+.distance { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 24px; }
+#trace { width: 100%; height: 88px; align-self: end; }
+
+/* the right-hand side: the camera and the people */
+#bar { grid-area: bar; display: flex; align-items: center; padding: 0 12px 0 20px; gap: 2px; }
+#link { font-weight: 560; margin-right: auto; white-space: nowrap; }
+#link.bad { color: var(--red); }
+button { font: inherit; font-size: 14px; color: var(--ink); background: none; border: 0; border-radius: 3px; padding: 0 9px; height: 40px; cursor: pointer; white-space: nowrap; }
+button:hover { background: var(--field); }
+button:focus-visible, summary:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+#stage { grid-area: video; position: relative; background: var(--field); overflow: hidden; }
+#notice { position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 20px 16px; background: #0c100fe6; color: #fff; }
+#notice b { display: block; font-size: 19px; font-weight: 620; }
+#side { grid-area: people; overflow-y: auto; padding: 16px 20px 20px; }
+#people { list-style: none; padding: 0; display: grid; grid-template-columns: 1fr 1fr; column-gap: 24px; }
+#people li { display: flex; align-items: center; gap: 12px; height: 46px; border-bottom: 1px solid var(--line); }
+#people .bib { font-size: 21px; }
+#people span { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#people em { font-style: normal; font-weight: 560; white-space: nowrap; }
+#people .gone { color: var(--soft); }
+#nobody { color: var(--soft); }
+details { margin-top: 14px; }
+summary { cursor: pointer; font-weight: 560; padding: 8px 0; }
+dl { display: grid; grid-template-columns: auto auto; row-gap: 5px; font-size: 14px; }
+dt { color: var(--soft); } dd { text-align: right; overflow-wrap: anywhere; }
+.red { color: var(--red); }
+#note { font-size: 13px; color: var(--soft); margin-top: 10px; }
+
+/* the video large and the plan small: V, or a tap on the video */
+.big #stage { grid-area: plan; }
+.big #planbox { grid-area: video; }
+
+@media (max-height: 800px) and (min-width: 901px) {
+  body { --side: clamp(360px, 33vw, 560px); --head: 104px; }
+  #reads b { font-size: 46px; } #people li { height: 40px; } h1 { font-size: 46px; } #who { font-size: 48px; }
+  #reads { padding-bottom: 16px; }
 }
-@media (max-height: 860px) and (min-width: 881px) {
-  section { padding: 12px 20px; } #trace { height: 84px; } .bar { height: 24px; } dl { row-gap: 4px; } h2 { margin-bottom: 6px; }
-  .pair { margin-top: 10px; } .pair b { font-size: 32px; }
+@media (max-width: 900px) {                        /* a phone: everything that matters before scrolling */
+  html, body { height: auto; }
+  body { grid-template: "head" auto "video" auto "reads" auto "plan" min(88vw, 560px) "people" auto "bar" auto / minmax(0, 1fr); }
+  #head { padding: 14px 16px; padding-top: max(14px, env(safe-area-inset-top)); gap: 14px; min-height: 86px; }
+  #who { font-size: 39px; } h1 { font-size: 34px; } #why { font-size: 15px; margin-top: 2px; line-height: 1.25; }
+  #reads { grid-template-columns: 1.15fr 1fr 1.25fr; padding: 14px 16px 12px; column-gap: 16px; }
+  #reads b { font-size: 42px; } #reads p { font-size: 13px; line-height: 1.25; } #reads > div { padding-top: 6px; }
+  .distance { display: block; } #trace, .speed { display: none; }
+  #bar { flex-wrap: wrap; padding: 4px 8px 16px 16px; } #link { flex: 1 0 100%; } button:first-of-type { margin-left: -9px; }
+  #full { display: none; }
+  #stage, .big #stage { grid-area: video; aspect-ratio: var(--shape, 4 / 3); } .big #planbox { grid-area: plan; }
+  #large { display: none; }
+}
+@media (max-height: 500px) and (min-width: 560px) and (max-width: 1000px) {     /* a phone on its side */
+  body { grid-template: "video head" auto "video reads" auto "plan people" auto "bar bar" auto / 56vw minmax(0, 1fr); }
+  #stage { height: 100vh; aspect-ratio: auto; } #planbox { min-height: 90vh; }
+  .distance { grid-column: 1 / -1; } #reads { grid-template-columns: 1fr 1fr; row-gap: 8px; align-content: start; height: 100%; }
+  #people { grid-template-columns: 1fr; }
 }
 </style>
 </head>
 <body>
-<header>
-  <h1>Follow drone</h1>
-  <div id="link" role="status">Connecting</div>
-  <div id="clock"></div>
-  <div class="buttons">
-    <button id="marks" aria-pressed="true" title="Show or hide the marks on the picture (M)">Marks</button>
-    <button id="save" title="Save this picture (S)">Save picture</button>
-    <button id="full" title="Full screen (F)">Full screen</button>
-  </div>
+<header id="head" role="status">
+  <div class="bib away" id="who">–</div>
+  <div><h1 id="state">Connecting</h1><p id="why">Waiting for the first picture</p></div>
 </header>
+
+<div id="bar">
+  <div id="link"></div>
+  <button id="marks" title="Show or hide the boxes on the video (M)">Hide boxes</button>
+  <button id="large" title="Swap the video and the plan (V)">Enlarge</button>
+  <button id="save" title="Save this picture (S)">Save</button>
+  <button id="night" title="Light or dark page (N)">Night</button>
+  <button id="full" title="Full screen (F)">Full screen</button>
+</div>
 
 <main id="stage">
   <canvas id="picture" role="img" aria-label="Live picture from the drone's camera"></canvas>
-  <div id="notice" class="wait"><b>Connecting</b><span>Waiting for the first picture.</span></div>
+  <div id="notice" hidden><b></b><span></span></div>
 </main>
 
-<aside>
-  <section>
-    <div id="state">No picture yet</div>
-    <div id="why"></div>
-    <div class="pair">
-      <div><b id="range">–</b>Distance</div>
-      <div><b id="bearing">–</b><span id="side">Bearing</span></div>
-    </div>
-    <p class="none" id="rough" hidden>Lens not calibrated yet, so distances are rough and angles are not shown.</p>
-  </section>
-  <section>
-    <h2>In view now</h2>
-    <p class="none" id="nobody">Nobody</p>
-    <dl id="people"></dl>
-    <p class="none" id="scores" hidden>% is how sure the detector is, not a measured chance.</p>
-  </section>
-  <section>
-    <h2><span>Distance, last 60 seconds</span></h2>
-    <canvas id="trace" role="img" aria-label="Distance to the person over the last 60 seconds"></canvas>
-  </section>
-  <section>
-    <h2><span id="asks">Following would ask for</span><span id="sent">Not sent</span></h2>
-    <div class="bar">Turn <i><u id="turnbar"></u></i><b id="turn">–</b></div>
-    <div class="bar">Forward <i><u id="fwdbar"></u></i><b id="fwd">–</b></div>
-    <div class="bar">Height <i><u id="upbar"></u></i><b id="up">–</b></div>
-  </section>
-  <section>
-    <h2>Flight controller</h2>
-    <p class="none" id="novehicle">Not connected</p>
-    <dl id="vehicle" hidden></dl>
-  </section>
-  <section>
-    <h2>Camera and detector</h2>
-    <dl id="system"></dl>
-  </section>
-</aside>
+<div id="planbox"><canvas id="plan" role="img" aria-label="The drone and the people around it, seen from above"></canvas></div>
+
+<section id="reads">
+  <div class="distance">
+    <div><h2>Distance</h2><b id="range">–</b><p id="hold"></p></div>
+    <canvas id="trace" role="img" aria-label="Distance over the last 60 seconds"></canvas>
+  </div>
+  <div id="heightbox"><h2>Height</h2><b id="height">–</b><p id="floor"></p></div>
+  <div id="batterybox"><h2>Battery</h2><b id="battery">–</b><p id="empty"></p></div>
+  <div class="speed"><h2>Speed</h2><b id="speed">–</b><p id="fastest"></p></div>
+</section>
+
+<section id="side">
+  <ul id="people"></ul>
+  <p id="nobody">Nobody yet</p>
+  <details id="more"><summary>Details</summary><dl id="rows"></dl><p id="note"></p></details>
+</section>
 
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
-const css = name => getComputedStyle(document.documentElement).getPropertyValue("--" + name).trim();
-const C = Object.fromEntries(["text", "soft", "line", "green", "yellow", "red"].map(n => [n, css(n)]));
-const FONT = 'Archivo, "Helvetica Neue", Arial, sans-serif';
+const FONT = 'Archivo, "Helvetica Neue", Arial, sans-serif', RAD = Math.PI / 180;
 const STALE_MS = 2500, HISTORY_MS = 60000, SILENT_MS = 4000;
+const HIDDEN_MS = 400;       // a person missed for a picture or two is not worth a change of words
+let C = {};                  // the page's colours, for the canvases
+function colours() {
+  const all = getComputedStyle(document.documentElement);
+  for (const n of ["ground", "field", "lit", "line", "ink", "soft", "green", "yellow", "red", "danger", "dark"]) C[n] = all.getPropertyValue("--" + n).trim();
+}
 
 let now = null;              // the newest picture and its numbers: {image, s}
 let arrived = 0;             // when it came in
 let marks = true, dark = false, connected = false;
-let trail = [];            // {t, m, seen} for the distance chart; m is null while nobody is locked
+let trail = [];              // {t, m} for the distance line; m is null while nobody is locked
 let abort = null, heard = 0; // heard: when anything last came in, or was asked for
 let came = [];               // when the last two seconds of pictures came in
+let held = null;             // the person last locked onto: {n, seen, range, bearing, heading}
 
 // ---------------------------------------------------------------- reading /live
 async function watch() {
@@ -156,20 +183,20 @@ async function watch() {
     if (!answer.ok) throw new Error(answer.status);
     connected = true;
     const reader = answer.body.getReader();
-    let held = new Uint8Array(0);
+    let rest = new Uint8Array(0);
     for (;;) {
       const { done, value } = await reader.read();
       heard = performance.now();
       if (done) break;
-      const joined = new Uint8Array(held.length + value.length);
-      joined.set(held); joined.set(value, held.length);
-      held = joined;
+      const joined = new Uint8Array(rest.length + value.length);
+      joined.set(rest); joined.set(value, rest.length);
+      rest = joined;
       let last = null;
-      while (held.length >= 8) {
-        const view = new DataView(held.buffer, held.byteOffset), n = view.getUint32(0), j = view.getUint32(4);
-        if (held.length < 8 + n + j) break;
-        last = [held.slice(8, 8 + n), held.slice(8 + n, 8 + n + j)];
-        held = held.subarray(8 + n + j);
+      while (rest.length >= 8) {
+        const view = new DataView(rest.buffer, rest.byteOffset), n = view.getUint32(0), j = view.getUint32(4);
+        if (rest.length < 8 + n + j) break;
+        last = [rest.slice(8, 8 + n), rest.slice(8 + n, 8 + n + j)];
+        rest = rest.subarray(8 + n + j);
       }
       if (last) await take(...last);              // only the newest: a slow browser skips pictures
     }
@@ -178,9 +205,8 @@ async function watch() {
   setTimeout(watch, 1000);
 }
 
-// The detector's score jumps from picture to picture, and at 40 a second nobody can read that. So each
-// possible person keeps a smoothed score, and goes away once not found for a moment.
-let maybes = [];             // {box, score, t}
+// The detector's finds come and go from picture to picture. Each possible person stays until not found for a moment.
+let maybes = [];             // {box, t}
 const HOLD_MS = 300;
 function shared(a, b) {      // shared area of two boxes divided by their combined area
   const w = Math.min(a[0] + a[2] / 2, b[0] + b[2] / 2) - Math.max(a[0] - a[2] / 2, b[0] - b[2] / 2);
@@ -190,16 +216,10 @@ function shared(a, b) {      // shared area of two boxes divided by their combin
 }
 function followMaybes(s) {
   const before = maybes;
-  maybes = s.maybe.map(d => {
-    const old = before.find(m => !m.used && shared(m.box, d.box) > .3);
-    if (old) old.used = true;
-    return { box: d.box, score: old ? old.score + .15 * (d.score - old.score) : d.score, t: arrived };
-  });
-  const people = s.tracks.map(k => k.box);
+  maybes = s.maybe.map(d => ({ box: d.box, t: arrived }));
   for (const m of before)    // hidden for a moment; but not once it has turned into a confirmed person
-    if (!m.used && arrived - m.t < HOLD_MS && !people.some(b => shared(b, m.box) > .3)) maybes.push(m);
+    if (arrived - m.t < HOLD_MS && ![...s.maybe, ...s.tracks].some(k => shared(k.box, m.box) > .3)) maybes.push(m);
 }
-const percent = v => Math.round(v * 100) + " %";
 
 async function take(numbers, jpeg) {
   const s = JSON.parse(new TextDecoder().decode(numbers));
@@ -209,13 +229,82 @@ async function take(numbers, jpeg) {
   arrived = performance.now();
   followMaybes(s);
   came = came.filter(t => arrived - t < 2000).concat(arrived);
-  trail.push({ t: arrived, m: s.target ? s.target.range_m : null, seen: !!(s.target && s.target.seen) });
+  trail.push({ t: arrived, m: s.target ? s.target.range_m : null });
   while (arrived - trail[0].t > HISTORY_MS) trail.shift();
-  requestAnimationFrame(drawPicture);
+  const t = s.target;
+  if (t) {
+    if (!held || held.id !== t.id) held = { id: t.id, seen: arrived };
+    held.n = t.n;
+    if (t.seen) Object.assign(held, { seen: arrived, range: t.range_m, bearing: t.bearing_deg, heading: s.vehicle?.heading });
+  } else if (s.lock === "no target") held = null;
+  requestAnimationFrame(() => { drawPicture(); drawPlan(); });
 }
 document.addEventListener("visibilitychange", () => { if (document.hidden) abort?.abort(); else watch(); });
 
-// ---------------------------------------------------------------- the picture and its marks
+// ---------------------------------------------------------------- what is going on, in words
+const stale = () => !now || performance.now() - arrived > STALE_MS;
+const clock = s => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
+const noun = s => s.set.person ? "Person" : "Target";
+const called = (n, s) => n === null || n === undefined ? "the " + noun(s).toLowerCase() : noun(s) + " " + n;
+const hidden = s => !!s.target && !s.target.seen && arrived - held.seen > HIDDEN_MS;
+const cameraOnly = s => s.state === "WAITING" && !s.vehicle && !s.fps;       // page.py shows the bare camera
+
+// Why somebody in view has not been taken back yet, in the words of "reid.why" (telemetry.live_state)
+const NOT_YET = { tie: "Two people look alike, so it is not choosing", place: "Somebody looks right, but is too far from where they left",
+  checking: "Checking somebody in view" };
+
+const wanted = s => held ? held.n : s.people?.find(p => p.target)?.n;        // the number of the person it is locked onto, or looking for
+
+function verdict(s) {                              // [word, explanation, bib, its look, needs the pilot]
+  const t = s.target, n = wanted(s), who = called(n, s), v = s.vehicle;
+  const bib = n ?? "?", flying = v && v.mode !== "GUIDED" && v.mode !== "SIM";
+  if (dark) return ["Black picture", "The camera sends pictures with no light in them", "!", "", true];
+  if (v && !v.link) return ["No flight link", "The flight controller has gone quiet. Take over.", "!", "", true];
+  if (s.state === "HOLD" && s.reason && !/^target/.test(s.reason)) {
+    const low = /^battery/.test(s.reason);
+    return [low ? "Battery low" : "Holding still", low ? "It has stopped following. Bring it home." : s.reason[0].toUpperCase() + s.reason.slice(1), "!", "", true];
+  }
+  if (cameraOnly(s)) return ["Camera only", "The follow program is not running", "–", "away"];
+  if (t && hidden(s)) return ["Hidden", `Going by where ${who} should be`, bib, "unsure"];
+  if (t) {
+    const looks = t.n === null ? "unsure" : "target", since = `${who[0].toUpperCase() + who.slice(1)}, locked for ${clock(t.age_s)}`;
+    if (s.sent && s.state === "FOLLOW") return ["Following", since, bib, looks];
+    return ["Locked on", flying ? `${since}. You are flying.` : !v ? `${since}. No flight controller.` : since, bib, looks];
+  }
+  const ago = held ? clock((performance.now() - held.seen) / 1000) : "";
+  if (s.lock === "looking" || s.state === "SEARCH")
+    return ["Searching", NOT_YET[s.reid?.why] || `${who[0].toUpperCase() + who.slice(1)} went out of sight${ago && ` ${ago} ago`}`, bib, "unsure"];
+  if (s.lock === "waiting") return ["Waiting", `Holding still until ${who} is back${ago && `, gone ${ago}`}`, bib, "unsure"];
+  if (s.lock === "gave up")
+    return ["Lost", flying || !v ? `${who[0].toUpperCase() + who.slice(1)} did not come back` : "Holding still. Switch SD off and on to lock again.", bib, "unsure"];
+  if (s.tracks.length) return ["Choosing", s.tracks.length + " in view, nobody locked yet", "–", "away"];
+  if (maybes.length) return ["Not sure", `Something in view might be a ${noun(s).toLowerCase()}`, "?", "unsure"];
+  return [s.set.person ? "Nobody in view" : "No target", flying ? "You are flying" : "Nothing to follow in this picture", "–", "away"];
+}
+
+// ---------------------------------------------------------------- the lens: a place in the picture to a direction
+let lens = null;
+function bend(dist, r) { const [k1, k2, , , k3 = 0] = dist, q = r * r; return r * (1 + q * (k1 + q * (k2 + q * k3))); }
+function direction(s, u, v, down) {                // {angle right of the nose in degrees, flat: share of the distance along the ground}
+  let x = (u - s.cx) / s.fx, y = (v - s.cy) / s.fy;
+  if (s.dist.length) {
+    const key = s.dist.join();
+    if (!lens || lens.key !== key) {               // the formula only describes the lens up to where it stops growing
+      let most = 0;
+      while (most < 3 && bend(s.dist, most + .01) > bend(s.dist, most)) most += .01;
+      lens = { key, most };
+    }
+    const r = Math.hypot(x, y);
+    let a = 0, b = lens.most;
+    for (let i = 0; i < 24; i++) { const m = (a + b) / 2; if (bend(s.dist, m) < r) a = m; else b = m; }
+    if (r > 1e-6) { x *= a / r; y *= a / r; }
+  }
+  const sin = Math.sin(down * RAD), cos = Math.cos(down * RAD), ahead = cos - y * sin, below = sin + y * cos;
+  const flat = Math.hypot(x, ahead);
+  return { angle: Math.atan2(x, ahead) / RAD, flat: flat / Math.hypot(flat, below) };
+}
+
+// ---------------------------------------------------------------- drawing
 function fit(canvas) {
   const k = devicePixelRatio || 1, w = canvas.clientWidth, h = canvas.clientHeight;
   if (canvas.width !== Math.round(w * k) || canvas.height !== Math.round(h * k)) {
@@ -226,117 +315,174 @@ function fit(canvas) {
   g.clearRect(0, 0, w, h);
   return [g, w, h];
 }
+function bib(g, x, y, size, text, ground, ink, edge, dash) {     // centred on x, y
+  const w = Math.max(size, size * (.42 + .44 * String(text).length));
+  g.beginPath(); g.roundRect(x - w / 2, y - size / 2, w, size, 3);
+  if (ground) { g.fillStyle = ground; g.fill(); }
+  if (edge) { g.strokeStyle = edge; g.lineWidth = 1.5; g.setLineDash(dash || []); g.stroke(); g.setLineDash([]); }
+  g.font = `800 ${Math.round(size * .66)}px ${FONT}`; g.textAlign = "center"; g.textBaseline = "alphabetic";
+  g.fillStyle = ink; g.fillText(text, x, y + size * .235);
+}
+
+function apart(list) {                             // numbers side by side, not on top of each other. The locked one stays put
+  for (let pass = 0; pass < 4; pass++) for (const a of list) for (const b of list) {
+    const room = a.half + b.half + 2, dx = b.x - a.x;
+    if (a === b || b.mine || Math.abs(dx) >= room || Math.abs(b.y - a.y) >= room) continue;
+    const push = (room - Math.abs(dx)) * (a.mine ? 1 : .5), way = dx > 0 || (dx === 0 && list.indexOf(b) > list.indexOf(a)) ? 1 : -1;
+    b.x += way * push; if (!a.mine) a.x -= way * push;
+  }
+}
 
 function drawPicture() {
   const [g, W, H] = fit($("picture"));
   if (!now) return;
   const { image, s } = now;
-  const k = Math.min(W / s.w, H / s.h), w = s.w * k, h = s.h * k, x0 = (W - w) / 2, y0 = (H - h) / 2;
+  const same = Math.abs(W / H * s.h / s.w - 1) < .02, k = Math[same ? "max" : "min"](W / s.w, H / s.h), w = s.w * k, h = s.h * k, x0 = (W - w) / 2, y0 = (H - h) / 2;
   $("stage").style.setProperty("--shape", s.w + " / " + s.h);
   g.imageSmoothingQuality = "high";
   g.drawImage(image, x0, y0, w, h);
   g.globalCompositeOperation = "screen";           // the picture laid over itself: shadows rise most, white stays white
   for (let left = lift; left > .01; left--) { g.globalAlpha = Math.min(left, 1); g.drawImage(image, x0, y0, w, h); }
   g.globalAlpha = 1; g.globalCompositeOperation = "source-over";
-  if (stale()) { g.fillStyle = "rgb(11 13 14 / .6)"; g.fillRect(x0, y0, w, h); return; }
+  if (stale()) { g.fillStyle = "rgb(12 16 15 / .6)"; g.fillRect(x0, y0, w, h); return; }
   if (!marks || dark) return;
   g.save();
   g.beginPath(); g.rect(x0, y0, w, h); g.clip();
   g.translate(x0, y0);
-  const place = b => [(b[0] - b[2] / 2) * k, (b[1] - b[3] / 2) * k, b[2] * k, b[3] * k];
-  if (s.vehicle && s.vehicle.link && s.set.calibrated) horizon(g, s, k, w, h);
-  cross(g, s.cx * k, s.cy * k, C.text, 1.25, 7, 18);      // where the camera points
-  const who = w < 600 ? "" : s.set.person ? "Person " : "Target ", plate = "rgb(11 13 14 / .78)";
-  for (const d of maybes) {
-    const [x, y, bw, bh] = place(d.box);
-    outline(g, x, y, bw, bh, C.yellow, 1.5);
-    label(g, w, x, y, `${who.trim()}? ${percent(d.score)}`, plate, C.yellow);
-  }
-  for (const t of s.tracks) if (!s.target || t.id !== s.target.id) {
-    const [x, y, bw, bh] = place(t.box), colour = t.seen ? C.green : C.yellow;
-    outline(g, x, y, bw, bh, colour, 1.5);
-    label(g, w, x, y, who + t.n, plate, colour);
-  }
-  tape(g, s, k, w, h);
+  const labels = [], box = (b, text, colour, width, dash, size) => {
+    const x = (b[0] - b[2] / 2) * k, y = (b[1] - b[3] / 2) * k, bw = b[2] * k, bh = b[3] * k;
+    for (const [c, t] of [["rgb(0 0 0 / .5)", width + 1.5], [colour, width]]) {      // a dark edge keeps it readable on a bright sky
+      g.strokeStyle = c; g.lineWidth = t; g.setLineDash(dash); g.strokeRect(x, y, bw, bh);
+    }
+    g.setLineDash([]);
+    const top = y - size / 2 - 3 < size / 2 ? y + bh + size / 2 + 3 : y - size / 2 - 3;
+    labels.push({ x: x + bw / 2, y: top, size, text, colour, half: size / 2 * (text > 9 ? 1.3 : 1), mine: size > small });
+  };
+  const small = w > 700 ? 26 : 20;
+  for (const d of maybes) box(d.box, "?", C.yellow, 1.5, [4, 3], small);
+  for (const t of s.tracks) if (!s.target || t.id !== s.target.id)
+    box(t.box, t.n ?? "?", t.n === null ? C.yellow : "#fff", 1.5, t.seen && t.n !== null ? [] : [4, 3], small);
   if (s.target) {
-    const [x, y, bw, bh] = place(s.target.box), colour = s.target.seen ? C.green : C.yellow;
-    outline(g, x, y, bw, bh, colour, 3);
-    const m = s.target.range_m;
-    label(g, w, x, y, who + s.target.n + (m === null ? "" : "   " + metres(m, s) + " m"), colour, "#0b0d0e");
+    const sure = !hidden(s) && s.target.n !== null, colour = sure ? C.green : C.yellow, b = s.target.box;
+    box(b, s.target.n ?? "?", colour, 2.5, sure ? [] : [6, 4], small + 6);
+    if (b[2] * k > 36) {                           // a crosshair, unless it would hide the person
+    const x = b[0] * k, y = b[1] * k, arm = Math.max(4, Math.min(12, b[2] * k * .25));
+    g.strokeStyle = colour; g.lineWidth = 2; g.beginPath();
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { g.moveTo(x + dx * arm * .4, y + dy * arm * .4); g.lineTo(x + dx * arm, y + dy * arm); }
+    g.stroke();
+    }
   }
+  apart(labels);
+  for (const l of labels) bib(g, Math.max(l.half + 2, Math.min(w - l.half - 2, l.x)), l.y, l.size, l.text, l.colour, C.dark);
   g.restore();
 }
 
-function stroke(g, colour, width, path) {          // a dark edge underneath keeps marks readable on a bright sky
-  g.lineCap = "butt";
-  for (const [c, w] of [["rgb(0 0 0 / .55)", width + 2], [colour, width]]) {
-    g.strokeStyle = c; g.lineWidth = w; g.beginPath(); path(); g.stroke();
+// The plan: the drone at the bottom looking up the page, people where their distance and direction put them
+let reach = 14, spots = new Map(), drawnAt = 0;
+function drawPlan() {
+  const [g, W, H] = fit($("plan")), old = stale() || dark, s = now?.s;
+  if (!s) return;
+  const t1 = performance.now(), ease = 1 - Math.exp(-(t1 - drawnAt) / 180), down = s.set.tilt - (s.vehicle?.pitch ?? 0);
+  drawnAt = t1;
+  const people = [];
+  if (!old) for (const k of s.tracks) {
+    const mine = s.target && k.id === s.target.id, d = direction(s, k.box[0], k.box[1], down);
+    const m = mine ? s.target.range_m : k.range_m === null ? null : k.range_m * d.flat;
+    if (m === null) continue;
+    const a = mine && s.target.bearing_deg !== null ? s.target.bearing_deg : d.angle;
+    const p = spots.get(k.id) || { m, a };
+    p.m += ease * (m - p.m); p.a += ease * (a - p.a); p.t = t1;
+    spots.set(k.id, p);
+    people.push({ ...p, n: k.n, mine, seen: k.seen });
   }
-}
-function outline(g, x, y, w, h, colour, width) {   // a box with a crosshair at its middle
-  stroke(g, colour, width, () => g.rect(x, y, w, h));
-  const arm = Math.max(4, Math.min(16, Math.min(w, h) * .25));
-  cross(g, x + w / 2, y + h / 2, colour, Math.min(width, 2), arm * .35, arm);
-}
-function label(g, room, x, y, text, ground, ink) {
-  g.font = "600 13px " + FONT; g.textAlign = "left"; g.textBaseline = "middle";
-  const w = g.measureText(text).width + 12, top = Math.max(y - 26, 2);
-  x = Math.max(1, Math.min(x, room - w));
-  g.fillStyle = ground; g.fillRect(x - 1, top, w, 20);
-  g.fillStyle = ink; g.fillText(text, x + 5, top + 10.5);
-}
-function cross(g, x, y, colour, width, gap, arm) {
-  stroke(g, colour, width, () => {
-    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { g.moveTo(x + dx * gap, y + dy * gap); g.lineTo(x + dx * arm, y + dy * arm); }
-  });
-}
-function horizon(g, s, k, w, h) {                  // drawn where the flight controller says it is
-  const rad = Math.PI / 180, v = s.vehicle, up = Math.tan((v.pitch - s.set.tilt) * rad);
-  const sin = Math.sin(v.roll * rad), cos = Math.cos(v.roll * rad), wide = s.w / s.fx;
-  stroke(g, "rgb(236 238 237 / .8)", 1.25, () => {
-    for (const side of [-1, 1]) for (let i = 0; i <= 8; i++) {
-      const t = side * wide * (.16 + .14 * i / 8), [x, y] = pixel(s, t * cos + up * sin, up * cos - t * sin);
-      i ? g.lineTo(x * k, y * k) : g.moveTo(x * k, y * k);
-    }
-  });
-}
-function pixel(s, x, y) {                          // a direction to its place in the picture, bent as the lens bends it
-  const [k1, k2, p1, p2, k3 = 0] = s.dist.length ? s.dist : [0, 0, 0, 0], r = x * x + y * y;
-  const f = 1 + r * (k1 + r * (k2 + r * k3));
-  return [s.cx + s.fx * (x * f + 2 * p1 * x * y + p2 * (r + 2 * x * x)), s.cy + s.fy * (y * f + p1 * (r + 2 * y * y) + 2 * p2 * x * y)];
-}
-function tape(g, s, k, w, h) {                     // degrees left and right of the camera's centre line
-  const rad = Math.PI / 180, at = d => pixel(s, Math.tan(d * rad), 0)[0] * k, base = h - 12;
-  const shade = g.createLinearGradient(0, h - 64, 0, h);
-  shade.addColorStop(0, "rgb(0 0 0 / 0)"); shade.addColorStop(1, "rgb(0 0 0 / .7)");
-  g.fillStyle = shade; g.fillRect(0, h - 64, w, 64);
-  g.font = "500 12px " + FONT; g.textAlign = "center"; g.textBaseline = "alphabetic";
-  g.fillStyle = g.strokeStyle = C.text; g.lineWidth = 1;
-  if (s.set.calibrated) {                          // a guessed lens gets no degrees, only the pointer
-    const wide = at(10) - at(0) < 40 ? 20 : 10;
-    g.beginPath();
-    for (const way of [1, -1]) for (let d = way > 0 ? 0 : -5; Math.abs(d) <= 80; d += 5 * way) {
-      const x = at(d);
-      if ((x - at(d - way)) * way <= 0) break;     // past the end of what the lens formula describes
-      if (x < 14 || x > w - 14) continue;
-      const big = d % wide === 0;
-      g.moveTo(x, base); g.lineTo(x, base - (big ? 9 : 5));
-      if (big) g.fillText(Math.abs(d) + "°", x + 2, base - 14);
-    }
-    g.stroke();
+  for (const [id, p] of spots) if (t1 - p.t > 1000) spots.delete(id);
+  const ghost = !old && !s.target && held && held.range != null && held.bearing != null && s.vehicle && s.vehicle.mode === "GUIDED"
+    ? { m: held.range, a: held.bearing + (held.heading ?? 0) - (s.vehicle.heading ?? 0) } : null;
+
+  const far = Math.min(30, Math.max(s.set.hold_m * 1.45, ...people.map(p => p.m + 1.5)));
+  reach += (1 - Math.exp(-(t1 - (drawPlan.last || t1)) / 900)) * (far - reach); drawPlan.last = t1;
+  const left = direction(s, 0, s.cy, s.set.tilt).angle, right = direction(s, s.w, s.cy, s.set.tilt).angle;
+  const X0 = W / 2, Y0 = H - 46, k = Math.min((Y0 - 30) / reach, (W / 2 - 88) / (s.set.hold_m * Math.sin(right * RAD)));
+  const at = (m, a) => [X0 + m * k * Math.sin(a * RAD), Y0 - m * k * Math.cos(a * RAD)];
+  const arc = m => { g.beginPath(); g.arc(X0, Y0, m * k, (left - 90) * RAD, (right - 90) * RAD); };
+
+  // what the camera can see is lit
+  g.beginPath(); g.moveTo(X0, Y0); g.arc(X0, Y0, W + H, (left - 90) * RAD, (right - 90) * RAD); g.closePath();
+  g.fillStyle = C.lit; g.fill();
+  const min = s.set.min_m;
+  arc(min); g.lineTo(X0, Y0); g.closePath(); g.fillStyle = C.danger; g.fill();
+  g.lineWidth = 1; g.strokeStyle = C.line;
+  g.font = "500 13px " + FONT; g.textBaseline = "middle";
+  const tag = (m, text, colour) => {               // written beside the right-hand edge of what it sees
+    const a = Math.min(right, Math.asin(Math.min(1, (W / 2 - 74) / (m * k))) / RAD) , [x, y] = at(m, a);
+    g.textAlign = a < right ? "right" : "left"; g.fillStyle = colour; g.fillText(text, x + (a < right ? 60 : 8), y + (a < right ? -8 : 4));
+  };
+  for (let m = 5; m < reach * 1.6; m += 5) {
+    if (Math.abs(m - s.set.hold_m) < .8 || Math.abs(m - min) < .8) continue;
+    arc(m); g.stroke(); if (m * k < Y0 - 8 && Math.abs(m - min) > 1.5) tag(m, m + " m", C.soft);
   }
-  if (s.target) {
-    const b = s.set.calibrated ? s.target.bearing_deg : null;     // on the scale it points at the bearing in the panel
-    const x = Math.max(6, Math.min(w - 6, b === null ? s.target.box[0] * k : at(Math.max(-50, Math.min(50, b)))));
-    g.fillStyle = s.target.seen ? C.green : C.yellow;
-    g.beginPath(); g.moveTo(x, base + 1); g.lineTo(x - 6, base + 10); g.lineTo(x + 6, base + 10); g.fill();
+  arc(s.set.hold_m); g.strokeStyle = C.ink; g.lineWidth = 1.5; g.setLineDash([7, 5]); g.stroke(); g.setLineDash([]);
+  tag(s.set.hold_m, `Keeps ${s.set.hold_m} m`, C.ink);
+  tag(min, `Backs off at ${min} m`, C.red);
+
+  // the drone, and what it has been told to do
+  const go = old ? 0 : s.forward, turn = old ? 0 : s.turn_deg;
+  g.strokeStyle = C.ink; g.fillStyle = C.ink; g.lineWidth = 3; g.lineCap = "round";
+  g.beginPath();
+  for (const [x, y] of [[-12, -11], [12, -11], [-12, 11], [12, 11]]) { g.moveTo(X0, Y0); g.lineTo(X0 + x, Y0 + y); }
+  g.stroke(); g.lineWidth = 2;
+  for (const [x, y] of [[-12, -11], [12, -11], [-12, 11], [12, 11]]) { g.beginPath(); g.arc(X0 + x, Y0 + y, 7.5, 0, 7); g.fillStyle = C.field; g.fill(); g.stroke(); }
+  g.fillStyle = C.ink; g.beginPath(); g.roundRect(X0 - 5, Y0 - 9, 10, 18, 3); g.fill();
+
+  const mine = people.find(p => p.mine);
+  if (mine) {
+    const [x, y] = at(mine.m, mine.a), [x1, y1] = at(Math.min(mine.m, 30 / k), mine.a);
+    g.strokeStyle = C.ink; g.lineWidth = 2; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x, y); g.stroke();
+  }
+  const say = [];
+  if (!old && s.room?.slowing) say.push(s.room.acts ? "slowed for an obstacle" : "would slow for an obstacle");
+  else {
+  if (Math.abs(go) >= .05) say.push(`${Math.abs(go).toFixed(1)} m/s ${go > 0 ? "ahead" : "back"}`);
+  if (Math.abs(turn) >= 2) say.push(`turning ${turn > 0 ? "right" : "left"}`);
+  }
+  if (say.length) {
+    const words = (s.sent || s.room?.slowing ? "" : "Would go ") + say.join(", ");
+    g.font = "560 14px " + FONT; g.textAlign = "left"; g.fillStyle = C.ink;
+    const line = words[0].toUpperCase() + words.slice(1), cut = line.indexOf(", ") + 1;
+    if (cut && g.measureText(line).width > W / 2 - 40) { g.fillText(line.slice(0, cut), X0 + 34, Y0 + 6); g.fillText(line.slice(cut + 1), X0 + 34, Y0 + 24); }
+    else g.fillText(line, X0 + 34, Y0 + 14);
+  }
+  if (ghost) { const [x, y] = at(ghost.m, ghost.a); bib(g, x, y, 38, wanted(s) ?? "?", C.lit, C.ink, C.ink, [5, 4]);
+    g.font = "560 14px " + FONT; g.textAlign = "left"; g.fillText("Last seen here", x + 28, y + 1); }
+  for (const p of people) { [p.x, p.y] = at(p.m, p.a); p.half = p.mine ? 23 : 14; }
+  apart(people);
+  for (const p of people.sort((a, b) => a.mine - b.mine || b.m - a.m)) {
+    const { x, y } = p;
+    if (!p.mine) { bib(g, x, y, 28, p.n ?? "?", p.n === null ? C.yellow : C.ground, p.n === null ? C.dark : C.ink, p.n === null ? null : C.ink, p.seen ? [] : [4, 3]); continue; }
+    const sure = !hidden(s) && p.n !== null;
+    bib(g, x, y, 46, p.n ?? "?", sure ? C.green : C.yellow, C.dark);
   }
 }
 
-// ---------------------------------------------------------------- the panel
-// a person's distance comes from how tall they look, as if standing, so it stays an estimate even with a calibrated lens
-const metres = (m, s) => (s.set.person || !s.set.calibrated ? "~" : "") + m.toFixed(s.set.calibrated ? 1 : 0);
-const stale = () => !now || performance.now() - arrived > STALE_MS;
+function drawTrace() {
+  const [g, w, h] = fit($("trace")); if (!w) return;
+  const t1 = performance.now(), lim = now ? now.s.set : { hold_m: 8, min_m: 4 };
+  const top = Math.max(lim.hold_m * 1.5, ...trail.map(p => p.m === null ? 0 : Math.min(p.m * 1.1, lim.hold_m * 4)));
+  const X = t => (w - 2) * (1 - (t1 - t) / HISTORY_MS), Y = m => 2 + (h - 4) * (1 - m / top);
+  g.fillStyle = C.danger; g.fillRect(0, Y(lim.min_m), w, h - Y(lim.min_m));
+  g.strokeStyle = C.ink; g.lineWidth = 1; g.setLineDash([5, 4]);
+  g.beginPath(); g.moveTo(0, Y(lim.hold_m)); g.lineTo(w, Y(lim.hold_m)); g.stroke(); g.setLineDash([]);
+  g.lineWidth = 2.5; g.lineJoin = "round"; g.beginPath();
+  trail.forEach((p, i) => {
+    const before = trail[i - 1];
+    if (p.m === null) return;
+    const joined = before && before.m !== null && p.t - before.t < 1000;
+    g[joined ? "lineTo" : "moveTo"](X(p.t), Y(Math.min(p.m, top)));
+  });
+  g.stroke();
+}
+
+// ---------------------------------------------------------------- the words and numbers
 const tiny = Object.assign(document.createElement("canvas"), { width: 32, height: 24 });
 // How much the page brightens the picture, 0 to MOST_LIFT, so that its average reaches GOAL. Only what is
 // shown changes: the detector works on the camera's own picture. A picture that is bright already is left alone.
@@ -361,153 +507,104 @@ function measure() {
 }
 
 const set = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
-function rows(id, list) {
+function el(tag, text, look) { const e = document.createElement(tag); e.textContent = text; if (look) e.className = look; return e; }
+function fill(id, list, make) {                    // rebuild only when something changed
   const key = JSON.stringify(list);
   if ($(id).dataset.key === key) return;
   $(id).dataset.key = key;
-  $(id).replaceChildren(...list.filter(r => r[1] !== null).flatMap(([name, value, tone]) => {
-    const a = document.createElement("dt"), b = document.createElement("dd");
-    a.textContent = name; b.textContent = value; b.className = tone || "";
-    return [a, b];
-  }));
+  $(id).replaceChildren(...list.flatMap(make));
 }
-function big(id, value, unit) {
-  const text = value + "|" + unit;
-  if ($(id).dataset.key === text) return;
-  $(id).dataset.key = text;
-  const small = document.createElement("small");
-  small.textContent = unit;
-  $(id).replaceChildren(value, ...(unit ? [small] : []));
+function figure(id, value, unit) {
+  const key = value + unit;
+  if ($(id).dataset.key === key) return;
+  $(id).dataset.key = key;
+  $(id).replaceChildren(value, ...(value === "–" ? [] : [el("small", unit)]));
 }
-function bar(id, value, limit) {
-  const f = Math.max(-1, Math.min(1, value / (limit || 1))) * 50;
-  $(id).style.left = Math.min(50, 50 + f) + "%";
-  $(id).style.width = Math.abs(f) + "%";
-}
-const unit = (v, digits, end) => v === null ? null : v.toFixed(digits) + end;
-const time = s => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
+const num = (v, digits) => v === null || v === undefined ? "–" : v.toFixed(digits);
 
-function verdict(s) {                              // [words, colour, explanation]
-  const who = s.set.person ? "person" : "target", held = s.target && s.target.n;
-  if (dark) return ["Picture is black", "red", "Frames arrive, but with no light in them"];
-  if (s.state === "WAITING") return ["Camera only", "yellow", "The follow program is not running. At power-on it waits until SD is off."];
-  if (s.state === "HOLD" && s.reason && !/^target/.test(s.reason)) return ["Holding still", "red", s.reason[0].toUpperCase() + s.reason.slice(1)];
-  if (s.target && s.target.seen) return ["Locked on", "green", `${who[0].toUpperCase() + who.slice(1)} ${held}, tracked for ${time(s.target.age_s)}`];
-  if (s.target) return ["Predicting", "yellow", `${who[0].toUpperCase() + who.slice(1)} ${held} is hidden right now`];
-  if (s.lock === "looking") return ["Looking again", "yellow", `Lost the ${who}, waiting for the same one`];
-  if (s.lock === "gave up") return ["Lost", "yellow", `The ${who} did not come back`];
-  if (s.tracks.length) return ["Picking a target", "", s.tracks.length + " in view"];
-  if (maybes.length) return [s.set.person ? "Maybe a person" : "Maybe a target", "yellow", "Not sure enough to follow"];
-  return [s.set.person ? "Nobody in view" : "No target in view", "", "The detector finds nothing in this picture"];
+function everybody(s) {                            // in order of number, so that nobody's row ever moves
+  const list = (s.people || []).map(p => ({ n: p.n, here: p.here }));
+  for (const k of s.tracks) if (k.n !== null && !list.some(p => p.n === k.n)) list.push({ n: k.n, here: true });
+  return list.sort((a, b) => a.n - b.n);
 }
 
 function panel() {
   if (abort && performance.now() - heard > SILENT_MS) abort.abort();   // a Pi that lost power or its network never says goodbye
-  set("clock", new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }));
   const old = stale(), quiet = Math.round((performance.now() - arrived) / 1000);
-  $("link").className = old ? (now ? "bad" : "") : "ok";
-  set("link", old ? (now ? `No picture for ${quiet} s` : "Connecting") : "Live");
+  const rate = came.filter(t => performance.now() - t < 2000).length / 2;
+  if (now && !old) measure();
+  $("link").className = old && now ? "bad" : "";
+  set("link", old ? (now ? "Not live" : "") : "Live");
   const n = $("notice");
   n.hidden = !old && !dark;
-  n.className = now ? "" : "wait";
-  if (old && now) {
-    n.firstChild.textContent = connected ? "No new pictures" : "Connection lost";
-    n.lastChild.textContent = connected ? "Nothing is arriving: the camera stopped, or the Pi lost power or its network. The page keeps trying." : "The run has ended or the network dropped. This page reconnects by itself.";
-    drawPicture();
-  } else if (!now) {
+  if (!now) {
     n.firstChild.textContent = "Connecting";
-    n.lastChild.textContent = connected ? "Connected. Waiting for the first picture." : "Waiting for the drone's computer to answer.";
+    n.lastChild.textContent = connected ? "Waiting for the first picture." : "Waiting for the drone's computer to answer.";
+    return;
   }
-  if (now && !old) {
-    measure();
-    if (dark) {
-      n.firstChild.textContent = "Picture is black";
-      n.lastChild.textContent = "The camera is sending pictures with no light in them, so nobody can be found. Check the lens, the ribbon cable and the exposure.";
-      n.hidden = false;
-    }
+  const s = now.s, v = old ? null : s.vehicle, t = old ? null : s.target, lim = s.set;
+  if (!n.hidden) {
+    n.firstChild.textContent = dark && !old ? "No light in the picture" : `Last picture, ${quiet} s old`;
+    n.lastChild.textContent = dark && !old ? "Check the lens, the ribbon cable and the exposure."
+      : connected ? "The camera stopped, or the Pi lost power or its network." : "The run has ended or the network dropped.";
   }
+  const [word, why, number, look, fault] = old
+    ? ["No live data", "The page keeps trying to reconnect", "!", "", true] : verdict(s);
+  set("state", word); set("why", why); set("who", String(number));
+  $("who").className = "bib " + look; $("head").className = fault ? "fault" : "";
+
+  figure("range", num(t?.range_m, lim.calibrated ? 1 : 0), "m"); set("hold", `Keeps ${lim.hold_m} m`);
+  figure("height", num(v?.alt_m, 1), "m"); set("floor", v && v.alt_m === null ? "No reading" : v ? `Stays above ${lim.min_alt_m} m` : old ? "" : "No flight controller");
+  figure("battery", num(v?.battery_v, 1), "V");
+  set("empty", v && v.battery_v !== null && lim.battery_min_v ? `Stops below ${lim.battery_min_v} V` : v && v.battery_v === null ? "No reading" : "");
+  $("batterybox").className = v && v.battery_v !== null && lim.battery_min_v && v.battery_v < lim.battery_min_v ? "low" : "";
+  figure("speed", num(v?.speed, 1), "m/s"); set("fastest", v ? `At most ${lim.max_forward} m/s` : "");
   drawTrace();
-  if (!now) return;
-  const s = now.s, t = old ? null : s.target, v = s.vehicle, lim = s.set;
-  const [word, tone, why] = old ? ["No live picture", "red", "Numbers return with the picture"] : verdict(s);
-  set("state", word); $("state").className = tone; set("why", why);
-  big("range", t && t.range_m !== null ? metres(t.range_m, s) : "–", t && t.range_m !== null ? "m" : "");
-  const b = t ? t.bearing_deg : null;
-  $("rough").hidden = lim.calibrated && !lim.person;
-  $("rough").classList.toggle("yellow", !lim.calibrated);
-  set("rough", (lim.calibrated ? "" : "Lens not calibrated yet, so distances are rough and angles are not shown. ") +
-    (lim.person ? "Distance assumes a standing person: somebody sitting or partly hidden is nearer than it says." : ""));
-  if (lim.calibrated) {
-    big("bearing", b === null ? "–" : Math.abs(b).toFixed(0) + "°", "");
-    set("side", b === null ? "Bearing" : Math.abs(b) < .5 ? "Straight ahead" : b > 0 ? "Right of the nose" : "Left of the nose");
-  } else {
-    const x = t ? t.box[0] / s.w - .5 : null;
-    big("bearing", x === null ? "–" : Math.abs(x) < .05 ? "Ahead" : x > 0 ? "Right" : "Left", "");
-    set("side", "Direction");
-  }
+  if (old) { drawPicture(); drawPlan(); }
 
-  const ask = (id, value, limit, digits, plus, minus) => {
-    if (old) value = 0;
-    bar(id + "bar", value, limit);
-    const small = Math.abs(value) < .5 / 10 ** digits;
-    set(id, old ? "–" : small ? "None" : Math.abs(value).toFixed(digits) + (value > 0 ? plus : minus));
-  };
-  ask("turn", s.turn_deg, lim.max_turn_deg, 0, "°/s right", "°/s left");
-  ask("fwd", s.forward, lim.max_forward, 1, " m/s ahead", " m/s back");
-  ask("up", -s.down, lim.max_climb, 1, " m/s up", " m/s down");
-  set("asks", s.sent ? "Command" : "Following would ask for"); set("sent", s.sent ? "Sent" : "Not sent");
-
-  $("novehicle").hidden = !!v; $("vehicle").hidden = !v;
-  if (v) rows("vehicle", [
-    ["Link", v.link ? "Connected" : "No heartbeat", v.link ? "" : "red"],
-    ["Mode", v.mode],
-    ["Height", unit(v.alt_m, 1, " m") ?? "No reading", v.alt_m === null || v.alt_m < lim.min_alt_m ? "yellow" : ""],
-    ["Speed", unit(v.speed, 1, " m/s")],
-    ["Battery", v.battery_v === null ? null : v.battery_v.toFixed(1) + " V" + (v.battery_pct === null ? "" : `, ${v.battery_pct} %`),
-      lim.battery_min_v && v.battery_v < lim.battery_min_v ? "red" : ""],
-    ["Heading", unit(v.heading, 0, "°")],
-    ["Roll, pitch", `${v.roll.toFixed(0)}°, ${v.pitch.toFixed(0)}°`]]);
-  const who = lim.person ? "Person " : "Target ", list = old ? [] : [...s.tracks].sort((a, b) => a.n - b.n);
-  const seen = list.map(k => [who + k.n + (t && k.id === t.id ? ", followed" : ""),
-    !k.seen ? "hidden" : k.range_m === null ? "in view" : metres(k.range_m, s) + " m", k.seen ? "green" : "yellow"]);
-  if (!old) for (const m of [...maybes].sort((a, b) => b.score - a.score)) seen.push(["Maybe a " + who.trim().toLowerCase(), percent(m.score), "yellow"]);
-  $("nobody").hidden = seen.length > 0; $("scores").hidden = !maybes.length || old;
-  rows("people", seen.length > 8 ? [...seen.slice(0, 7), [`and ${seen.length - 7} more`, ""]] : seen);
-  rows("system", [
-    ["Pictures shown", old ? "–" : (came.filter(t => performance.now() - t < 2000).length / 2).toFixed(0) + " per second"],
-    ["Pictures searched", old || s.state === "WAITING" ? "–" : s.fps.toFixed(0) + " per second"],
-    ["Work per picture", old || s.state === "WAITING" ? "–" : s.work_ms.toFixed(0) + " ms"],
-    ["Picture age", old ? "–" : unit(s.age_ms, 0, " ms")],
-    ["Picture size", `${now.image.width} × ${now.image.height}`],
-    ["Detector", lim.detector]]);
-}
-
-function drawTrace() {
-  const [g, w, h] = fit($("trace")), right = 34, bottom = 4, t1 = performance.now();
-  const lim = now ? now.s.set : { hold_m: 8, min_m: 4 };
-  const top = Math.max(lim.hold_m * 1.5, ...trail.map(p => p.m === null ? 0 : Math.min(p.m * 1.1, lim.hold_m * 4)));
-  const X = t => (w - right) * (1 - (t1 - t) / HISTORY_MS), Y = m => 4 + (h - 4 - bottom) * (1 - m / top);
-  g.font = "500 12px " + FONT; g.textBaseline = "middle"; g.textAlign = "right";
-  g.fillStyle = "rgb(255 117 97 / .13)"; g.fillRect(0, Y(lim.min_m), w - right, h - bottom - Y(lim.min_m));   // never closer than this
-  for (const [m, colour, dash] of [[lim.hold_m, C.soft, [4, 4]], [lim.min_m, C.red, []]]) {
-    g.strokeStyle = colour; g.setLineDash(dash); g.lineWidth = 1;
-    g.beginPath(); g.moveTo(0, Y(m)); g.lineTo(w - right, Y(m)); g.stroke();
-    g.fillStyle = colour; g.fillText(m + " m", w, Y(m));
-  }
-  g.setLineDash([]);
-  g.fillStyle = C.soft; g.textAlign = "left";
-  g.fillText("Hold", 0, Y(lim.hold_m) - 9); g.fillStyle = C.red; g.fillText("Never closer", 0, Y(lim.min_m) + 10);
-  g.lineWidth = 2; g.lineJoin = "round";
-  for (let i = 1; i < trail.length; i++) {
-    const a = trail[i - 1], b = trail[i];
-    if (a.m === null || b.m === null || b.t - a.t > 1000) continue;
-    g.strokeStyle = b.seen ? C.green : C.yellow;
-    g.beginPath(); g.moveTo(X(a.t), Y(Math.min(a.m, top))); g.lineTo(X(b.t), Y(Math.min(b.m, top))); g.stroke();
-  }
+  const where = new Map(s.tracks.map(k => [k.n, k])), word1 = noun(s), list = old ? [] : everybody(s).map(p => {
+    const k = where.get(p.n), mine = s.target && s.target.n === p.n, lost = !s.target && wanted(s) === p.n;
+    const m = mine ? s.target.range_m : k?.range_m;
+    return [p.n, k ? `${word1} ${p.n}` : "Out of view", !k ? "" : m == null ? "In view" : `~${m.toFixed(0)} m`, mine ? (hidden(s) ? "unsure" : "target") : lost ? "unsure" : k ? "" : "away", k ? "" : "gone"];
+  });
+  if (!old) for (const k of s.tracks) if (k.n === null) list.push(["?", "Identifying", k.range_m === null ? "" : `~${k.range_m.toFixed(0)} m`, "unsure", ""]);
+  $("nobody").hidden = old || list.length > 0;
+  fill("people", list, ([n, name, text, look, gone]) => {
+    const li = el("li", "", gone);
+    li.append(el("div", n, "bib " + look), el("span", name), el("em", text));
+    return [li];
+  });
+  if (!$("more").open) return;
+  const way = (x, digits, plus, minus) => old ? "–" : Math.abs(x) < .5 / 10 ** digits ? "None" : Math.abs(x).toFixed(digits) + (x > 0 ? plus : minus);
+  fill("rows", [
+    [s.sent ? "Told to turn" : "Would turn", way(s.turn_deg, 0, "°/s right", "°/s left")],
+    [s.sent ? "Told to move" : "Would move", way(s.forward, 1, " m/s ahead", " m/s back")],
+    [s.sent ? "Told to climb" : "Would climb", way(-s.down, 1, " m/s up", " m/s down")],
+    ["Direction", lim.calibrated && t && t.bearing_deg !== null ? `${Math.abs(t.bearing_deg).toFixed(0)}° ${t.bearing_deg > 0 ? "right" : "left"}` : "–"],
+    ...(s.reid?.on ? [["Likeness to the person", s.reid.like === null ? "–" : s.reid.like.toFixed(2)]] : []),
+    ...(s.room ? [["Room ahead", s.room.ahead_m === null ? "Not measured" : s.room.ahead_m.toFixed(1) + " m"],
+      ["Room behind", s.room.behind_m === null ? "Not measured" : s.room.behind_m.toFixed(1) + " m"]] : []),
+    ...(v ? [["Flight mode", v.mode], ["Heading", num(v.heading, 0) + "°"], ["Roll, pitch", `${num(v.roll, 0)}°, ${num(v.pitch, 0)}°`],
+      ...(v.battery_pct === null ? [] : [["Battery, by the flight controller", v.battery_pct + " %"]])] : []),
+    ["Pictures shown", old ? "–" : rate.toFixed(0) + " a second"],
+    ["Pictures searched", old || cameraOnly(s) ? "–" : s.fps.toFixed(0) + " a second"],
+    ["Work per picture", old || cameraOnly(s) ? "–" : s.work_ms.toFixed(0) + " ms"],
+    ["Picture age", old || s.age_ms === null ? "–" : s.age_ms.toFixed(0) + " ms"],
+    ["Picture size", `${now.image.width} × ${now.image.height}`], ["Detector", lim.detector]],
+    ([a, b]) => [el("dt", a), el("dd", b)]);
+  set("note", (lim.calibrated ? "" : "The lens is not calibrated, so distances and directions are rough. ") +
+    (lim.person ? "Distance goes by how tall a person looks, as if standing. Somebody sitting or partly hidden is nearer than it says." : ""));
 }
 
 // ---------------------------------------------------------------- buttons
-function toggleMarks() { marks = !marks; $("marks").setAttribute("aria-pressed", marks); drawPicture(); }
+function redraw() { drawPicture(); drawPlan(); drawTrace(); }
+function toggleMarks() { marks = !marks; set("marks", marks ? "Hide boxes" : "Show boxes"); drawPicture(); }
+function toggleBig() { const on = document.body.classList.toggle("big"); set("large", on ? "Shrink" : "Enlarge"); redraw(); }
+function setNight(on) {
+  document.documentElement.classList.toggle("night", on); set("night", on ? "Day" : "Night"); colours(); redraw();
+  try { localStorage.night = on ? 1 : ""; } catch (e) { /* private browsing: not remembered */ }
+}
+const toggleNight = () => setNight(!document.documentElement.classList.contains("night"));
 function savePicture() {
   if (!now) return;
   $("picture").toBlob(blob => {
@@ -523,13 +620,18 @@ function fullScreen() {
   p?.catch(() => {});
 }
 document.addEventListener("fullscreenchange", () => set("full", document.fullscreenElement ? "Leave full screen" : "Full screen"));
-$("marks").onclick = toggleMarks; $("save").onclick = savePicture; $("full").onclick = fullScreen;
+$("marks").onclick = toggleMarks; $("save").onclick = savePicture; $("full").onclick = fullScreen; $("night").onclick = toggleNight;
+$("large").onclick = $("picture").onclick = toggleBig;
 addEventListener("keydown", e => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
-  ({ m: toggleMarks, s: savePicture, f: fullScreen })[e.key.toLowerCase()]?.();
+  ({ m: toggleMarks, s: savePicture, f: fullScreen, n: toggleNight, v: toggleBig })[e.key.toLowerCase()]?.();
 });
-new ResizeObserver(() => drawPicture()).observe($("stage"));
-document.fonts.load('600 13px Archivo').then(drawPicture, () => {});
+let remembered = false;
+try { remembered = !!localStorage.night; } catch (e) { /* private browsing */ }
+setNight(remembered);
+new ResizeObserver(redraw).observe($("stage"));
+new ResizeObserver(redraw).observe($("planbox"));
+document.fonts.load('800 13px Archivo').then(redraw, () => {});
 setInterval(panel, 200);
 panel(); watch();
 </script>
