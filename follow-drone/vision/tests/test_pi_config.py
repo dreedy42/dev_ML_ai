@@ -97,7 +97,7 @@ def test_every_drone_config_keeps_the_limits(path):
     yard = ("pi5_backyard_follow.yaml", "pi5_backyard_follow_medium.yaml", "pi5_backyard_chase_medium.yaml",
             "pi5_backyard_follow_obstacles.yaml", "pi5_backyard_follow_watch.yaml",
             "pi5_backyard_plan_medium.yaml", "pi5_backyard_follow_reid.yaml",
-            "pi5_backyard_plan_reid.yaml", "pi5_backyard_all_watch.yaml")
+            "pi5_backyard_plan_reid.yaml", "pi5_backyard_backoff_medium.yaml", "pi5_backyard_all_watch.yaml")
     lowest = 2.0 if path.name in yard else 3.0
     assert (cfg.behaviour.min_alt_m, cfg.behaviour.max_alt_m, cfg.follow.min_range_m) == (lowest, 20.0, 4.0)
     assert cfg.mavlink.heartbeat_timeout_s <= 2.5 and cfg.mavlink.height_timeout_s <= 1.0
@@ -164,3 +164,10 @@ def test_the_faster_chase_is_a_file_of_its_own():
     assert fast.follow.forward.limit == 3.0 and 0 < c.near_limit <= 1.5 and c.closing_limit <= 0.6 and c.back_limit == 3.0
     fast.follow.forward.limit, fast.follow.chase = slow.follow.forward.limit, slow.follow.chase
     assert fast == slow
+
+
+def test_the_backoff_settings_are_the_chase_with_the_speed_limit_of_the_slow_one():
+    slow, fast, off = (load_config(CONFIG / f"pi5_backyard_{n}_medium.yaml") for n in ("follow", "chase", "backoff"))
+    assert off.follow.forward.limit == slow.follow.forward.limit == 1.5 and off.follow.chase == fast.follow.chase
+    off.follow.forward.limit = fast.follow.forward.limit
+    assert off == fast
