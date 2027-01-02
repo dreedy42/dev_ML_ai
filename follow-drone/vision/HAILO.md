@@ -246,17 +246,23 @@ The run log's last four columns say who was judged, their likeness by colour and
 
 `config/pi5_backyard_all_watch.yaml` has planning ahead, re-ID and the look for walls and trees, which there only watches. It is for the bench, props off.
 
-At 30 pictures a second there are 33.3 ms for each. In the January 2 flight following took 31.0 of them (95 % of the pictures under 31.9), and the planner
-takes 1.6 more (timed beside the loop). Then each depth look keeps YOLO waiting for up to 11 ms, and a re-ID look for about 2. With a stand-in chip with these
-times all three came to 29.2 pictures a second with 2.8 % late; rarer depth looks did not save it, a planner with half the work did. So the file runs at 25
-pictures a second, 40 ms each, where none came late. In simulated flights that made no difference that shows. YOLOv8s at 30 fits too, but it found the
-person in 57 % of the aerial photos and YOLOv8m in 66 %.
+It runs at 25 pictures a second, because all three do not fit at 30 with YOLOv8m. Measured on the Pi on January 2, 2027, props off, with
+`python3 scripts/bench_all.py` (about 6 minutes, without the flight controller), brought up to the 31 ms per picture of the flight that day:
 
-None of this has been measured together on the Pi yet. This does it, in about 5 minutes, without the flight controller:
+| | Pictures a second | Late | Work, middle / 95 %, ms |
+|---|---|---|---|
+| follow alone | 30.00 | 0.0 % | 31.0 / 31.5 |
+| with re-ID | 30.00 | 0.0 % | 31.7 / 33.6 |
+| with the planner | 29.72 | 1.0 % | 32.4 / 33.0 |
+| with re-ID and the planner | 28.93 | 3.7 % | 33.1 / 35.0 |
+| all three | 27.45 | 9.3 % | 34.8 / 40.0 |
+| all three, depth looks half as often | 27.75 | 8.1 % | 34.4 / 38.1 |
+| **all three at 25** | **25.01** | **0.0 %** | 34.4 / 40.4 |
+| all three at 30 with YOLOv8s | 30.00 | 0.0 % | 26.9 / 32.9 |
 
-```
-python3 scripts/bench_all.py
-```
+The planner takes 1.5 ms, so halving its work would not make 30 fit. YOLOv8m at 25 or YOLOv8s at 30: of the aerial photos on the chip, with the
+person as large as at 8 m both found 15 of 18, at 12 m YOLOv8m found 26 of 34 and YOLOv8s 22. At about 12 m in low sun it was 87 % against 70 %.
+In simulated flights 25 a second cost nothing that shows. So YOLOv8m at 25.
 
 ## Not done yet
 
