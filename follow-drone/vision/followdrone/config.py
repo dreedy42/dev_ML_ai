@@ -131,6 +131,8 @@ class SelectorConfig:
     reid_votes: int = 3             # looks needed to be certain of the target again, or to let somebody ruled out back in
     reid_drop_votes: int = 3        # looks needed to let go of the one being followed. 0: never
     reid_keep: float = 0.55         # while it is not certain who is being followed, they are let go below this
+    reid_wait_s: float = 0.0        # after giving up (reacquire_s) the drone holds still, and only a person re-ID is certain
+                                    # of is still followed again, until this long after the loss. 0: never
     reid_lead: float = 0.1          # of two people who could both be the target, one must be this much more alike
     reid_min_views: int = 3         # no verdict before this many views of the target have been kept
     reid_max_views: int = 8

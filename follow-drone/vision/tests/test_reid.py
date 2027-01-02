@@ -108,6 +108,64 @@ def test_a_twin_who_steps_out_at_the_same_spot_is_refused():
     assert a.show(20, (8, 320, WALKER))[-1] == 8                        # and the walker still gets in
 
 
+# ---------------------------------------------------------------- hidden for longer than reacquire_s (3 s)
+def hidden(seconds, **k):
+    a = followed(**k)
+    a.show(int(seconds * 30))
+    assert a.sel.status in ("gave up", "waiting") and a.sel.gave_up
+    return a
+
+
+def test_after_giving_up_nobody_is_taken_back_unless_asked_for():
+    a = hidden(10)
+    assert set(a.show(60, (7, 320, WALKER))) == {None}
+
+
+def test_the_walker_is_taken_back_after_giving_up_once_re_id_is_certain():
+    a = hidden(10, reid_wait_s=30.0)
+    out = a.show(60, (7, 320, WALKER))
+    assert out[-1] == 7 and not a.sel.gave_up and a.sel.status == "locked"
+    assert out.index(7) >= 3                                            # not on a single look
+
+
+def test_a_twin_is_not_taken_back_after_giving_up():
+    """The colours say it is the walker. So late that is not enough, not even when re-ID has no answer."""
+    assert set(hidden(10, reid_wait_s=30.0).show(120, (7, 320, TWIN))) == {None}
+    a = hidden(10, reid_wait_s=30.0)
+    a.worker.encode = silent
+    assert set(a.show(120, (7, 320, WALKER))) == {None}
+
+
+def test_nor_is_anybody_when_two_could_be_the_walker():
+    a = hidden(10, reid_wait_s=30.0)
+    assert set(a.show(120, (7, 200, WALKER), (8, 440, WALKER))) == {None}
+    number, colour, reid, why = a.sel.judged                            # and the log says why
+    assert number in (7, 8) and colour > 0.9 and reid > 0.9 and why == "re-ID"
+
+
+def test_the_wait_ends():
+    a = hidden(31, reid_wait_s=30.0)
+    assert not a.sel.waits(a.now) and set(a.show(60, (7, 320, WALKER))) == {None}
+
+
+def test_a_wrong_person_who_vanishes_does_not_move_the_place_to_look():
+    """January 2, 481 s: something 21 m away was taken for one picture, and where the walker had been was forgotten."""
+    a = followed(late=None)                                             # no answers, so only the colours decide
+    a.reid.sure, a.sel.last_place, a.sel.beside = False, "the walker's", {5}
+    a.show(2)
+    assert a.show(5, (7, 320, TWIN))[-1] == 7
+    a.sel.last_place, a.sel.beside = "the other's", {5, 6}
+    a.show(2)
+    assert (a.sel.last_place, a.sel.beside) == ("the walker's", {5})
+
+
+def test_without_enough_views_there_is_no_wait():
+    a = Scene(reid_wait_s=30.0, reid_min_views=8)
+    a.show(10, (1, 320, WALKER))
+    a.show(150)
+    assert a.sel.gave_up and not a.sel.waits(a.now)
+
+
 def test_an_answer_too_late_for_that_still_drops_the_twin():
     a = followed(late=10)
     out = a.show(70, (7, 320, TWIN))

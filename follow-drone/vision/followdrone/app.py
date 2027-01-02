@@ -172,8 +172,8 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
                 controller.reset()
                 behaviour.reset()
 
-            elif selector.gave_up and (state.mode == "DRY-RUN" or (state.mode not in ("GUIDED", "SIM")
-                                                                        and cfg.behaviour.relock_on_guided)):
+            elif selector.gave_up and (state.mode == "DRY-RUN" and not selector.waits(t)
+                                       or state.mode not in ("GUIDED", "SIM", "DRY-RUN") and cfg.behaviour.relock_on_guided):
                 # In flight, a lost target stays lost until the pilot hands over again. On the bench there
                 # is no pilot to do that, and the run would never lock on to anybody again.
                 selector.release()
@@ -254,7 +254,8 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
             log.write(t, det, track, cmd, sent, vehicle.mode, loop_ms, behaviour.state, selector.status,
                       controller, lean, state.alt_m, len(tracks), want, state.battery_v,
                       work_ms, age_ms, (polled - got) * 1000.0, (seen - polled) * 1000.0, (done - seen) * 1000.0,
-                      stalled, vehicle.take_watch_gap() * 1000.0 if hasattr(vehicle, "take_watch_gap") else None)
+                      stalled, vehicle.take_watch_gap() * 1000.0 if hasattr(vehicle, "take_watch_gap") else None,
+                      selector.judged)
             if on_frame is not None:
                 on_frame(source, det, track, cmd)
 

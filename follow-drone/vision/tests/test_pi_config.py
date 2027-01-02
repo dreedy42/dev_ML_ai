@@ -123,6 +123,8 @@ def test_the_medium_backyard_file_changes_only_the_network_and_its_rate():
 def test_the_re_id_backyard_file_changes_only_re_id():
     medium, reid = load_config(CONFIG / "pi5_backyard_follow_medium.yaml"), load_config(CONFIG / "pi5_backyard_follow_reid.yaml")
     assert medium.selector.reid == "none" and reid.selector.reid == "hailo" and reid.hailo.reid_model
+    assert medium.selector.reid_wait_s == 0 and reid.selector.reid_wait_s == 30
+    reid.selector.reid_wait_s = 0.0
     reid.selector.reid, reid.hailo.reid_model = medium.selector.reid, medium.hailo.reid_model
     assert reid == medium
 
