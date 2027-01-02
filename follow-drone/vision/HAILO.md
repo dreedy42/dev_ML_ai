@@ -140,13 +140,17 @@ Off unless a settings file turns it on. **It has been timed on the Pi, but has n
    sha256sum models/scdepthv3.hef     # 52a2e91e17f882140c4c56d80c273a4beb75f84bc2a010fe563c53d738c78008
    ```
 
-2. Propellers off, outdoors, level ground in front, camera at a measured height of at least 1 m. Put it 3, 5 and 8 m from a wall, then from a tree:
+2. Check its distances with a tape measure, propellers off, outdoors, level ground in front. Put the drone level at the very edge of something
+   steady, so that the table is not in the picture, with the camera about 1.5 m up (at least 1 m). Point it straight at a wall 8 m away, then 5, then 3;
+   then the same with a tree and a parked car. Farthest first: close to a wall it needs the scale it learned from farther away.
 
    ```
-   python3 scripts/check_depth.py --height 1.5 --pitch 0
+   python3 scripts/check_depth.py --tape --height 1.5
    ```
 
-   If it reads more than a quarter too far at 3 or 5 m, do not fly it: change `obstacles.squash_gain` (more brings things nearer) and measure again.
+   It asks what stands there and how far it is, and says PASS or FAIL. At 6 m and nearer it fails what reads more than a quarter too far, or is not seen at all.
+   After a FAIL do not fly it: it suggests a larger `obstacles.squash_gain` (brings things nearer); set that and measure again. The pictures are kept in `logs/tape_...`.
+   Passing at 1.5 m up does not prove it at 3.5 m, where it flies: the watching flight in step 4 is for that.
 3. Check that the Pi keeps up: the network shares the chip with YOLO, which already takes about 29 of the 33 ms. Stop the follow program, then
 
    ```
