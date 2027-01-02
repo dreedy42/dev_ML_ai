@@ -3,7 +3,7 @@
 # Run with:  python3 -m followdrone.app --config config/pi5_backyard_plan_medium.yaml --no-display --mavlink /dev/ttyAMA0 --live
 # UNTESTED in flight, and not timed on the Pi. Fly pi5_backyard_follow_medium.yaml first, then the chase, then this.
 #
-# If the planner fails or is late five times in a row, the chase's own rules fly on, until the pilot hands over again.
+# If the planner fails or keeps being late, the chase's own rules fly on, until the pilot hands over again.
 # Like the chase it backs away at up to 3 m/s from somebody who runs at it, and it cannot see what is behind it.
 
 extends: pi5_backyard_chase_medium.yaml
