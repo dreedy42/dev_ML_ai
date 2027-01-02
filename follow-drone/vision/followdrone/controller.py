@@ -14,6 +14,8 @@ clockwise seen from above. So "climb" is a negative vz.
 from __future__ import annotations
 
 import math
+import sys
+import time
 from dataclasses import dataclass, replace
 from typing import Optional
 
@@ -22,6 +24,7 @@ import numpy as np
 from .camera import Intrinsics
 from .config import CameraConfig, FollowConfig, PidConfig
 from .geometry import LEVEL, Attitude, Bearing, ground_distance_to_height, ground_range, pixel_bearing, wrap
+from .planner import Planner
 from .tracker import Track
 
 
@@ -87,6 +90,7 @@ class Pid:
 
 HEAD_LEARN_S = 4.0          # how fast the correction of the distance by the head is learned,
 HEAD_LEARN_SLOW_S = 30.0    # and unlearned while the box reads much too far, because that is what hidden legs do
+WAY_BACK_WIDTH_M = 1.0      # the drone counts as on the line it came along when it is no farther off it than this
 COMING_CLOSER_MPS = 0.5     # a walk; the jumps of the head's angle, smoothed out, stay below it
 
 
@@ -159,6 +163,77 @@ class FollowController:
         self.ground_range_m: Optional[float] = None
         self.nearest_m: Optional[float] = None       # the closest the target may be; the minimum range uses this
         self.target_velocity: Optional[np.ndarray] = None
+        self.planner = self._make_planner()
+        self.plan_late = 0                           # plans in a row that took too long
+        self.gap_m: Optional[float] = None           # the nearest distance, smoothed for the planner
+        self.came = np.zeros(2)                      # north, east: how far it has come along the line it points, see _way_back
+        self.plan_ms: Optional[float] = None         # how long the last one took, None when the normal controller flew
+
+    def _make_planner(self) -> Optional[Planner]:
+        p, f, c = self.cfg.planner, self.cfg.forward, self.cfg.chase
+        if not p.enabled:
+            return None
+        return Planner(p, self.cfg.target_range_m, self.cfg.min_range_m, f.limit, c.back_limit or f.limit,
+                       f.slew or 2.0, c.brake or f.slew or 2.0)
+
+    def _plan(self, usual: float, measured: float, pace: float, v: float, dt: float, age_s: float, room) -> float:
+        """The forward speed by the planner, or `usual`, the normal controller's, when the planner has nothing to say."""
+        if self.planner is None or self.plan_late >= self.cfg.planner.late_times:
+            return usual
+        tic = time.perf_counter()
+        # the quick estimates only ever slow the drone. The box alone may stop it, not send it backwards
+        slack = self.cfg.planner.turn_slack
+        away = min(pace, self.turning_away + slack, max(self.box_away + slack, 0.0))
+        # The distance by the angle to the head swings by metres when the drone tips and flies low. The planner would
+        # answer that, and tip it again. So the swings are smoothed out, except where the box too says they are nearer.
+        if self.gap_m is None:
+            self.gap_m = measured
+        self.gap_m += (away - v) * dt
+        self.gap_m += (measured - self.gap_m) * min(dt / self.cfg.planner.gap_s, 1.0)
+        self.gap_m = gap = min(self.gap_m, max(measured, self.box_m))
+        nearest = gap if self.nearest_m >= measured else min(gap, self.nearest_m)      # less when the picture cuts them off
+        distance = min(self.box_m, max(gap, self.cfg.target_range_m))                  # as in _distance
+        if away < -COMING_CLOSER_MPS:
+            distance = gap                           # surely coming closer: then believe whatever says they are near
+        since = (away - v) * age_s                   # the gap has changed since the picture was taken
+        try:
+            vx = self.planner.step(distance + since, nearest + since, away, self.turning_away, v, self.sent_vx, dt,
+                                   getattr(room, "room_ahead_m", None), getattr(room, "room_behind_m", None))
+            if not math.isfinite(vx):
+                raise FloatingPointError("the plan is not a number")
+        except Exception as e:                       # planning must never end a flight
+            self.plan_late = self.cfg.planner.late_times
+            self._say(f"the planner failed ({type(e).__name__}: {e}), the normal controller flies on")
+            return usual
+        self.plan_ms = (time.perf_counter() - tic) * 1000.0
+        self.plan_late = self.plan_late + 1 if self.plan_ms > self.cfg.planner.late_ms else 0
+        if self.plan_late >= self.cfg.planner.late_times:
+            self._say(f"the planner is too slow ({self.plan_ms:.0f} ms), the normal controller flies on")
+        return vx
+
+    def _way_back(self, drone_v: np.ndarray, heading: np.ndarray, dt: float) -> float:
+        """How fast the drone may back away over ground it has just flown over itself, in m/s.
+
+        Nobody looks behind it, so otherwise it is slow to back away (chase.back_near). But where it came from, nothing was
+        in the way a moment ago. Slow enough to stop where that ends."""
+        if self.planner is None:
+            return 0.0
+        self.came = self.came + drone_v * dt                    # from the farthest back it has been, on this line
+        clear, aside = float(self.came @ heading), float(heading[0] * self.came[1] - heading[1] * self.came[0])
+        if clear < 0 or abs(aside) > WAY_BACK_WIDTH_M:
+            self.came = np.zeros(2)
+            clear = 0.0
+        p = self.cfg.planner                                    # v * (delay + lag) + v^2 / (2 * accel) = clear
+        late = p.escape_accel * (p.delay_s + p.lag_s)
+        return min(self.cfg.chase.back_limit or self.cfg.forward.limit,
+                   math.sqrt(late ** 2 + 2 * p.escape_accel * clear) - late)
+
+    @staticmethod
+    def _say(text: str):
+        try:
+            print(f"WARNING: {text}", file=sys.stderr, flush=True)
+        except (OSError, ValueError):
+            pass
 
     def reset(self):
         self.yaw.reset()
@@ -176,6 +251,10 @@ class FollowController:
         self.last_heading = None
         self.target_velocity = None
         self.ground_range_m = self.nearest_m = None
+        self.plan_late, self.gap_m = 0, None
+        self.came = np.zeros(2)
+        if self.planner is not None:
+            self.planner.reset()
 
     def held(self):
         """Call this when zero speed was sent instead of this controller's command (no picture, or a safety
@@ -293,13 +372,18 @@ class FollowController:
     def step(self, track: Optional[Track], frame_w: int, frame_h: int, dt: float,
              attitude: Attitude = LEVEL, intr: Optional[Intrinsics] = None,
              velocity: Optional[tuple] = None, alt_m: Optional[float] = None,
-             heading_now: Optional[float] = None, age_s: float = 0.0) -> Command:
+             heading_now: Optional[float] = None, age_s: float = 0.0, room=None) -> Command:
         """attitude: the drone's lean and heading when the picture was taken.
         velocity: the drone's own north, east, down speed from the flight controller, if known.
         alt_m: its height above the take-off point, if known.
         heading_now: its heading at this moment. The drone has kept turning since the picture, and
         turning by the old angle would overshoot.
-        age_s: how old the picture is. The target has kept moving since, too."""
+        age_s: how old the picture is. The target has kept moving since, too.
+        room: how far the drone may go before something is in its way (room_ahead_m, room_behind_m), if that is
+        measured. Only the planner uses it, to slow down early. It is not what stops the drone."""
+        self.plan_ms = None
+        if self.planner is not None:
+            self.planner.clock += dt
         if track is None:
             # no target: stop and hold position; the flight controller does the holding
             self.reset()
@@ -348,6 +432,8 @@ class FollowController:
             if self.nearest_m is not None and self.nearest_m < self.cfg.min_range_m + 1.0:
                 vx = min(vx, 0.0)
             self.sent_vx = vx
+            if self.planner is not None:
+                self.planner.flown(vx)
             return Command(self.sent_vx, 0.0, 0.0, yaw_rate)
 
         # loop 3, forward: hold the distance (from the range if the detector gives one,
@@ -366,7 +452,7 @@ class FollowController:
         vx = self.forward.step(range_error, dt)
 
         # feed-forward: add the target's own speed, so the drone keeps pace instead of trailing
-        ff_forward = 0.0
+        ff_forward, moving = 0.0, False
         if distance is not None and velocity is not None and self.cfg.feed_forward > 0:
             los = yaw_now + b.azimuth                                  # direction to the target, from north
             rel = measured * np.array([math.cos(los), math.sin(los)])
@@ -378,6 +464,7 @@ class FollowController:
             pace = float(v_t @ heading)
             if self.cfg.pace_slack > 0:
                 pace = self._pace(pace, rel, los, heading, drone_v, max(dt, 1e-3), measured)
+                moving = True
             ff_forward = self.cfg.feed_forward * pace
             # the line of sight turns as the target moves across it: turn with it
             across = np.array([-math.sin(los), math.cos(los)])
@@ -393,14 +480,22 @@ class FollowController:
             # nobody looks behind the drone: back away fast only from somebody who is really near
             back = min(back, chase.back_near + chase.back_per_m * max(self.cfg.target_range_m - self.nearest_m, 0.0))
         vx = max(-back, min(self._top_speed(), vx + ff_forward))
+        if self.was_held and self.cfg.forward.slew > 0 and dt > 0:
+            now = 0.0 if velocity is None else velocity[0] * math.cos(yaw_now) + velocity[1] * math.sin(yaw_now)
+            self.sent_vx = max(min(self.sent_vx, 0.0), min(max(self.sent_vx, 0.0), now))
+            if self.planner is not None:
+                self.planner.sent.clear()
+        if moving:
+            back = max(back, self._way_back(drone_v, heading, max(dt, 1e-3)))
+            plan = self._plan(vx, measured, pace, float(drone_v @ heading), max(dt, 1e-3), age_s, room)
+            if min(pace, self.turning_away) < -COMING_CLOSER_MPS:
+                plan = min(plan, vx)                 # somebody comes at it: whichever of the two gets away faster
+            vx = max(-back, plan)
         # "forward" is along the nose: with the target well off to one side, turn first
         vx *= max(math.cos(b.azimuth), 0.0)
         if self.nearest_m is not None and self.nearest_m < self.cfg.min_range_m:
             vx = min(vx, 0.0)                                               # never close in further
         if self.cfg.forward.slew > 0 and dt > 0:
-            if self.was_held:
-                now = 0.0 if velocity is None else velocity[0] * math.cos(yaw_now) + velocity[1] * math.sin(yaw_now)
-                self.sent_vx = max(min(self.sent_vx, 0.0), min(max(self.sent_vx, 0.0), now))
             # an acceleration limit; dt can span a gap. Braking may be quicker than speeding up
             step = self.cfg.forward.slew * min(dt, 0.1)
             down = (chase.brake or self.cfg.forward.slew) * min(dt, 0.1)
@@ -413,4 +508,6 @@ class FollowController:
             vx = min(vx, 0.0)
         self.was_held = False
         self.last_vx = self.sent_vx = vx
+        if self.planner is not None:
+            self.planner.flown(vx)
         return Command(vx, 0.0, vz, yaw_rate)
