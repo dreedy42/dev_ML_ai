@@ -73,6 +73,7 @@ class TargetSelector:
         self.doubt_s = 0.0                      # how long it has looked wrong, counting only views that were checked
         self.doubt_at: Optional[float] = None   # the last such view
         self.recent = deque()                   # (when, look, height, width) since the last sure view, while nothing could have swapped
+        self.broke = ""                         # for the log: what ended that since the last sure view: gap, near, look or size
         self.alike: Optional[float] = None      # how much the followed track looked like the target when last checked
         self.why = ""                           # for the log: why the target was let go last
         self.gave_up = False
@@ -157,7 +158,7 @@ class TargetSelector:
             refused = same and not target.coasting and self.reid is not None and self.reid.lets_go(target.id, self.alike)
             if same and not elsewhere and not refused:
                 if target.coasting:
-                    self.recent.clear()
+                    self._break("gap")
                 self.last, self.lost_since = target, None
                 self._note_neighbours(target, tracks)
                 self.status = "coasting" if target.coasting else "locked"
@@ -215,7 +216,7 @@ class TargetSelector:
                 return None
             self.locked_id, self.seeking, self.last, self.lost_since = found.id, False, found, None
             self.gave_up = False
-            self.status, self.why = "locked", ""
+            self.status, self.why, self.broke = "locked", "", ""
             return found
 
         # situation 3: no target yet. Lock on to a steady track (by default the most central one)
@@ -268,7 +269,7 @@ class TargetSelector:
             self.clear_view = alone
             return True
         if any(k.id != target.id and self._near(k, target) for k in tracks):
-            self.recent.clear()
+            self._break("near")
         if not alone:
             return True                 # somebody is in front of or behind it: this view proves nothing
         sig = self.appearance.embed(frame, target.box)
@@ -284,6 +285,7 @@ class TargetSelector:
             self.recent.popleft()
         if sure or self._unbroken(sig, target, t):      # a doubtful view must not teach us a new look
             self.recent.append((t, sig, target.h, target.w))
+            self.broke = ""
             self.doubt_s, self.doubt_at = 0.0, None
             self.clear_view = True
             self.template = self.template + self.cfg.template_rate * (sig - self.template)
@@ -295,7 +297,7 @@ class TargetSelector:
             self.template = self.template + self.cfg.template_rate * (sig - self.template)
             self.sure_look = self.sure_look + self.cfg.template_rate * (sig - self.sure_look)
             return True
-        self.recent.clear()             # only a sure view starts it again
+        self.recent.clear()             # only a sure view starts it again. _unbroken said why
         if alike >= self.cfg.min_similarity - self.cfg.audit_slack:
             self.doubt_s, self.doubt_at = 0.0, None
             return True
@@ -311,6 +313,11 @@ class TargetSelector:
         gap = abs(other.cx - target.cx) - (other.w + target.w) / 2.0
         return gap < NEAR_WIDTHS * target.w
 
+    def _break(self, why: str):
+        """The view is no longer unbroken. The first reason is the one that counts."""
+        self.recent.clear()
+        self.broke = self.broke or why
+
     def _unbroken(self, sig, target: Track, t: float) -> bool:
         """Whether this must be the target although its colours are not the stored ones.
 
@@ -323,8 +330,12 @@ class TargetSelector:
         if compare is None or self.cfg.steady_s <= 0 or not self.recent:
             return False
         _t, before, h, w = self.recent[0]
-        return (compare(before, sig) >= self.cfg.steady_similarity
-                and max(abs(math.log(target.h / h)), abs(math.log(target.w / w))) <= math.log(self.cfg.steady_grow))
+        if compare(before, sig) < self.cfg.steady_similarity:
+            self._break("look")
+        elif (abs(math.log(target.h / h)) > math.log(self.cfg.steady_grow)
+                or abs(math.log(target.w / w)) > math.log(self.cfg.steady_widen)):
+            self._break("size")
+        return bool(self.recent)
 
     def _alike(self, sig) -> float:
         """How much a view looks like the target, now or as it was at the lock."""

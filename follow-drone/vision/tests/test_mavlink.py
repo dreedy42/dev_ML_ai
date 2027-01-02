@@ -26,6 +26,7 @@ class PretendVehicle:
         self.conn = mavutil.mavlink_connection(f"tcpin:127.0.0.1:{port}", source_system=1)
         self.custom_mode = LOITER
         self.beating = True
+        self.armed, self.status = True, mavutil.mavlink.MAV_STATE_ACTIVE
         self.position = True        # False: height and speed stop, everything else goes on
         self.attitude = True        # False: the lean and heading stop
         self.battery_mv = 22200     # None: no battery message at all
@@ -46,7 +47,9 @@ class PretendVehicle:
             while self.running:
                 if self.beating:
                     self.conn.mav.heartbeat_send(m.MAV_TYPE_QUADROTOR, m.MAV_AUTOPILOT_ARDUPILOTMEGA,
-                                                 m.MAV_MODE_FLAG_CUSTOM_MODE_ENABLED, self.custom_mode, 0)
+                                                 m.MAV_MODE_FLAG_CUSTOM_MODE_ENABLED
+                                                 | (m.MAV_MODE_FLAG_SAFETY_ARMED if self.armed else 0),
+                                                 self.custom_mode, self.status)
                 if self.peripheral:
                     own = self.conn.mav.srcComponent
                     self.conn.mav.srcComponent = m.MAV_COMP_ID_CAMERA
@@ -359,3 +362,21 @@ def test_a_stall_that_holds_the_interpreter_lock_is_seen_in_the_log_number(pair)
     assert vehicle.send(Command(vx=1.0)) and vehicle.overrode      # the old picture's command is dropped here too
     time.sleep(0.05)
     assert vehicle.take_watch_gap() > 0.5
+
+
+def test_knows_when_the_drone_is_on_the_ground():
+    m, port = mavutil.mavlink, free_port()
+    fake = PretendVehicle(port)
+    try:
+        vehicle = MavlinkVehicle(MavlinkConfig(url=f"tcp:127.0.0.1:{port}"), heartbeat_timeout_s=3)
+
+        def told(armed, status, on_ground):
+            fake.armed, fake.status = armed, status
+            return wait_for(lambda: (vehicle.poll(), vehicle.on_ground is on_ground)[1])
+        assert told(True, m.MAV_STATE_ACTIVE, False)
+        assert told(True, m.MAV_STATE_STANDBY, True)                # landed, motors still turning
+        assert told(True, m.MAV_STATE_CRITICAL, False)              # a failsafe in the air
+        assert told(False, m.MAV_STATE_CRITICAL, True)              # on the table with the battery out
+        vehicle.close()
+    finally:
+        fake.stop()

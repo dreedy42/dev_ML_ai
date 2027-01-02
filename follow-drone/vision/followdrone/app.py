@@ -261,7 +261,7 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
                       controller, lean, state.alt_m, len(tracks), want, state.battery_v,
                       work_ms, age_ms, (polled - got) * 1000.0, (seen - polled) * 1000.0, (done - seen) * 1000.0,
                       stalled, vehicle.take_watch_gap() * 1000.0 if hasattr(vehicle, "take_watch_gap") else None,
-                      height.seen_m, selector.judged, selector.why)
+                      height.seen_m, selector.judged, selector.why, selector.broke)
             if on_frame is not None:
                 on_frame(source, det, track, cmd)
 

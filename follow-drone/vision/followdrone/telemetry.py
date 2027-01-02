@@ -154,7 +154,10 @@ class RunLog:
               # re-ID, or checking when they have to look right a few more times.
               "judged_id", "colour_like", "reid_like", "not_taken",
               # why the lock was let go last: colour, place, re-ID or track ended
-              "let_go"]
+              "let_go",
+              # what ended the unbroken view that keeps the lock through a change of light: gap, near (somebody beside them),
+              # look or size. Empty while it holds
+              "broke"]
     FLUSH_S = 1.0                    # write to the card this often, so a power cut loses little
 
     def __init__(self, directory: str, enabled: bool = True):
@@ -207,7 +210,7 @@ class RunLog:
               battery_v: Optional[float] = None, work_ms: Optional[float] = None, age_ms: Optional[float] = None,
               poll_ms: Optional[float] = None, detect_ms: Optional[float] = None, steer_ms: Optional[float] = None,
               stalled: bool = False, watch_ms: Optional[float] = None, seen_alt_m: Optional[float] = None,
-              judged=(None, None, None, ""), let_go: str = ""):
+              judged=(None, None, None, ""), let_go: str = "", broke: str = ""):
         if self.file is None:
             return
         f = lambda v: "" if v is None else f"{v:.3f}"
@@ -226,7 +229,7 @@ class RunLog:
             f(want.vx if want else None), f(want.vy if want else None),
             f(want.vz if want else None), f(want.yaw_rate if want else None), f(battery_v),
             f(work_ms), f(age_ms), f(poll_ms), f(detect_ms), f(steer_ms), int(stalled), f(watch_ms), f(seen_alt_m),
-            "" if judged[0] is None else judged[0], f(judged[1]), f(judged[2]), judged[3], let_go])
+            "" if judged[0] is None else judged[0], f(judged[1]), f(judged[2]), judged[3], let_go, broke])
 
     def close(self):
         if self.path is not None:

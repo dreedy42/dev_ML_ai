@@ -123,15 +123,16 @@ class SelectorConfig:
     steady_s: float = 0.2           # it must still look as it did this long ago: the camera changes its brightness in about
                                     # 0.3 s, and somebody passing in front changes the look faster. 0 turns this off
     steady_similarity: float = 0.5  # by at least this much (0..1). The camera's own changes went down to 0.51
-    steady_grow: float = 1.5        # and not have grown or shrunk more than this many times since
+    steady_grow: float = 1.5        # and not be this many times taller or shorter than then
+    steady_widen: float = 2.0       # nor this many times wider or narrower: arms and turning round alone gave up to 1.8
     reid: str = "none"              # none | hailo: a re-identification network in the background, on top of the colour
                                     # check (see reid.py and hailo.reid_model). NOT FLOWN
     # The limits are for repvgg_a0_person_reid_512 with reid.even_out, and must be set again for another network. They were
     # set on an indoor video of two people in dark shirts, and checked on 88 others 54 pixels high (three looks each):
     # 75 % of those coming back reach reid_take, and 5 % of the others.
     reid_same: float = 0.84         # likeness from which it is the target (-1..1)
-    reid_other: float = 0.5        # and up to which it is somebody else. Between the two the colour check decides alone,
-    reid_take: float = 0.76          # but after a loss nobody below this is taken back: waiting is safer than a wrong person
+    reid_other: float = 0.5         # and up to which it is somebody else. Between the two the colour check decides alone,
+    reid_take: float = 0.76         # but after a loss nobody below this is taken back: waiting is safer than a wrong person
     reid_colour_share: float = 0.0  # 0..1: how much of that likeness is the colour check's
     reid_votes: int = 3             # looks needed to be certain of the target again, or to let somebody ruled out back in
     reid_drop_votes: int = 3        # looks needed to let go of the one being followed. 0: never
