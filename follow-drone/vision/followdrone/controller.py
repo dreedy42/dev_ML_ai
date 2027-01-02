@@ -138,9 +138,13 @@ class FollowController:
         self.climb = Pid(cfg.climb)
         self.forward = Pid(replace(cfg.forward, slew=0.0))      # the rate limit goes on the total, below
         self.motion = TargetMotion()
+        self.turning = TargetMotion(cfg.chase.turn_accel)       # quicker and noisier: only ever slows the drone
         self.box_motion = TargetMotion()             # its speed by the size of its box, which the drone's lean hardly changes
         self.head_motion = TargetMotion(cfg.pace_check_accel)   # by the head, smoothed until the jumps are gone
         self.box_m = 0.0                             # distance by the size of the box alone
+        self.turning_head = TargetMotion(cfg.chase.turn_accel)
+        self.box_away = 0.0                          # the same by its box alone
+        self.turning_away = 0.0                      # the target's speed away from the drone by that one
         self.head_m = None                           # distance by the angle to the head alone, not corrected
         self.box_to_head = 1.0                       # the distance by the box over the one by the head, as it usually is
         self.head_seen_s = 0.0                       # how long they have been compared
@@ -161,8 +165,12 @@ class FollowController:
         self.climb.reset()
         self.forward.reset()
         self.motion.reset()
+        self.turning.reset()
+        self.turning_head.reset()
+        self.box_away = 0.0
         self.box_motion.reset()
         self.head_motion.reset()
+        self.turning_away = 0.0
         self.last_vx = self.sent_vx = 0.0
         self.was_held = False
         self.last_heading = None
@@ -212,7 +220,29 @@ class FollowController:
         if steady < -COMING_CLOSER_MPS:
             # surely coming closer: back away by whichever says faster, and a little more, because this knows it later
             pace = min(pace, by_head) - slack
+        # the same with quicker and noisier estimates, which only ever slow the drone: has the target turned back?
+        quick_head = speed(self.turning_head, rel, max(0.03 * measured, 0.1))
+        quick_box = speed(self.turning, box, max(0.03 * self.box_m, 0.1))
+        self.turning_away = min(pace, max(quick_box, min(steady, quick_head) - slack))
+        self.box_away = min(pace, quick_box)
         return pace
+
+    def _top_speed(self) -> float:
+        """The most the drone may fly forward now, in m/s.
+
+        Two limits, and the lower one counts. The first is on the drone's speed: full speed only when the
+        target is well beyond the wanted distance. The second is on the speed at which the gap closes, so a
+        target that stops or turns back slows the drone at once, before it is near. It can be below zero:
+        somebody who runs at the drone makes it back away.
+        """
+        c, top = self.cfg.chase, self.cfg.forward.limit
+        if c.near_limit <= 0:
+            return top
+        gap = 0.0 if self.nearest_m is None else max(self.nearest_m - self.cfg.target_range_m, 0.0)
+        closing = c.closing_limit + c.closing_per_m * gap
+        # The box alone may stop the chase, because braking tips the drone and then the head says nothing true for a
+        # moment. It may not send the drone backwards: legs that come back into sight look like a rush at the drone.
+        return min(top, c.near_limit + c.limit_per_m * gap, self.turning_away + closing, max(self.box_away + closing, 0.0))
 
     def _distance(self, track: Track, b: Bearing, intr: Intrinsics, frame_h: int, attitude: Attitude,
                   alt_m: Optional[float]) -> tuple:
@@ -357,8 +387,12 @@ class FollowController:
             yaw_rate = max(-self.cfg.yaw.limit, min(self.cfg.yaw.limit, yaw_rate))
 
         # last, the limits: top speed, turn before going forward, minimum range, acceleration
-        lim = self.cfg.forward.limit
-        vx = max(-lim, min(lim, vx + ff_forward))
+        chase = self.cfg.chase
+        back = chase.back_limit or self.cfg.forward.limit
+        if chase.back_near > 0 and self.nearest_m is not None:
+            # nobody looks behind the drone: back away fast only from somebody who is really near
+            back = min(back, chase.back_near + chase.back_per_m * max(self.cfg.target_range_m - self.nearest_m, 0.0))
+        vx = max(-back, min(self._top_speed(), vx + ff_forward))
         # "forward" is along the nose: with the target well off to one side, turn first
         vx *= max(math.cos(b.azimuth), 0.0)
         if self.nearest_m is not None and self.nearest_m < self.cfg.min_range_m:
@@ -367,8 +401,11 @@ class FollowController:
             if self.was_held:
                 now = 0.0 if velocity is None else velocity[0] * math.cos(yaw_now) + velocity[1] * math.sin(yaw_now)
                 self.sent_vx = max(min(self.sent_vx, 0.0), min(max(self.sent_vx, 0.0), now))
-            step = self.cfg.forward.slew * min(dt, 0.1)                     # an acceleration limit; dt can span a gap
-            vx = max(self.sent_vx - step, min(self.sent_vx + step, vx))
+            # an acceleration limit; dt can span a gap. Braking may be quicker than speeding up
+            step = self.cfg.forward.slew * min(dt, 0.1)
+            down = (chase.brake or self.cfg.forward.slew) * min(dt, 0.1)
+            # stopping while it flies backward is braking too
+            vx = max(self.sent_vx - down, min(max(self.sent_vx + step, min(self.sent_vx + down, 0.0)), vx))
         if measured is not None and measured < self.cfg.min_range_m:
             # really inside the minimum range: stop at once, whatever the acceleration limit. Not for a person who
             # is only cut off by the picture edge: that happens at 8 m in a gust, and braking hard there swings
