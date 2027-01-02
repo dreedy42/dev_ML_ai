@@ -161,7 +161,7 @@ What to expect of it:
 
 - It sees only what the camera sees. Beside and behind it knows only what it flew past in the last minute. With nothing
   known behind, it backs up no further than 2.5 m: **keep 4 m clear behind it**, and know that somebody walking at it then gets closer than the usual 4 m
-  (1.2 m, measured along the ground, in the worst simulated flight with a wall 3 m behind the drone).
+  (0.9 m, measured along the ground, in the worst simulated flight).
 - On 198 outdoor photos with laser distances (another camera, 1.7 to 2.5 m high, blurred to the detail of the drone's, run on a PC), of 210 things nearer than 6 m it put
   14 more than half too far: trees with bare branches 8 of 28, hedges and bushes 5 of 52, walls 1 of 48, cars, posts and the rest none of 82. Of those nearer than 4 m, 12 of 76.
   The distance correction was fitted on half of these photos, so expect somewhat worse. Take glass, wires and single twigs as not seen at all.

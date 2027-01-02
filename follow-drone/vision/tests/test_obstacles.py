@@ -105,8 +105,9 @@ def test_the_map_remembers_a_wall_behind_after_turning_round():
     way = np.radians(np.arange(-40, 41, 2.0))
     for i in range(4):
         m.add(np.zeros(2), 0.0, way, 4.0 / np.cos(way), 0.1 * i)
-    assert m.nearest(np.zeros(2), 0.0, 1.0) == pytest.approx(4.0, abs=0.5)
-    assert m.nearest(np.array([-2.0, 0.0]), 0.0, 1.0) == pytest.approx(6.0, abs=0.5)
+    # up to an eighth nearer than it was seen, and half a cell (SpaceMap.SPREAD)
+    assert 3.2 < m.nearest(np.zeros(2), 0.0, 1.0) < 4.3
+    assert 5.2 < m.nearest(np.array([-2.0, 0.0]), 0.0, 1.0) < 6.3
     assert m.nearest(np.zeros(2), math.pi, 1.0) is None
     assert m.nearest(np.zeros(2), 0.0, 500.0) is None                      # forgotten
 
@@ -132,7 +133,7 @@ def test_the_map_moves_along_without_mixing_up_places():
     for north in np.arange(0.0, -40.0, -1.0):                              # flies away backwards, farther than the map is wide
         m.add(np.array([north, 0.0]), math.pi, way, np.full(11, np.inf), 1.0)
         found = m.nearest(np.array([north, 0.0]), 0.0, 1.0)
-        assert found is None or found == pytest.approx(5.0 - north, abs=0.6)
+        assert found is None or 4.1 - north < found < 5.4 - north
     assert m.nearest(np.array([-39.0, 0.0]), 0.0, 1.0) is None
 
 
@@ -178,7 +179,7 @@ def fly(guard, seconds, t0=0.0, place=(0.0, 0.0), heading=0.0):
 def test_it_slows_then_stops_in_front_of_a_wall_and_never_speeds_up_or_backs_away():
     guard = guard_with(lambda: answer(3.5, 5.0), margin_m=2.0)
     fly(guard, 1.0)
-    assert guard.room.room_ahead_m == pytest.approx(3.0, abs=0.7)
+    assert 2.1 < guard.room.room_ahead_m < 3.3
     slowed = guard.limit(Command(3.0, 0.0, 0.1, 0.4))
     assert 1.0 < slowed.vx < 2.9 and guard.slowing and (slowed.vz, slowed.yaw_rate) == (0.1, 0.4)
     assert guard.limit(Command(0.3)).vx == 0.3 and not guard.slowing
