@@ -555,6 +555,7 @@ def explain(event: list, rows: list) -> tuple:
         # the kernel only adds up the waiting when it is over, so the row after the freeze counts too
         ran, queued = sum(_n(r, "ran_ms") for r in during), sum(_n(r, "queued_ms") for r in event)
         answers = {}
+        # where says little here: on the Pi a normal wait for the AI HAT looks just like a wait for a lock (futex)
         for name, title in (("chip_irqs", "AI HAT"), ("camera_irqs", "camera")):
             usual, then = _rate(normal, name), _rate(during[1:] or during, name)
             if usual > 1:
@@ -569,8 +570,6 @@ def explain(event: list, rows: list) -> tuple:
             cause = f"the follow program itself: it was busy calculating at the step '{step}'"
         elif beat > STALL_S * 1000:
             cause = f"the follow program itself: one of its threads held up all the others, at the step '{step}'"
-        elif step == "chip" and "futex" in where:
-            cause = "the AI HAT software or the follow program itself: it waited for a lock while asking the AI HAT"
         elif step == "chip":
             cause = ("the Pi's side of the AI HAT: the chip kept signalling, but the answer did not get through"
                      if answers.get("chip_irqs") else "the AI HAT or its connection: follow was waiting for its answer")
@@ -583,8 +582,9 @@ def explain(event: list, rows: list) -> tuple:
             cause = f"something inside the follow program held it up at the step '{step}'"
         if beat > STALL_S * 1000:
             facts.append("its second thread was held up as well, so the stop after 0.3 s could not work")
-        if beat > STALL_S * 1000 or "futex" in where:
             facts.append("threads that were not waiting for a lock: " + (_threads(event) or "none"))
+        elif step == "chip" and not beat:
+            facts.append("without a flight controller the log cannot tell this from a lock held inside the follow program")
     for name, unit, text in (("disk_busy_ms", 100, "the card was busy {:.0f} % of the time"),
                              ("save_ms", 1, "one save to the card took {:.0f} ms"), ("card_reads", 1, "{:.0f} pieces of the program were read back from the card")):
         most = max(_n(r, name) for r in event)

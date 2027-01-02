@@ -40,7 +40,7 @@ def rows(freeze=(), seconds=2.0, **during):
     (dict(step="chip"), "the Pi's side of the AI HAT"),
     (dict(step="chip", state="R", ran_ms="100"), "the follow program itself"),
     (dict(step="chip", chip_irqs="0", beat_ms="900"), "one of its threads held up all the others"),
-    (dict(step="chip", chip_irqs="0", wchan="futex_do_wait"), "waited for a lock"),
+    (dict(step="chip", chip_irqs="0", wchan="futex_do_wait", beat_ms="30"), "the AI HAT or its connection"),
     (dict(step="camera", state="T"), "paused from outside"),
     (dict(step="camera", state="R", camera_irqs="0"), "wait for a free processor"),
     (dict(step="camera", camera_irqs="0"), "the camera or its cable"),
