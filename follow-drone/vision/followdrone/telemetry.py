@@ -144,7 +144,9 @@ class RunLog:
               # with obstacles.enabled: metres of room before the margin round the nearest thing ahead and behind, empty
               # when not measured. slowed is 1 when the command was cut for it (with obstacles.act off: would have been). ground_fit is how well the depth picture
               # matched the ground (0.05 is usual, above 0.08 it is not used), depth_failed counts missing answers
-              "room_ahead_m", "room_behind_m", "slowed", "ground_fit", "depth_failed"]
+              "room_ahead_m", "room_behind_m", "slowed", "ground_fit", "depth_failed",
+              # the height it measured with: lower than alt_m when the person's head and feet say that alt_m has drifted
+              "room_height_m"]
     FLUSH_S = 1.0                    # write to the card this often, so a power cut loses little
 
     def __init__(self, directory: str, enabled: bool = True):
@@ -215,9 +217,9 @@ class RunLog:
             f(want.vx if want else None), f(want.vy if want else None),
             f(want.vz if want else None), f(want.yaw_rate if want else None), f(battery_v),
             f(work_ms), f(age_ms), f(poll_ms), f(detect_ms), f(steer_ms), int(stalled), f(watch_ms)]
-                      + (["", "", "", "", ""] if guard is None else [
+                      + ([""] * 6 if guard is None else [
                           f(guard.room.room_ahead_m), f(guard.room.room_behind_m), int(guard.slowing),
-                          f(guard.sight.error), guard.failed]))
+                          f(guard.sight.error), guard.failed, f(guard.height_m)]))
 
     def close(self):
         if self.path is not None:

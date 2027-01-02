@@ -422,3 +422,26 @@ def test_a_tape_check_with_nothing_near_or_nothing_measured_is_no_pass(tmp_path)
 def test_the_suggested_setting_would_have_put_the_reading_right():
     gain = check_depth().better_gain(1.97, 0.4, [(3.0, 4.5)])
     assert 1.5 * (1.97 / gain) ** (1 / 0.4) == pytest.approx(1.0)
+
+
+def test_a_height_that_has_drifted_is_corrected_by_the_camera_but_never_raised():
+    guard = guard_with(lambda: answer(3.5, 9.0))
+    assert guard._true_height(0.0, 5.2, None) == 5.2
+    assert guard._true_height(0.1, 5.2, 1.7) == pytest.approx(3.5)
+    assert guard._true_height(60.0, 5.2, None) == pytest.approx(3.5)            # nobody in view: the drift has not gone
+    for i in range(90):                                                         # hidden legs for 3 s hardly undo it
+        low = guard._true_height(60.0 + i / 30, 5.2, 0.0)
+    assert 3.5 < low < 3.8
+    assert guard._true_height(63.0, 2.5, 2.4) == 1.2 and guard._true_height(63.1, None, 1.0) is None
+    assert guard_with(lambda: None)._true_height(0.0, 2.5, -1.0) == 2.5
+
+
+def test_a_wall_is_measured_by_the_corrected_height():
+    near = []
+    for high in (None, 1.7):
+        guard = guard_with(lambda: answer(3.5, 7.0, squash=(1.97, 0.4)))
+        for i in range(60):
+            guard.start(None)
+            guard.update(i / 30, Attitude(), 5.2, np.zeros(2), 0.0, reads_high_m=high)
+        near.append(guard.room.room_ahead_m)
+    assert near[1] < 0.8 * near[0]

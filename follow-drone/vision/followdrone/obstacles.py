@@ -37,6 +37,8 @@ THIN_CELLS = 5                      # up to 4 cells wide is thin: 32 of the 640 
 THIN_ABOVE = 0.05                   # thin things are looked for down to 3 degrees below the horizon. Lower there is grass and gravel
 GROUND_BELOW = 0.38                 # ground is looked for where the sight line drops this much per metre (22 degrees)
 GROUND_FIT = 0.2                    # a pixel within this share of the line agrees with it
+FORGET_S = 30.0                     # a height error that seems to shrink is believed this slowly
+LOWEST_M = 1.2                      # a corrected height is never lower than this: under 1 m nothing can be measured
 MAX_OFFSET = 0.08                   # 1/m
 LOOSEST_FIT = 0.08                  # worse than this and the picture's own scale is not used
 SCALE_KEEP = 0.05                   # how fast the remembered scale follows
@@ -293,6 +295,9 @@ class Guard:
         self.net = net
         self.make_sight = lambda i, w, h: Sight(cfg, i, w, h, tilt_down_deg)
         self.sight = self.make_sight(intr, width, height)
+        self.too_high = 0.0                         # metres the flight controller's height reads too high, by the camera
+        self.t_height: Optional[float] = None
+        self.height_m: Optional[float] = None       # the height the distances are measured with
         self.map = SpaceMap(cfg)
         self.asked: Optional[tuple] = None          # what belongs to the picture the network is busy with
         self.begun = False                          # a picture has gone to the network, update() has not come yet
@@ -326,11 +331,14 @@ class Guard:
             self.failed += 1
 
     def update(self, t: float, att: Attitude, height_m: Optional[float], drone: np.ndarray, heading: float,
-               person: Optional[tuple] = None, person_at: Optional[np.ndarray] = None) -> Room:
+               person: Optional[tuple] = None, person_at: Optional[np.ndarray] = None,
+               reads_high_m: Optional[float] = None) -> Room:
         """Call once per picture, after start(). Never waits for the network.
 
-        person is the box of whoever is followed, person_at where they stand, in the same metres as drone."""
+        person is the box of whoever is followed, person_at where they stand, in the same metres as drone.
+        reads_high_m is how much too high height_m is by the camera (height.py), None when it cannot tell."""
         from .hailo import ChipError
+        height_m = self.height_m = self._true_height(t, height_m, reads_high_m)
         try:
             answer = None if self.begun else self.net.ready()
             if answer is not None and self.asked is not None:
@@ -362,6 +370,18 @@ class Guard:
         self.room = room
         self.push = self._sideways(t, drone, heading)
         return room
+
+    def _true_height(self, t: float, height_m: Optional[float], reads_high_m: Optional[float]) -> Optional[float]:
+        """The height to measure with: all distances grow with it, and air pressure drifts.
+
+        Only ever lower than the reading, so a mistake makes the drone brake early. Hidden legs make the camera's height too
+        high, never too low: so a growing error is believed at once, a shrinking one slowly, and with nobody in view the last one stays."""
+        dt = 0.0 if self.t_height is None else min(max(t - self.t_height, 0.0), 0.2)
+        self.t_height = t
+        if reads_high_m is not None:
+            off = max(reads_high_m, 0.0)
+            self.too_high = off if off > self.too_high else self.too_high + (off - self.too_high) * dt / FORGET_S
+        return None if height_m is None else max(height_m - self.too_high, min(height_m, LOWEST_M))
 
     def _blind_room(self, drone: np.ndarray, heading: float) -> float:
         """How far it may still back away when only back_blind_m of that may be unseen."""
