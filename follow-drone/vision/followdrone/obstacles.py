@@ -5,11 +5,12 @@
     Sight      turns the network's answer into metres, for everything at the drone's own height
     SpaceMap   remembers, seen from above, where something stands and where it is free. That is also how the
                drone knows about a wall behind it: only if the camera has looked there before
-    Guard      the last check before a command goes out: it only ever makes the drone slower, never faster,
-               and never makes it back away or go round
+    Guard      the last check before a command goes out. Along the nose it only ever makes the drone slower. Sideways it
+               moves away, slowly, from what stands close beside it. It never goes round anything
 
 What it cannot do. One camera does not measure distance, the network guesses it from how things look:
-  * walls and posts come out well, bare branches, hedges and trees much worse, thin wire and glass not at all
+  * near things are placed right or too near nine times in ten, trees and bare branches less often, and now and then it
+    sees something near where nothing is. Take thin wire and glass as not seen at all
   * it sees nothing behind or beside the camera, so the drone can still back into what it has never looked at
   * it does not stop wind, a climb or a descent from pushing the drone into something
 It is a second pair of eyes. The pilot is the first. Anything that measures real distances (a lidar) can feed the
@@ -37,6 +38,8 @@ GROUND_FIT = 0.2                    # a pixel within this share of the line agre
 MAX_OFFSET = 0.08                   # 1/m
 LOOSEST_FIT = 0.08                  # worse than this and the picture's own scale is not used
 SCALE_KEEP = 0.05                   # how fast the remembered scale follows
+SCALE_TILT = 0.7                    # how much the scale grows per radian that the camera points further down. Measured: 1.8
+                                    # (pictures level and 14 degrees down); less of it errs towards seeing things too near
 LOW_THINGS = 0.6                    # what lies deeper below the drone than this share of its height is ground or flown over
 
 
@@ -99,7 +102,8 @@ class Sight:
         back = np.array([intr.pixel(x, y) for x, y, _ in rays])
         self.usable = (np.hypot(back[:, 0] - u.ravel(), back[:, 1] - v.ravel()) < 4.0)
         self.rays = (rays @ body_from_camera(tilt_down_deg).T).astype(np.float32)
-        self.scale: Optional[float] = None          # remembered: height * (drop of the sight line) / answer
+        self.middle = body_from_camera(tilt_down_deg) @ np.array([0.0, 0.0, 1.0])       # where the camera points
+        self.scale: Optional[float] = None          # remembered: height * (drop of the sight line) / answer, for a level camera
         self.error: Optional[float] = None          # of the last ground fit, for the log
         self.rng = np.random.default_rng(0)
 
@@ -119,15 +123,18 @@ class Sight:
         fit = fit_ground(q_ground, drop / height_m, self.rng) if ground.sum() >= 150 else None
         self.error = None if fit is None else fit[2]
         good = fit is not None and fit[2] < LOOSEST_FIT
+        # the network hardly notices how far down the camera points, so the scale has to be told
+        ahead = self.middle @ level_from_body(att).T
+        tilt = math.exp(SCALE_TILT * math.asin(max(-1.0, min(1.0, float(ahead[2])))))
         inverse = []
         if good:
             inverse.append(fit[0] * q + fit[1])
-            now = float(np.median(drop / np.maximum(q_ground, 1e-6)))
+            now = float(np.median(drop / np.maximum(q_ground, 1e-6))) / tilt
             self.scale = now if self.scale is None else self.scale + SCALE_KEEP * (now - self.scale)
         if self.scale is not None and self.scale > 0:
             # Close to a wall there is no ground in the picture, and the wall is taken for it. The network answers as
             # if it always hung at the same height, so the scale from before still holds. The nearer answer counts.
-            inverse.append(self.scale * q / height_m)
+            inverse.append(self.scale * tilt * q / height_m)
         if not inverse:
             return None
         depth = 1.0 / np.maximum(np.max(inverse, axis=0), 1.0 / 100.0)
@@ -166,6 +173,7 @@ class SpaceMap:
     CELL_M = 0.4
     CELLS = 80                      # 32 m across
     HIT, FREE, MOST, LEAST, SURE = 1.0, 0.35, 4.0, -2.0, 1.5
+    SPREAD = (0.88, 1.0, 1.12)
 
     def __init__(self, cfg: ObstacleConfig):
         self.cfg = cfg
@@ -204,7 +212,8 @@ class SpaceMap:
         open_to = np.minimum(far, self.cfg.range_m) * (1.0 - self.cfg.unsure) - self.CELL_M
         ray, step = np.nonzero(steps[None, :] < open_to[:, None])
         free = self._cells(drone + unit[ray] * steps[step][:, None])
-        full = self._cells(drone + unit[hit] * far[hit][:, None])
+        # a little nearer and farther too: two looks at a thin pole seldom give the very same distance
+        full = np.concatenate([self._cells(drone + unit[hit] * (far[hit] * k)[:, None]) for k in self.SPREAD])
         mark = np.zeros((self.CELLS, self.CELLS), np.int8)
         mark[free[:, 0], free[:, 1]] = 1
         mark[full[:, 0], full[:, 1]] = 2
@@ -247,6 +256,11 @@ class SpaceMap:
         on = (across < self.cfg.half_width_m) & (along > 0.0)
         return float(along[on].min()) if on.any() else None
 
+    def free(self, place: np.ndarray) -> bool:
+        """Whether this spot has been looked at, and nothing was there."""
+        row, col = np.floor(np.asarray(place) / self.CELL_M).astype(int) % self.CELLS
+        return bool(self.score[row, col] < 0.0)
+
 
 def top_speed(room_m: float, react_s: float, brake: float) -> float:
     """The fastest the drone may fly so that it can still stop within room_m."""
@@ -273,6 +287,8 @@ class Guard:
         self.blind_m = 0.0                          # how far it has backed into what it has not seen
         self.place: Optional[np.ndarray] = None
         self.slowing = False                        # the last command was cut because of something in the way
+        self.push = 0.0                             # m/s to the right, away from what stands beside it
+        self.pushing = False                        # the last command had that in it
 
     def resized(self, intr: Intrinsics, width: int, height: int):
         self.sight = self.make_sight(intr, width, height)
@@ -327,6 +343,7 @@ class Guard:
             blind = self._blind_room(drone, heading)
             room.room_behind_m = blind if room.room_behind_m is None else min(blind, room.room_behind_m)
         self.room = room
+        self.push = self._sideways(t, drone, heading)
         return room
 
     def _blind_room(self, drone: np.ndarray, heading: float) -> float:
@@ -344,8 +361,27 @@ class Guard:
             clear += self.map.CELL_M
         return max(clear + self.cfg.back_blind_m - self.blind_m, 0.0)
 
+    def _sideways(self, t: float, drone: np.ndarray, heading: float) -> float:
+        """Speed to the right that takes the drone away from what stands beside it, 0 when nothing does.
+
+        Only over ground that has been seen to be free, and to the middle when something stands on both sides."""
+        c = self.cfg
+        if c.side_speed <= 0 or self.map.corner is None:
+            return 0.0
+        nose, right = np.array([math.cos(heading), math.sin(heading)]), np.array([-math.sin(heading), math.cos(heading)])
+        off = self.map.things(t) - drone
+        across = (off @ right)[np.abs(off @ nose) < c.side_m]
+        gap = [min(np.abs(across[across * s > 0]), default=math.inf) for s in (1.0, -1.0)]      # right, left
+        if min(gap) >= c.side_m:
+            return 0.0
+        way = 1.0 if gap[1] < gap[0] else -1.0
+        short = (c.side_m - min(gap)) if max(gap) >= 2.0 * c.side_m else min((max(gap) - min(gap)) / 2.0, c.side_m)
+        if not all(self.map.free(drone + right * way * s) for s in (self.map.CELL_M, 2 * self.map.CELL_M, 3 * self.map.CELL_M)):
+            return 0.0
+        return way * min(c.side_speed, short)
+
     def limit(self, cmd: Command) -> Command:
-        """The same command, slower if it would not be able to stop in time."""
+        """The same command, slower if it would not be able to stop in time, and away from what is close beside it."""
         c = self.cfg
         if self.room.room_ahead_m is not None:
             ahead = top_speed(self.room.room_ahead_m, c.react_s, c.brake)
@@ -355,8 +391,10 @@ class Guard:
         behind = (math.inf if self.room.room_behind_m is None
                   else top_speed(self.room.room_behind_m, c.react_s, c.brake))
         vx = max(-behind, min(ahead, cmd.vx))
+        vy = cmd.vy if cmd.is_zero or self.push == 0.0 else self.push        # told to stay put, it stays put
         self.slowing = abs(vx - cmd.vx) > 0.02
-        return replace(cmd, vx=vx) if self.slowing else cmd
+        self.pushing = vy != cmd.vy
+        return replace(cmd, vx=vx, vy=vy) if self.slowing or self.pushing else cmd
 
     def close(self):
         self.net.close()

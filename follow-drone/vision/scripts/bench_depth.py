@@ -1,7 +1,7 @@
 """Can the Pi look for walls and trees beside YOLO and still keep up? Times the real follow loop without and with it.
 
     python3 scripts/bench_depth.py                      # about 2.5 minutes; stop the follow program first
-    python3 scripts/bench_depth.py --every 5,6,8        # which pace the Pi can keep up with; half a minute more for each
+    python3 scripts/bench_depth.py --every 6,8,10       # which pace the Pi can keep up with; half a minute more for each
 
 Nothing is sent: the flight controller is not even connected. Camera and chip are the real ones, and the loop runs
 without the network, with it, and both once more. The network looks at every eighth picture or so, as in flight. Its answer is then
@@ -10,6 +10,7 @@ says nothing about distances: scripts/check_depth.py is for that.
 """
 import argparse
 import csv
+import faulthandler
 import json
 import pathlib
 import subprocess
@@ -62,6 +63,8 @@ class Timed:
 
 
 def child(config, folder, frames, every):
+    limit = 30 + frames / 15                        # after this long it says where it hangs, and ends
+    faulthandler.dump_traceback_later(limit, exit=True)
     from followdrone import app, obstacles
     from followdrone.camera import open_source
     from followdrone.config import load_config
@@ -75,6 +78,7 @@ def child(config, folder, frames, every):
     vehicle = DryRunVehicle()
     vehicle.alt_m = HEIGHT_M
     app.run(cfg, connect=False, display=False, max_frames=frames, source=open_source(cfg.camera), vehicle=vehicle)
+    print(f"{time.strftime('%T')} the loop has ended, closing the chip", flush=True)
     if every:
         pathlib.Path(folder, "depth.json").write_text(json.dumps({"took": nets[0].took, "failed": nets[0].failed}))
 
@@ -82,10 +86,11 @@ def child(config, folder, frames, every):
 def one_run(config, folder, frames, every):
     """Numbers of one run in a process of its own, leaving out the first two seconds."""
     job = json.dumps([config, folder, frames, every])
-    r = subprocess.run([sys.executable, __file__, "--child", job], capture_output=True, text=True,
-                       timeout=60 + frames / 10, cwd=ROOT)
-    if r.returncode:
-        sys.exit(f"the follow loop stopped with an error:\n{(r.stdout + r.stderr)[-2500:]}")
+    said = pathlib.Path(folder, "said.txt")
+    with said.open("w") as f:                       # a file, so that nothing is lost when it hangs
+        code = subprocess.run([sys.executable, "-u", __file__, "--child", job], stdout=f, stderr=f, cwd=ROOT).returncode
+    if code:
+        sys.exit(f"the follow loop hung or stopped with an error:\n{said.read_text()[-6000:]}")
     with next(pathlib.Path(folder).glob("run_*.csv")).open() as f:
         rows = list(csv.DictReader(f))
     if len(rows) < frames:

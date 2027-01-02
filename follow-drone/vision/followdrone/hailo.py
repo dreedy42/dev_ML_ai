@@ -17,6 +17,8 @@ and all the tests still run on a laptop without it.
 from __future__ import annotations
 
 import atexit
+import faulthandler
+import sys
 import threading
 import time
 from pathlib import Path
@@ -72,13 +74,23 @@ def shared_vdevice():
             params = hp.VDevice.create_params()
             params.scheduling_algorithm = hp.HailoSchedulingAlgorithm.ROUND_ROBIN
             _vdevice = hp.VDevice(params)
-            atexit.register(release_vdevice)
+            atexit.register(_at_exit)
         return _vdevice
 
 
 def _register(user):
     with _vdevice_lock:
         _users.append(user)
+
+
+def _at_exit(seconds: float = 8.0):
+    """release_vdevice, and the program ends even if the chip never lets go: a program that hangs here keeps the chip
+    and the camera from the next one. HailoRT can hang with Python's lock held, so only faulthandler's own thread helps."""
+    try:
+        faulthandler.dump_traceback_later(seconds, exit=True, file=sys.__stderr__)
+    except Exception:                       # no proper stderr
+        pass
+    release_vdevice()
 
 
 def release_vdevice():
@@ -117,6 +129,7 @@ class HailoNetwork:
         self.timeout_ms = timeout_ms
         self._error = hp.HailoRTException
         self._ran = False                    # the first run may take longer
+        self._job = None                     # the newest one from begin()
         self._lock = threading.Lock()        # one picture at a time through this network
         self._configured = None
         self._model = shared_vdevice().create_infer_model(hef_path)
@@ -133,10 +146,28 @@ class HailoNetwork:
             cim, self._configured = self._configured, None
         if cim is None:
             return
+        if not self.wait(1000):
+            return                          # shutting it down now would hang, see wait()
         if hasattr(cim, "shutdown"):
             cim.shutdown()
         elif hasattr(cim, "__exit__"):
             cim.__exit__(None, None, None)
+
+    def wait(self, timeout_ms: int) -> bool:
+        """Wait until the picture from begin() is done; False when it is not.
+
+        Needed before closing. HailoRT 5.1.1 keeps Python's lock while it shuts a network down and waits for its own
+        threads, and those need that lock to hand over a picture that is still on its way: then both wait for ever."""
+        job, self._job = self._job, None
+        if job is None:
+            return True
+        try:
+            job.wait(timeout_ms)
+        except self._error:
+            self._job = job
+            return False
+        time.sleep(0.02)                    # its thread still lets go of the last few things
+        return True
 
     def run(self, image: np.ndarray) -> Dict[str, object]:
         if tuple(image.shape) != self.input_shape:
@@ -178,7 +209,6 @@ class HailoNetwork:
             def finished(completion_info):
                 done(buffers, completion_info.exception)
             try:
-                # the job is kept: HailoRT waits for a job when its handle is thrown away
                 self._job = self._configured.run_async([bindings], finished)
             except self._error as e:
                 raise ChipError(f"{type(e).__name__}: {e}") from e
@@ -240,21 +270,26 @@ class HailoDepth:
         self.size = (int(w), int(h))
         self._answer = None
         self._since: Optional[float] = None
+        self._busy = False                  # the chip has a picture of ours, perhaps one that was given up on
         self._turn = 0                      # so that an answer that was given up on is not taken for a new one
 
     def start(self, frame_bgr: np.ndarray):
+        if self._busy:                      # never a second one behind it: the queue on the chip could fill up and block
+            raise ChipError("the depth network is stuck on an earlier picture")
         # halving with INTER_LINEAR averages neighbours too, in a tenth of the time of INTER_AREA
         small = self._cv2.resize(frame_bgr, self.size, interpolation=self._cv2.INTER_LINEAR)
         self._turn += 1
         turn, self._answer, self._since = self._turn, None, time.monotonic()
 
         def done(answers, error):
+            self._busy = False
             if turn == self._turn:
                 self._answer = (answers, error)
+        self._busy = True
         try:
             self.net.begin(self._cv2.cvtColor(small, self._cv2.COLOR_BGR2RGB), done)
         except ChipError:
-            self._since = None
+            self._since, self._busy = None, False
             raise
 
     def ready(self) -> Optional[np.ndarray]:
@@ -275,7 +310,9 @@ class HailoDepth:
         return 10.0 / (1.0 + np.exp(-np.clip(out, -30.0, 30.0))) + 0.009
 
     def close(self):
-        self._turn += 1                     # release_vdevice closes the network itself
+        self._turn += 1
+        if hasattr(self.net, "wait"):
+            self.net.wait(1000)             # release_vdevice closes the network itself
 
 
 class HailoVlm:

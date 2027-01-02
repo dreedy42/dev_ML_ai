@@ -188,6 +188,60 @@ def test_it_slows_then_stops_in_front_of_a_wall_and_never_speeds_up_or_backs_awa
     assert near.room.room_ahead_m == 0.0 and near.limit(Command(1.5)).vx == 0.0
 
 
+def beside(guard, *walls, looked=True):
+    """Let the map hold walls along the way north, this far to the right (left when negative) of a drone at the origin."""
+    m = guard.map
+    m._move(np.zeros(2))
+    if looked:
+        m.score[:] = -1.0
+    for side in walls:
+        for north in np.arange(-3.0, 3.1, 0.2):
+            row, col = m._cells(np.array([north, side]))
+            m.score[row, col], m.seen_at[row, col] = m.MOST, 0.0
+
+
+def test_it_moves_away_from_a_wall_beside_it_over_free_ground_only():
+    for side, way in ((0.9, -1.0), (-0.9, 1.0)):
+        guard = guard_with(lambda: answer(3.5))
+        beside(guard, side)
+        guard.update(0.1, Attitude(), 3.5, np.zeros(2), 0.0)
+        got = guard.limit(Command(0.4, 0.0, 0.1, 0.2))
+        assert np.sign(got.vy) == way and 0.1 < abs(got.vy) <= guard.cfg.side_speed and guard.pushing
+        assert (got.vx, got.vz, got.yaw_rate) == (0.4, 0.1, 0.2)
+        assert guard.limit(Command()).is_zero                       # told to stay put, it stays put
+    unseen = guard_with(lambda: answer(3.5))
+    beside(unseen, 0.9, looked=False)
+    unseen.update(0.1, Attitude(), 3.5, np.zeros(2), 0.0)
+    assert unseen.limit(Command(0.4)).vy == 0.0
+
+
+def test_between_two_walls_it_goes_to_the_middle_and_far_from_any_it_does_nothing():
+    guard = guard_with(lambda: answer(3.5))
+    beside(guard, 1.0, -1.8)
+    guard.update(0.1, Attitude(), 3.5, np.zeros(2), 0.0)
+    assert guard.limit(Command(0.4)).vy == pytest.approx(-0.4, abs=0.25)
+    for walls in ((1.3, -1.3), (2.6,)):
+        guard = guard_with(lambda: answer(3.5))
+        beside(guard, *walls)
+        guard.update(0.1, Attitude(), 3.5, np.zeros(2), 0.0)
+        assert abs(guard.limit(Command(0.4)).vy) < 0.15
+    off = guard_with(lambda: answer(3.5), side_speed=0.0)
+    beside(off, 0.9)
+    off.update(0.1, Attitude(), 3.5, np.zeros(2), 0.0)
+    assert off.limit(Command(0.4)).vy == 0.0
+
+
+def test_a_nose_that_tips_up_does_not_make_far_things_look_near():
+    """The network's answer hardly changes with the lean, so its scale does: about 1.8 per radian (measured)."""
+    sight = Sight(ObstacleConfig(**TRUE), INTR, 640, 480, TILT)
+    sight.look(answer(3.5), Attitude(), 3.5)
+    level = sight.scale
+    up = Attitude(pitch=0.2)
+    sight.scale, high = level, answer(3.5, 9.0, up)
+    with_tilt = ahead(sight.look(high * math.exp(0.7 * 0.2), up, 3.5))
+    assert with_tilt == pytest.approx(9.0, rel=0.2)
+
+
 def test_not_measured_is_not_free():
     guard = guard_with(lambda: answer(3.5))
     assert guard.limit(Command(1.5)).vx == guard.cfg.blind_speed            # nothing has been measured yet

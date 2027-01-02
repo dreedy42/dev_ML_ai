@@ -110,7 +110,7 @@ For a slower, plain-English tour of the code, start with the [code guide](../COD
 | Geometry | `geometry.py` | Turns a pixel into a direction over the ground, taking out the camera's tilt and the drone's roll and pitch, so the drone's own lean does not look like the target moving. |
 | Controller | `controller.py` | Three PID loops (turn, climb, forward) on angles and metres, plus a feed-forward that estimates the target's own velocity and matches it. |
 | Behaviour | `behaviour.py` | Follow, search (turn towards where the target was last seen), or hold. Height floor and ceiling, battery floor, loss of the flight controller's heartbeat. |
-| Obstacles (off by default) | `obstacles.py` | Slows and stops in front of walls, trees and other things the camera sees, and remembers them for a minute. It never steers round them. See [HAILO.md](HAILO.md), "Seeing walls and trees". |
+| Obstacles (off by default) | `obstacles.py` | Slows and stops in front of walls, trees and other things the camera sees, moves away from what is close beside it, and remembers both for a minute. It never steers round them. See [HAILO.md](HAILO.md), "Seeing walls and trees". |
 | MAVLink | `mavlink_io.py` | Velocity and yaw-rate commands out; mode, attitude, height, velocity and battery in. |
 | Simulation | `sim.py` | Draws what the drone's camera would see each frame, runs the real code on it, and moves the drone like a velocity-controlled quadcopter that leans to accelerate. |
 

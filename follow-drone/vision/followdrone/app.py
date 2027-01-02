@@ -228,9 +228,10 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
                              None if track is None else track.box,
                              None if track is None or track.coasting else place(track))
                 slower = guard.limit(cmd)
-                if guard.slowing and cfg.obstacles.act:
+                if cfg.obstacles.act:
                     cmd = slower
-                    controller.slowed(cmd.vx)
+                    if guard.slowing:
+                        controller.slowed(cmd.vx)
             mark(blackbox.SEND)
             sent = vehicle.send(cmd)                       # goes out only when live and in GUIDED
             stalled = getattr(vehicle, "overrode", False)
