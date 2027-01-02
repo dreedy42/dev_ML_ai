@@ -252,6 +252,10 @@ class Reid:
             return None
         return sum(seen.scores) / len(seen.scores)
 
+    def knows(self) -> bool:
+        """Enough views of the target are kept to recognise it by."""
+        return len(self.gallery) >= self.cfg.reid_min_views
+
     def unconvinced(self, track_id: int) -> bool:
         """Seen, and not enough like the target to take them back on the colours' word."""
         score = self.score(track_id)

@@ -141,6 +141,10 @@ class RunLog:
               # the tracker to the command. stalled is 1 when the stall stop had taken over before this row.
               # watch_ms is the longest the stall stop itself was held up; near 30 is normal.
               "poll_ms", "detect_ms", "steer_ms", "stalled", "watch_ms",
+              # who was judged last: the one followed, or after a loss the likeliest to be them. Their likeness to the
+              # target by colour (0..1) and by re-ID (-1..1), and what kept them from being taken: colour, tie, place,
+              # re-ID, or checking when they have to look right a few more times.
+              "judged_id", "colour_like", "reid_like", "not_taken",
               # the height above the person's feet by the camera alone, see height.py. Compare it with alt_m
               "seen_alt_m",
               # how long the planner took, and how near the person would come if they turned round and ran at the drone
@@ -203,7 +207,8 @@ class RunLog:
               alt_m: Optional[float] = None, n_tracks: int = 0, want: Optional[Command] = None,
               battery_v: Optional[float] = None, work_ms: Optional[float] = None, age_ms: Optional[float] = None,
               poll_ms: Optional[float] = None, detect_ms: Optional[float] = None, steer_ms: Optional[float] = None,
-              stalled: bool = False, watch_ms: Optional[float] = None, seen_alt_m: Optional[float] = None, guard=None):
+              stalled: bool = False, watch_ms: Optional[float] = None, judged=(None, None, None, ""),
+              seen_alt_m: Optional[float] = None, guard=None):
         if self.file is None:
             return
         f = lambda v: "" if v is None else f"{v:.3f}"
@@ -222,7 +227,8 @@ class RunLog:
             f(cmd.vx), f(cmd.vy), f(cmd.vz), f(cmd.yaw_rate), state, lock, int(sent), mode, f"{loop_ms:.2f}",
             f(want.vx if want else None), f(want.vy if want else None),
             f(want.vz if want else None), f(want.yaw_rate if want else None), f(battery_v),
-            f(work_ms), f(age_ms), f(poll_ms), f(detect_ms), f(steer_ms), int(stalled), f(watch_ms), f(seen_alt_m),
+            f(work_ms), f(age_ms), f(poll_ms), f(detect_ms), f(steer_ms), int(stalled), f(watch_ms),
+            "" if judged[0] is None else judged[0], f(judged[1]), f(judged[2]), judged[3], f(seen_alt_m),
             f(plan_ms), None if plan_ms is None else f(controller.planner.turned_nearest_m)]
                       + ([""] * 6 if guard is None else [
                           f(guard.room.room_ahead_m), f(guard.room.room_behind_m), int(guard.slowing),

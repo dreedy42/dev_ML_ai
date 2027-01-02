@@ -216,6 +216,20 @@ A look costs the picture it meets about 2 ms. Re-ID takes one look a second whil
 is doubt. The runs differ among themselves by more than most of these rows, and a whole follow flight leaves only about
 2 ms to spare, so watch `work_ms` in the first logs.
 
+**Hidden for longer.** The flight settings give up 3 s after a loss, and then nobody is followed until SD goes off and on.
+In the flight of January 2 that, not the colours, kept the drone from following again after three of four losses. With
+`selector.reid_wait_s: 30` the drone holds still after giving up, and follows again only when re-ID is certain that it
+is the same person, in a place they can have got to. Simulated with true boxes: 8 walkers hidden for about 9 s behind a
+wall, with somebody in similar clothes coming out first.
+
+| | The walker followed again | Somebody else followed for more than 2 s |
+|---|---|---|
+| Colour check | 0 of 8 | 5 of 8 |
+| Re-ID | 0 of 8 | 1 of 8 |
+| Re-ID, `reid_wait_s: 30` | 6 of 8 | 1 of 8 |
+
+The run log's last four columns say who was judged, their likeness by colour and by re-ID, and why they were not taken.
+
 - It is no better than the colours in the dark and when the picture is smeared, so such pictures are skipped
   (`reid_min_light`, and `SHARP` in reid.py).
 - It was worse from high up, looking steeply down. This drone looks nearly level, but nobody has checked its own pictures.

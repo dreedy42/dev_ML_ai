@@ -15,7 +15,8 @@ swap to somebody else because they walked past. The selector:
        With a re-identification network (reid.py) running in the background, its answer is added
        to both checks when there is one in time;
     5. gives up after `reacquire_s`. It does not then pick a new person by itself: releasing
-       the lock (the pilot switching into GUIDED again) is what starts a new lock.
+       the lock (the pilot switching into GUIDED again) is what starts a new lock. Only re-ID, when it
+       is certain, may still take the same person back, for `reid_wait_s` after the loss.
 """
 from __future__ import annotations
 
@@ -71,6 +72,7 @@ class TargetSelector:
         self.status = "no target"
         self.before = None                      # (beside, last_place) when the followed track was taken, for a wrong one
         self.vouched = -math.inf                # when re-ID last became certain that this is the target
+        self.judged = (None, None, None, "")    # for the log: a track, its likeness by colour and by re-ID, why not taken
         self.alike: Optional[float] = None      # how much the followed track looked like the target when last checked
         if self.reid is not None:
             self.reid.release()
@@ -83,7 +85,10 @@ class TargetSelector:
         if self.reid is not None:
             if self.reid.notice(tracks, self.locked_id, self.alike):
                 self.vouched, self.before = t, None
+        self.judged = (None, None, None, "")
         target = self._choose(tracks, frame, t, place, drone)
+        if target is not None:
+            self.judged = (target.id, self.alike, self.reid.score(target.id) if self.reid is not None else None, "")
         if target is not None and not target.coasting and place is not None:
             self.seen_at = t
             where = place(target)
@@ -92,7 +97,8 @@ class TargetSelector:
                 self.last_place = (t, where, np.array(drone, dtype=float))
         if self.reid is not None:
             lost = [k for k in tracks if (k.id not in self.beside or k.id in self.reid.maybe)
-                    and self._can_be_there(k, t, place, LOOK_ALIKE_REACH)] if self.seeking and not self.gave_up else []
+                    and self._can_be_there(k, t, place, LOOK_ALIKE_REACH)
+                    ] if self.seeking and (not self.gave_up or self.waits(t)) else []
             if target is not None or lost:
                 self.reid.look(frame, target, self.clear_view, lost, t)
         return target
@@ -143,9 +149,9 @@ class TargetSelector:
                 # the track is alive but has drifted on to somebody else
                 self.beside -= self.crossed     # the two may have swapped, so the one it met may be the target
                 self.clear_view = False
-                if self.reid is not None and not self.reid.sure and self.before is not None:
-                    # it was never certain that this was the target: forget what was concluded while following them
-                    self.beside, self.last_place = set(self.before[0]), self.before[1]
+            if self.reid is not None and not self.reid.sure and self.before is not None:
+                # it was never certain that this was the target: forget what was concluded while following them
+                self.beside, self.last_place = set(self.before[0]), self.before[1]
             self.matched = (None, 0)
             self.locked_id, self.seeking, self.lost_since, self.doubt_s = None, True, t, 0.0
             self.doubt_at, self.back_at, self.alike = None, -math.inf, None
@@ -165,17 +171,20 @@ class TargetSelector:
             waited = t - max(self.lost_since, self.glimpsed)
             if self.gave_up or waited > self.cfg.reacquire_s or t - self.lost_since > 2 * self.cfg.reacquire_s:
                 self.gave_up = True
-                self.status = "gave up"
-                return None
+                self.status = "waiting" if self.waits(t) else "gave up"
+                if self.status == "gave up":
+                    return None
             # Somebody just outside the limits is still weighed against the others, because the distance can be wrong:
             # two who look alike are a tie, not a win for the one who happens to stand inside them.
             fresh = [k for k in tracks if k.confirmed and not k.coasting
                      and k.id not in self.beside and self._can_be_there(k, t, place, LOOK_ALIKE_REACH)]
-            found = self._recognise(fresh, frame, lambda k: self._can_be_there(k, t, place), t)
+            # so late the colours are no longer enough: re-ID has to be certain
+            found = self._recognise(fresh, frame, lambda k: self._can_be_there(k, t, place), t, self.gave_up)
             if found is None:
-                self.status = "looking"
+                self.status = "waiting" if self.gave_up else "looking"
                 return None
             self.locked_id, self.seeking, self.last, self.lost_since = found.id, False, found, None
+            self.gave_up = False
             self.before = (set(self.beside), self.last_place)
             self.status = "locked"
             return found
@@ -193,6 +202,11 @@ class TargetSelector:
         self._still_the_target(frame, target, tracks, t)       # takes the first picture of it
         self._note_neighbours(target, tracks)
         return target
+
+    def waits(self, t: float) -> bool:
+        """Given up on, but still taken back when re-ID is certain of them (selector.reid_wait_s). The drone holds still."""
+        return (self.reid is not None and self.seeking and self.lost_since is not None
+                and self.reid.knows() and t - self.lost_since <= self.cfg.reid_wait_s)
 
     # ------------------------------------------------------------------ helpers
     def _note_neighbours(self, target: Track, tracks: List[Track]):
@@ -265,7 +279,7 @@ class TargetSelector:
         """Re-ID says that this is somebody else."""
         return self.reid is not None and self.reid.says(track.id, colour, votes) is False
 
-    def _told_apart(self, scored: list) -> list:
+    def _told_apart(self, scored: list, only_certain: bool = False) -> list:
         """The candidates as re-ID sees them. Unchanged when it knows nothing; empty when nobody can be taken now."""
         said = {i: self.reid.says(i, s) for s, i, _k in scored}
         left = [x for x in scored if said[x[1]] is not False]
@@ -280,10 +294,10 @@ class TargetSelector:
                 return score > self.reid.score(best[1]) - self.cfg.reid_lead
             if not any(rival(x) for x in left if x is not best):
                 return [(1.0,) + best[1:]]
-        return left
+        return [] if only_certain else left
 
     def _recognise(self, candidates: List[Track], frame, allowed: Callable[[Track], bool],
-                   t: float = 0.0) -> Optional[Track]:
+                   t: float = 0.0, only_certain: bool = False) -> Optional[Track]:
         if not candidates:
             return None
         if self.appearance is not None and self.template is None:
@@ -307,15 +321,23 @@ class TargetSelector:
         scored.sort(reverse=True)
         if not scored:
             return None                 # nothing to judge on this picture (a model that skips frames)
+
+        def not_taken(why: str):
+            colour, number, _k = max(scored, key=lambda x: (self.reid.score(x[1]) or -1.0, x[0])) if self.reid else scored[0]
+            self.judged = (number, colour, self.reid.score(number) if self.reid else None, why)
+        left = scored
         if self.reid is not None:
-            scored = self._told_apart(scored)
-            if not scored:
+            left = self._told_apart(scored, only_certain)
+            if not left:
                 self.matched = (None, 0)
-                return None
+                return not_taken("re-ID")
+        not_taken("colour")
+        scored = left
         if scored[0][0] < self.cfg.min_similarity:
             self.matched = (None, 0)
             return None
         if len(scored) > 1 and scored[0][0] - scored[1][0] < self.cfg.margin:
+            not_taken("tie")
             # two look-alikes: do not guess. A slower judge may decide, otherwise wait
             tied = [k for s, _i, k in scored if s >= self.cfg.min_similarity and scored[0][0] - s < self.cfg.margin]
             if self.resolve is not None and len(tied) > 1:
@@ -326,7 +348,8 @@ class TargetSelector:
         best = scored[0][2]
         if not allowed(best):
             self.matched = (None, 0)
-            return None
+            return not_taken("place")
+        not_taken("checking")
         self.matched = (best.id, self.matched[1] + 1 if self.matched[0] == best.id else 1)
         if self.matched[1] < self.cfg.reacquire_checks or self.reid is not None and (
                 self.reid.pending(best.id, t) or self.reid.unconvinced(best.id)):
