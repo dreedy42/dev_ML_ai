@@ -44,7 +44,15 @@ def test_it_differs_from_the_chase_settings_by_the_planner_alone():
 
 @pytest.mark.parametrize("path", sorted(CONFIG.glob("*.yaml")))
 def test_every_other_settings_file_leaves_it_off(path):
-    assert load_config(path).follow.planner.enabled == (path.name in ("pi5_backyard_plan_medium.yaml", "pi5_backyard_all_watch.yaml"))
+    assert load_config(path).follow.planner.enabled == (
+        path.name.startswith("pi5_backyard_plan_") or path.name == "pi5_backyard_all_watch.yaml")
+
+
+def test_the_file_with_both_differs_from_the_planners_by_re_id_alone():
+    both, reid = load_config(CONFIG / "pi5_backyard_plan_reid.yaml"), load_config(CONFIG / "pi5_backyard_follow_reid.yaml")
+    assert both.follow == CFG.follow and both.selector == reid.selector and both.hailo == reid.hailo
+    both.selector, both.hailo = CFG.selector, CFG.hailo
+    assert both == CFG
 
 
 def test_settings_it_cannot_work_with_are_refused():
