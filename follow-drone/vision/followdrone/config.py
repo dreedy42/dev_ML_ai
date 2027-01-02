@@ -246,6 +246,9 @@ class ObstacleConfig:
     # 102 outdoor pictures with a laser's truth, 2 m up. NOT measured from 3.5 m or with this camera. 1 and 1: no correction
     squash_gain: float = 1.97
     squash_power: float = 0.4
+    # Thin things such as poles fill only part of a cell of the depth picture, and read much too far. This adds so many times what they
+    # stand out from their surroundings. Chosen in simulated flights past a 10 cm pole. 0: off. More brakes for nothing more often
+    thin_gain: float = 1.0
 
 
 @dataclass

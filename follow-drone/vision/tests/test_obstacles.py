@@ -52,6 +52,23 @@ def test_a_wall_is_measured_in_metres_by_the_ground_in_front_of_it(wall, att):
     assert ahead(sight.look(answer(3.5, wall, att, b=0.01), att, 3.5)) == pytest.approx(wall, rel=0.12)
 
 
+def test_a_pole_that_fills_part_of_a_cell_is_not_read_as_far_away():
+    far, pole = answer(3.5), answer(3.5, 4.0)
+    picture = far.copy()
+    picture[:, 39:41] = 0.45 * pole[:, 39:41] + 0.55 * far[:, 39:41]        # a pole 4 m ahead, mixed with what is behind it
+    read = {}
+    for gain in (0.0, 1.0):
+        sight = Sight(ObstacleConfig(thin_gain=gain, **TRUE), INTR, 640, 480, TILT)
+        sight.look(far, Attitude(), 3.5)
+        read[gain] = ahead(sight.look(picture, Attitude(), 3.5))
+    assert read[0.0] > 7.0 and 3.5 < read[1.0] < 5.5
+
+
+def test_a_wall_reads_the_same_with_and_without_the_help_for_thin_things():
+    one, two = (Sight(ObstacleConfig(thin_gain=g, **TRUE), INTR, 640, 480, TILT).look(answer(3.5, 6.0), Attitude(), 3.5)[1] for g in (0.0, 1.0))
+    np.testing.assert_allclose(one, two, rtol=0.02)
+
+
 def test_level_ground_alone_is_not_an_obstacle():
     sight = Sight(ObstacleConfig(), INTR, 640, 480, TILT)
     for height in (2.0, 3.5, 6.0):

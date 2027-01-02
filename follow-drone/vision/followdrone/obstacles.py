@@ -33,6 +33,8 @@ from .controller import Command
 from .geometry import Attitude, body_from_camera, level_from_body
 
 ROWS, COLS = 64, 80                 # the network's answer is averaged down to this
+THIN_CELLS = 5                      # up to 4 cells wide is thin: 32 of the 640 pixels
+THIN_ABOVE = 0.05                   # thin things are looked for down to 3 degrees below the horizon. Lower there is grass and gravel
 GROUND_BELOW = 0.38                 # ground is looked for where the sight line drops this much per metre (22 degrees)
 GROUND_FIT = 0.2                    # a pixel within this share of the line agrees with it
 MAX_OFFSET = 0.08                   # 1/m
@@ -89,6 +91,20 @@ def fit_ground(q: np.ndarray, w: np.ndarray, rng) -> Optional[tuple]:
     return (a, b, float(np.median(np.abs((a * q + b) / w - 1.0)))) if a > 0 else None
 
 
+def thin(q: np.ndarray) -> np.ndarray:
+    """How much every cell stands out from what is left and right of it, where that is narrower than THIN_CELLS cells.
+
+    A pole fills only part of a cell, and the cell then reads somewhere between the pole and what is behind it: much too far."""
+    n = THIN_CELLS // 2
+    table = q.reshape(ROWS, COLS)
+
+    def spread(x, pick, fill):
+        wide = np.pad(x, ((0, 0), (n, n)), constant_values=fill)
+        return pick.reduce([wide[:, k:k + COLS] for k in range(2 * n + 1)])
+    wide_things = spread(spread(table, np.minimum, np.inf), np.maximum, -np.inf)
+    return (table - wide_things).ravel()
+
+
 class Sight:
     """Distances to what is at the drone's height, from one answer of the depth network."""
 
@@ -126,6 +142,7 @@ class Sight:
         # the network hardly notices how far down the camera points, so the scale has to be told
         ahead = self.middle @ level_from_body(att).T
         tilt = math.exp(SCALE_TILT * math.asin(max(-1.0, min(1.0, float(ahead[2])))))
+        q = q + self.cfg.thin_gain * thin(q) * (d[:, 2] < THIN_ABOVE)      # not for the ground, which was fitted first
         inverse = []
         if good:
             inverse.append(fit[0] * q + fit[1])
