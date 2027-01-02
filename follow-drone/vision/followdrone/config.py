@@ -179,8 +179,8 @@ class PlannerConfig:
     rho: float = 20.0               # the solver's step sizes and number of steps
     rho_place: float = 4.0
     iterations: int = 50
-    late_ms: float = 8.0            # a plan that took longer than this is late. After late_times in a row the normal
-    late_times: int = 5             # controller flies until the pilot hands over again
+    late_ms: float = 8.0            # a plan that took longer than this is late. When late_times have piled up (one that
+    late_times: int = 5             # is in time takes a quarter off), the normal controller flies until the next hand-over
 
 
 @dataclass
@@ -342,6 +342,7 @@ def load_config(path: str | Path | None = None, overrides: dict | None = None) -
             raise ValueError("follow.planner needs follow.pace_slack and follow.feed_forward above 0: it plans by the person's speed")
         if p.steps < 4 or p.iterations < 1 or not all(x > 0 for x in (
                 p.step_s, p.lag_s, p.reaction_s, p.person_runs, p.person_turns, p.person_stops_s, p.rush_stops_s, p.runner_s,
-                p.gap_s, p.escape_accel, p.safe_weight, p.rho, p.rho_place)) or p.delay_s < 0:
-            raise ValueError("follow.planner: steps must be at least 4, and times, speeds, weights and step sizes above 0")
+                p.gap_s, p.escape_accel, p.safe_weight, p.rho, p.rho_place, p.late_ms, p.late_times)) or not all(x >= 0 for x in (
+                p.delay_s, p.deadband_m, p.still_runs, p.distance_weight, p.end_weight, p.speed_weight, p.change_weight)):
+            raise ValueError("follow.planner: steps must be at least 4, and times, speeds, weights and step sizes above 0. Only delay_s, deadband_m, still_runs and costs may be 0")
     return cfg

@@ -1,7 +1,7 @@
 """Plan the forward speed a few seconds ahead: model predictive control (MPC).
 
 The normal controller looks at where the person is now. This one knows how late the drone answers a command, rolls
-that forward about three seconds, and picks the speeds that work out best over that time. Only the first bit of the plan
+that forward about four seconds, and picks the speeds that work out best over that time. Only the first bit of the plan
 is flown. With the next picture it plans again.
 
 Every plan has two endings that share their beginning:
@@ -112,6 +112,8 @@ class Planner:
     def flown(self, vx: float):
         """Call this for every command that went out, this planner's or not: it is still on its way to the motors.
         clock must have been moved on to now."""
+        if self.sent and self.sent[-1][0] == self.clock:
+            self.sent.pop()
         self.sent.append((self.clock, vx))
         while len(self.sent) > 1 and self.sent[1][0] < self.clock - self.cfg.delay_s:
             self.sent.popleft()
@@ -134,13 +136,14 @@ class Planner:
         return place, v
 
     def step(self, gap_m: float, nearest_m: float, away: float, away_least: float, v: float, now: float, dt: float,
-             room_ahead_m: Optional[float] = None, room_behind_m: Optional[float] = None) -> float:
+             room_ahead_m: Optional[float] = None, room_behind_m: Optional[float] = None, across: float = 0.0) -> float:
         """The forward speed to ask for now, in m/s.
 
         gap_m: how far off the person is, to hold the distance by. nearest_m: the nearest they can be, to stay safe by.
         away: their speed away from the drone. away_least: the same by an estimate that is quicker to see them turn back.
         v: the drone's forward speed. now: the speed last asked for. dt: how long until the next one.
-        room_ahead_m, room_behind_m: how far the drone may go before something is in its way. None: not known."""
+        room_ahead_m, room_behind_m: how far the drone may go before something is in its way. None: not known.
+        across: the person's speed to the side. It only counts for how fast they could come if they turned."""
         cfg, n, s, t = self.cfg, self.cfg.steps, self.shared, self.t
         gone, v1 = self._when_it_works(v, now)
         start = np.array([v1, now])
@@ -152,7 +155,7 @@ class Planner:
         fade = np.exp(-later / stop)
         person = gap_m + away * stop * (1.0 - fade)
         # a runner comes back faster than a walker, and somebody who ran a moment ago still is a runner
-        self.fast = max(abs(away), self.fast * math.exp(-dt / cfg.runner_s))
+        self.fast = max(math.hypot(away, across), self.fast * math.exp(-dt / cfg.runner_s))
         rush = min(cfg.person_runs, cfg.still_runs + 0.5 * self.fast)
         turned = nearest_m + _runs(away_least, min(-rush, away_least), cfg.person_turns, later)
 
