@@ -141,6 +141,9 @@ class RunLog:
               # the tracker to the command. stalled is 1 when the stall stop had taken over before this row.
               # watch_ms is the longest the stall stop itself was held up; near 30 is normal.
               "poll_ms", "detect_ms", "steer_ms", "stalled", "watch_ms",
+              # how long the planner took, and how near the person would come if they turned round and ran at the drone
+              # now, by its plan. Empty when the normal controller steered.
+              "plan_ms", "plan_turned_m",
               # with obstacles.enabled: metres of room before the margin round the nearest thing ahead and behind, empty
               # when not measured. slowed is 1 when the command was cut for it (with obstacles.act off: would have been). ground_fit is how well the depth picture
               # matched the ground (0.05 is usual, above 0.08 it is not used), depth_failed counts missing answers
@@ -201,6 +204,7 @@ class RunLog:
             return
         f = lambda v: "" if v is None else f"{v:.3f}"
         deg = lambda v: None if v is None else math.degrees(v)
+        plan_ms = getattr(controller, "plan_ms", None)
         b = getattr(controller, "bearing", None)
         self.rows.put([
             f"{t:.4f}", int(det is not None),
@@ -214,7 +218,8 @@ class RunLog:
             f(cmd.vx), f(cmd.vy), f(cmd.vz), f(cmd.yaw_rate), state, lock, int(sent), mode, f"{loop_ms:.2f}",
             f(want.vx if want else None), f(want.vy if want else None),
             f(want.vz if want else None), f(want.yaw_rate if want else None), f(battery_v),
-            f(work_ms), f(age_ms), f(poll_ms), f(detect_ms), f(steer_ms), int(stalled), f(watch_ms)]
+            f(work_ms), f(age_ms), f(poll_ms), f(detect_ms), f(steer_ms), int(stalled), f(watch_ms),
+            f(plan_ms), None if plan_ms is None else f(controller.planner.turned_nearest_m)]
                       + (["", "", "", "", ""] if guard is None else [
                           f(guard.room.room_ahead_m), f(guard.room.room_behind_m), int(guard.slowing),
                           f(guard.sight.error), guard.failed]))

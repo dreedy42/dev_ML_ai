@@ -152,6 +152,39 @@ class ChaseConfig:
 
 
 @dataclass
+class PlannerConfig:
+    """Plans the forward speed a few seconds ahead (planner.py) instead of steering by the distance now."""
+    enabled: bool = False           # False: the normal controller. It also takes over whenever the planner fails or is late
+    steps: int = 20                 # the plan looks this many steps ahead,
+    step_s: float = 0.2             # each this long
+    delay_s: float = 0.24           # a command starts to work this much later (0.20 on the drone, 0.28 in ArduPilot's simulator)
+    lag_s: float = 0.34             # and the speed then closes the difference with this time constant (both)
+    reaction_s: float = 0.8         # how long it takes to notice that somebody has turned round
+    person_runs: float = 3.0        # m/s: how fast they may then come at the drone
+    still_runs: float = -0.7        # m/s, and how much of it is expected: this plus run_share of their speed, so 0.7 m/s for
+    run_share: float = 1.0          # a walker and 2.3 for a runner. More is safer, but the drone then follows from farther off
+    runner_s: float = 4.0           # somebody who ran counts as a runner for about this long
+    person_turns: float = 6.0       # m/s2: how quickly they get to that speed
+    person_stops_s: float = 8.0     # somebody who walks is expected to slow down over about this long. Less trails farther
+    turn_slack: float = 0.2         # m/s: how far the quick estimate of their speed may fall below the steady one first
+    gap_s: float = 1.0              # jumps of the measured distance are smoothed over about this long
+    escape_accel: float = 2.5       # m/s2: how hard it counts on braking and backing away then. Less than it may use
+    rush_stops_s: float = 1.5       # the same as person_stops_s for somebody who comes at the drone. Longer backs away farther
+    safe_m: float = 5.0             # even if they turn round, they should stay this far away
+    safe_weight: float = 200.0      # how much that counts against everything else
+    deadband_m: float = 0.15        # no correction for a distance this little off
+    distance_weight: float = 1.0    # cost of being off the wanted distance, per m2
+    end_weight: float = 3.0         # the same at the end of the plan, as a multiple
+    speed_weight: float = 3.0       # cost of flying at another speed than the person, per (m/s)2
+    change_weight: float = 0.05      # cost of changing speed, per (m/s2)2
+    rho: float = 20.0               # the solver's step sizes and number of steps
+    rho_place: float = 4.0
+    iterations: int = 50
+    late_ms: float = 8.0            # a plan that took longer than this is late. When late_times have piled up (one that
+    late_times: int = 5             # is in time takes a quarter off), the normal controller flies until the next hand-over
+
+
+@dataclass
 class FollowConfig:
     target_range_m: float = 8.0         # hold this distance along the ground when a range is available
     min_range_m: float = 4.0            # never move towards the target inside this distance
@@ -166,6 +199,7 @@ class FollowConfig:
     pace_check_accel: float = 0.8       # m/s2: how quickly that check by the head may change
     coast_fade_s: float = 0.7           # while the target is briefly unseen, the forward speed fades to zero over this
     chase: ChaseConfig = field(default_factory=ChaseConfig)
+    planner: PlannerConfig = field(default_factory=PlannerConfig)
     # yaw: error is the target's bearing in radians (+ right), output is rad/s
     yaw: PidConfig = field(default_factory=lambda: PidConfig(kp=2.0, ki=0.0, kd=0.25, limit=1.0, deadband=0.015))
     # climb: error is radians below the wanted sight line, output is m/s, positive down
@@ -334,4 +368,13 @@ def load_config(path: str | Path | None = None, overrides: dict | None = None) -
         raise ValueError("behaviour.min_alt_m must be above 0 and below behaviour.max_alt_m")
     if not 0 < f.min_range_m <= f.target_range_m:
         raise ValueError("follow.min_range_m must be above 0 and not above follow.target_range_m")
+    p = f.planner
+    if p.enabled:
+        if f.pace_slack <= 0 or f.feed_forward <= 0:
+            raise ValueError("follow.planner needs follow.pace_slack and follow.feed_forward above 0: it plans by the person's speed")
+        if p.steps < 4 or p.iterations < 1 or not all(x > 0 for x in (
+                p.step_s, p.lag_s, p.reaction_s, p.person_runs, p.person_turns, p.person_stops_s, p.rush_stops_s, p.runner_s,
+                p.gap_s, p.escape_accel, p.safe_weight, p.rho, p.rho_place, p.late_ms, p.late_times)) or not all(x >= 0 for x in (
+                p.delay_s, p.deadband_m, p.run_share, p.distance_weight, p.end_weight, p.speed_weight, p.change_weight)):
+            raise ValueError("follow.planner: steps must be at least 4, and times, speeds, weights and step sizes above 0. Only delay_s, deadband_m, run_share and costs may be 0")
     return cfg
