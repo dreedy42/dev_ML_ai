@@ -128,9 +128,9 @@ def shard(name, key, notes, sections):
 
 
 PR = "0.4 mm nozzle, 0.2 mm layers. Outer faces are many flat facets: use the STEP file for the shape, this sheet for sizes and holes."
-base_ = shard("Shard base", "base", [PR, "Holds the camera, the radar and the Pi. Fix to the frame with the four M3x12 deck screws.", "The slot in the floor behind the camera is for its ribbon, the hole in the deck near the front left for the radar cable, which turns round inside the bulge on the left wall.", "Side holes E1 and F1 are for the cover's M3x8 screws. The same two are on the other side, mirrored."], [("y", -22.45)])
-clamp = shard("Shard sensor clamp", "clamp", [PR, "Holds down the camera and the radar. Three M2.5x8 screws into the base."], [])
-hood = shard("Shard cover", "cover", [PR, "Four M3x8 screws from the sides into the base: holes A1 and B1, and the same two mirrored on the other side.", "The hole in the right flank is for a straight USB-C plug, up to about 11 x 6 mm."], [("y", 0.0)])
+base_ = shard("Shard base", "base", [PR, "Holds the camera, the radar and the Pi. Fix to the frame with the four M3x12 deck screws.", "The camera stands upside down in its slot and its ribbon leaves upwards, through the gap in the sensor clamp. The hole in the deck near the front left is for the radar cable, which turns round inside the bulge on the left wall.", "Side holes F1 and G1 are for the cover's M3x8 screws. The same two are on the other side, mirrored."], [("y", -22.45)])
+clamp = shard("Shard sensor clamp", "clamp", [PR, "Holds down the camera and the radar. Three M2.5x8 screws into the base. The camera's ribbon comes up through the gap in the rear edge."], [])
+hood = shard("Shard cover", "cover", [PR, "Four M3x8 screws from the sides into the base, in flat seats sunk 2.4 mm: holes A1 and B1, and the same two mirrored on the other side.", "The hole in the right flank is for a straight USB-C plug, up to about 11 x 6 mm."], [("y", 0.0)])
 
 
 ALL = dict(ga=ga, exploded=exploded, wiring=wiring, routes=routes, pins=pins, base=base_, clamp=clamp, hood=hood, tub=tub, cover=cover, arm=arm, mast=mast, e1=e1)

@@ -301,7 +301,7 @@ def radar_lock():
 
 
 def camera_loc():
-    return FACE * Location(Vector(0, YC, UC)) * Location(Vector(0, 0, 0), Vector(1, 0, 0), 180)
+    return FACE * Location(Vector(0, YC, UC))          # upside down since front body rev H: connector at the top
 
 
 def radar_loc():
@@ -317,10 +317,10 @@ RIBBON_R = 3.2                                   # tightest bend, under the came
 
 def ribbon_points():
     """(centre line points, unit width direction): 16 mm flat ribbon from the camera's connector to the Pi's camera socket nearest the USB end."""
-    t = math.radians(TILT)
-    lo = [(-1.4, UC - HH + 0.2)] + _arc((-1.4 - RIBBON_R, -30.4), RIBBON_R, 0, -170)
-    a = [(XF + n * math.cos(t) + u * math.sin(t), ZT - n * math.sin(t) + u * math.cos(t)) for n, u in lo]
-    a += [(101.6, 30.0), (102.0, 36.0), (101.8, 41.0)] + _arc((94.0, 58.0), 8.0, 0, 90) + [(82.0, 66.0), (74.0, 66.0), (70.0, 66.0)]
+    t = math.radians(TILT)                       # rev H: it leaves upwards, through the gap in the sensor clamp, then leans back to the run over the Ethernet jack
+    a = [(XF + n * math.cos(t) + u * math.sin(t), ZT - n * math.sin(t) + u * math.cos(t)) for n, u in ((-1.4, UC + HH - 0.2), (-1.4, 0.0))]
+    c = (a[1][0] - 8 * math.cos(t), a[1][1] + 8 * math.sin(t)); a += _arc(c, 8.0, -15, 30)[1:]
+    a += _arc((a[-1][0] - (62.0 - a[-1][1]) * math.tan(math.radians(30)) - 8 * math.cos(math.radians(30)), 58.0), 8.0, 30, 90) + [(82.0, 66.0), (74.0, 66.0), (70.0, 66.0)]
     xs = M.pw_real(51.2, 12.0)[0]
     a += _arc((xs + 4.5, 61.5), 4.5, 90, 180) + [(xs, 56.6)]
     y0, y1 = YC, -15.5                           # it slants 6.5 mm sideways on the flat run over the Ethernet jack

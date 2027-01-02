@@ -29,7 +29,7 @@ Import base before gps_twin / nose_opts (it sets sys.path). Do NOT edit base.py,
 | S1 | serial link FC UART1 to Pi header pins 6, 8, 10 (3 x 28 AWG) and radar | LEFT side: from the FC's rear edge round the left at z 25..30, y 19..26; up the left edge at x 14..24, y 29..34, to the header (y 25, z 54 to 67) |
 | S2 | GPS lead (6 x 28 AWG bundle, 3 mm) | LEFT: FC rear edge (GPS socket), back through the rear bay high on the left (y 9..15, z 24..31), out at x -110, up E1's left leg front face to the GPS |
 | S3 | receiver lead (4 wires) | FC rear edge to the receiver in the rear bay, left |
-| S4 | camera ribbon, 16 mm wide, 0.3 thick, flat | from the camera's connector (bottom of the board) back under the nose face, up through the deck opening in front of the Pi, over the Ethernet jack (y -27..-4), to the Pi's camera socket (x ~55, y -16) |
+| S4 | camera ribbon, 16 mm wide, 0.3 thick, flat | from the camera's connector (top of the board, the camera is upside down) up through the gap in the sensor clamp, over the Ethernet jack (y -27..-4), to the Pi's camera socket (x ~55, y -16) |
 Power on the right and in the centre, signals on the left, so they do not run side by side.
 
 ## Fixed interfaces

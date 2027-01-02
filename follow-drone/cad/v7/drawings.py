@@ -34,7 +34,7 @@ from dwg_dims import *
 from dwg_dims import T0, TS, TH
 import dwg_dims as DD
 
-INFO = dict(project="Follow Drone rev 7", status="NOT YET BUILT: for review", by="Claude for David", date="2027-01-01",
+INFO = dict(project="Follow Drone rev 7", status="NOT YET BUILT: for review", by="Claude for David", date="2027-01-02",
             tolerances=["Printed parts ±0.3 mm", "Holes +0.2 / 0 mm", "Do not scale the drawing"])
 SCALES = (5, 2, 1, 1 / 2, 1 / 2.5, 1 / 5, 1 / 10)
 ASA = 1.07                                              # g/cm3

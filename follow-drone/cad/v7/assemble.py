@@ -15,6 +15,7 @@ import nose, bay, harness as HA
 OUT = os.environ.get("V7_OUT", "/mnt/project-files/Whole drone redesign")      # also holds parts/hat.step, which another design owns
 HAT = OUT + "/parts/hat.step"
 ORANGE = base.PRINT
+ZDK, DECK_SINK = 39.0, 1.8                         # deck top; the deck screws' heads sit this far below it since rev H
 TOP = "Follow Drone rev 7"
 one = lambda s: s.val() if isinstance(s, cq.Workplane) else s
 
@@ -22,10 +23,20 @@ one = lambda s: s.val() if isinstance(s, cq.Workplane) else s
 BODY = OUT + "/parts/A3 Shard body/A3 Shard body.step"            # the front body David picked; its own thread draws it
 
 
+def front_screws():
+    """The cover's M3x8 side screws and the clamp's M2.5x8 screws, rev H places (shard.py: SCR, reach, SINK, CL). The STEP holds only the three prints."""
+    cy = cq.Solid.makeCylinder; out = []
+    for x, z, y in ((31.0, 35.3, 35.775), (94.0, 33.0, 36.834)):                   # y: where the head seats
+        for s in (1, -1):
+            d = Vector(0, -s, 0); out.append(cy(2.85, 1.65, Vector(x, s * (y + 1.65), z), d).fuse(cy(1.5, 8.0, Vector(x, s * y, z), d)))
+    for x, y in ((108.2, -37.0), (105.0, 37.2), (104.2, -8.2)): out.append(cy(2.2, 1.6, Vector(x, y, ZDK + 2.6)).fuse(cy(1.0, 9.0, Vector(x, y, ZDK - 6.4))))
+    return [(f"Front body screw {i}", q) for i, q in enumerate(out, 1)]
+
+
 def body():
     """[(name, shape)]: base, cover, sensor clamp, then its screws. Told apart by size: the file's names are lost on import."""
     s = sorted(cq.importers.importStep(BODY).val().Solids(), key=lambda q: -q.Volume()); big = sorted(s[:2], key=lambda q: q.BoundingBox().zmax)
-    return [("Front body base", big[0]), ("Front body cover", big[1]), ("Front body sensor clamp", s[2])], [(f"Front body screw {i}", q) for i, q in enumerate(s[3:], 1)]
+    return [("Front body base", big[0]), ("Front body cover", big[1]), ("Front body sensor clamp", s[2])], front_screws()
 
 
 def hat():
@@ -60,7 +71,7 @@ def build():
         g = "1 Frame" if n == "Frame" else "2 Motors and propellers" if n.startswith(("Motor", "Prop")) else "4 Battery" if n.startswith(("Battery", "Strap", "Remote")) else "3 Electronics and sensors"
         G[g].append(k)
     for i, (x, y) in enumerate(M.DECK_SCREWS, 1):
-        G["7 New screws and connectors"].append((f"Deck screw {i}", "M3x12 screw", L(x, y, M.Z_DECKTOP)))
+        G["7 New screws and connectors"].append((f"Deck screw {i}", "M3x12 screw", L(x, y, M.Z_DECKTOP - DECK_SINK)))
     G["3 Electronics and sensors"] += [("Camera", "Arducam IMX219 camera", nose.camera_loc()), ("Radar", "HLK-LD2450 radar (optional)", nose.radar_loc())]
 
     def put(g, n, s, rgb):

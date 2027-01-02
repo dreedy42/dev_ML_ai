@@ -7,14 +7,14 @@ A redesign of the printed parts, the layout and the wiring as one set. The frame
 | File | What it is |
 |---|---|
 | [`Follow Drone rev 7 drawings.pdf`](Follow%20Drone%20rev%207%20drawings.pdf) | Thirteen A3 sheets: whole drone, exploded view with parts list, wiring diagram, wire routes and lengths, pin tables, and one sheet for each printed part |
-| [`stl/`](stl/) | The rear parts, clips and mast clip, in the position they print in. The A3 Shard files come from the cover design |
+| [`stl/`](stl/) | The rear parts, clips and mast clip, in the position they print in. The A3 Shard files (rev H, camera upside down) come from the cover design |
 | [`BRIEF.md`](BRIEF.md) | The shared rules: style, clearances, where each wire may run |
 
 ## What the model says
 
 | Check | Result |
 |---|---|
-| Collisions | 778 neighbouring pairs tested. The only shared volumes are screws in their threads, plugs in their sockets, the camera ribbon in its connector, and the clamp's 0.3 mm³ squeeze on the radar board. The CAD kernel also reports the antenna tube inside a battery lead; measured, they are 4.6 mm apart |
+| Collisions | 774 neighbouring pairs tested. The only shared volumes are screws in their threads, plugs in their sockets, the camera ribbon in its connector, and the ridges that grip the camera board (0.8 mm³). The CAD kernel also reports the antenna tube inside a battery lead; measured, they are 4.6 mm apart |
 | Closest new part to a propeller | 9.7 mm (A3 Shard cover). Rear parts: 17 mm |
 | Closest wire to a propeller | 9.5 mm: the Pi's USB-C cable, above the front right propeller, if it is tied down. The rest: 14 mm or more |
 | Weight ready to fly | about 1320 g. Rev 6 was 1212 g |

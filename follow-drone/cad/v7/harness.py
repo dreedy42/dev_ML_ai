@@ -382,7 +382,7 @@ def wires(camera_loc=None, radar_plug=RADAR_PLUG, ribbon_points=None, bec_pads=N
     w = [16.0 if p[0] > 94 or p[2] < 60 and p[0] > 80 else max(11.6, 11.6 + 4.4 * (p[0] - 74.0) / 20.0) for p in pts]
     s, L = flat_ribbon(pts, w, 2.0 if len(pts) < 14 else .5)
     add("Camera ribbon", [(s, WHITE)], "0.3 x 16 flat", 22, "Arducam IMX219 (15-way)", "Pi 5 CAM/DISP (22-way)", "standard-to-mini camera cable", L, 20, "S4",
-        "flat, between the Ethernet jack and the HAT; 16 mm wide, 11.6 at the Pi (estimate). Buy the next standard length: 200 mm" + (" or 300 mm" if L + 20 > 200 else ""))
+        "up through the gap in the sensor clamp, then flat between the Ethernet jack and the HAT; 16 mm wide, 11.6 at the Pi (estimate). Buy the next standard length: 200 mm" + (" or 300 mm" if L + 20 > 200 else ""))
     return W
 
 
