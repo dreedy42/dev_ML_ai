@@ -1,4 +1,5 @@
 """Staying out of walls and trees: metres from the depth network, the map, and the last check on the speed."""
+import importlib.util
 import math
 import pathlib
 import time
@@ -364,3 +365,43 @@ def test_the_settings_files():
     assert not plain.obstacles.enabled and acts.obstacles.enabled and acts.obstacles.act
     assert watch.obstacles.enabled and not watch.obstacles.act
     assert plain.follow == acts.follow == watch.follow and plain.behaviour == acts.behaviour
+
+
+def check_depth():
+    spec = importlib.util.spec_from_file_location("check_depth", CONFIG.parent / "scripts" / "check_depth.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def tape(tmp_path, readings, say):
+    """Run the questions of scripts/check_depth.py --tape with these readings, one for each distance."""
+    script = check_depth()
+    each = iter([r for r in readings for _ in range(script.STALE + script.LOOKS)])
+    picture, lines = np.zeros((480, 640, 3), np.uint8), iter(say)
+
+    def look():
+        r = next(each)
+        return None if r is None else (np.array([0.0, 0.5]), np.array([r, 1.0])), picture, np.zeros((ROWS, COLS))
+    cfg = load_config(CONFIG / "pi5_backyard_follow_obstacles.yaml")
+    return script.tape_check(look, cfg, 1.5, tmp_path / "tape", ask=lambda _: next(lines))
+
+
+def test_the_tape_check_passes_only_when_near_things_do_not_read_too_far(tmp_path, capsys):
+    assert tape(tmp_path, [5.0, 5.5, 3.1], ["wall", "8", "wall", "5", "wall", "3,0", ""])
+    rows = (tmp_path / "tape" / "tape.csv").read_text().splitlines()
+    assert len(rows) == 4 and rows[1].endswith(",") and rows[3].endswith("pass") and (tmp_path / "tape" / "03.npy").exists()
+    assert not tape(tmp_path, [5.5, 4.5], ["tree", "5", "tree", "3", ""])
+    assert "50 % too far" in capsys.readouterr().out
+    assert not tape(tmp_path, [math.inf], ["car", "3", ""])              # not seen at all is the worst
+
+
+def test_a_tape_check_with_nothing_near_or_nothing_measured_is_no_pass(tmp_path):
+    assert not tape(tmp_path, [8.0], ["wall", "8", ""])
+    assert not tape(tmp_path, [None], ["wall", "3", ""])
+    assert not tape(tmp_path, [], ["wall", "about three", ""])
+
+
+def test_the_suggested_setting_would_have_put_the_reading_right():
+    gain = check_depth().better_gain(1.97, 0.4, [(3.0, 4.5)])
+    assert 1.5 * (1.97 / gain) ** (1 / 0.4) == pytest.approx(1.0)
