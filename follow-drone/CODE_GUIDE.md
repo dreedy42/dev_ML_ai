@@ -51,6 +51,7 @@ All in [`vision/followdrone/`](vision/followdrone/). Each file starts with a doc
 | `controller.py` | The three PID loops and the feed-forward. | `FollowController`, `Pid`, `Command` |
 | `behaviour.py` | Follow, search, hold, and the safety limits. | `Behaviour` |
 | `obstacles.py` | Walls, trees and other things: turns the depth network's picture into metres, remembers what it saw where, and slows or stops the drone. Off unless `obstacles.enabled` is on. | `Guard`, `Sight`, `SpaceMap` |
+| `height.py` | The camera's check on the height reading: warns, and climbs back slowly when the drone has sunk. | `HeightCheck` |
 | `mavlink_io.py` | Talking to ArduPilot: commands out, state in. | `MavlinkVehicle`, `DryRunVehicle` |
 | `telemetry.py` | The overlay, the live page's numbers and the CSV log. | `draw_overlay`, `live_state`, `RunLog` |
 | `blackbox.py` | The flight logger: a program of its own that records what the Pi was doing, and names the cause of a freeze. | `mark`, `Box`, `record`, `explain` |

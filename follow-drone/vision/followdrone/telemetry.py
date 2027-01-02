@@ -141,6 +141,8 @@ class RunLog:
               # the tracker to the command. stalled is 1 when the stall stop had taken over before this row.
               # watch_ms is the longest the stall stop itself was held up; near 30 is normal.
               "poll_ms", "detect_ms", "steer_ms", "stalled", "watch_ms",
+              # the height above the person's feet by the camera alone, see height.py. Compare it with alt_m
+              "seen_alt_m",
               # with obstacles.enabled: metres of room before the margin round the nearest thing ahead and behind, empty
               # when not measured. slowed is 1 when the command was cut for it (with obstacles.act off: would have been). ground_fit is how well the depth picture
               # matched the ground (0.05 is usual, above 0.08 it is not used), depth_failed counts missing answers
@@ -198,7 +200,7 @@ class RunLog:
               alt_m: Optional[float] = None, n_tracks: int = 0, want: Optional[Command] = None,
               battery_v: Optional[float] = None, work_ms: Optional[float] = None, age_ms: Optional[float] = None,
               poll_ms: Optional[float] = None, detect_ms: Optional[float] = None, steer_ms: Optional[float] = None,
-              stalled: bool = False, watch_ms: Optional[float] = None, guard=None):
+              stalled: bool = False, watch_ms: Optional[float] = None, seen_alt_m: Optional[float] = None, guard=None):
         if self.file is None:
             return
         f = lambda v: "" if v is None else f"{v:.3f}"
@@ -216,7 +218,7 @@ class RunLog:
             f(cmd.vx), f(cmd.vy), f(cmd.vz), f(cmd.yaw_rate), state, lock, int(sent), mode, f"{loop_ms:.2f}",
             f(want.vx if want else None), f(want.vy if want else None),
             f(want.vz if want else None), f(want.yaw_rate if want else None), f(battery_v),
-            f(work_ms), f(age_ms), f(poll_ms), f(detect_ms), f(steer_ms), int(stalled), f(watch_ms)]
+            f(work_ms), f(age_ms), f(poll_ms), f(detect_ms), f(steer_ms), int(stalled), f(watch_ms), f(seen_alt_m)]
                       + ([""] * 6 if guard is None else [
                           f(guard.room.room_ahead_m), f(guard.room.room_behind_m), int(guard.slowing),
                           f(guard.sight.error), guard.failed, f(guard.height_m)]))
