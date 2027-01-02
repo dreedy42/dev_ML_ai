@@ -95,7 +95,7 @@ def test_every_drone_config_keeps_the_limits(path):
     cfg = load_config(path)
     # the backyard files alone may go lower, to stay below a one-storey roof; the reasons are in the first
     lowest = 2.0 if path.name in ("pi5_backyard_follow.yaml", "pi5_backyard_follow_medium.yaml", "pi5_backyard_chase_medium.yaml",
-                                    "pi5_backyard_backoff_medium.yaml", "pi5_backyard_follow_reid.yaml", "pi5_bench_people.yaml") else 3.0
+                                    "pi5_backyard_backoff_medium.yaml", "pi5_backyard_follow_reid.yaml", "pi5_backyard_chase_reid.yaml", "pi5_bench_people.yaml") else 3.0
     assert (cfg.behaviour.min_alt_m, cfg.behaviour.max_alt_m, cfg.follow.min_range_m) == (lowest, 20.0, 4.0)
     assert cfg.mavlink.heartbeat_timeout_s <= 2.5 and cfg.mavlink.height_timeout_s <= 1.0
     assert cfg.mavlink.live is False and cfg.hailo.timeout_ms <= 200
@@ -146,3 +146,19 @@ def test_the_backoff_settings_are_the_chase_with_the_speed_limit_of_the_slow_one
     assert off.follow.forward.limit == slow.follow.forward.limit == 1.5 and off.follow.chase == fast.follow.chase
     off.follow.forward.limit = fast.follow.forward.limit
     assert off == fast
+
+
+def test_the_chase_with_re_id_is_the_chase_file_and_nothing_but_re_id():
+    chase, both = load_config(CONFIG / "pi5_backyard_chase_medium.yaml"), load_config(CONFIG / "pi5_backyard_chase_reid.yaml")
+    twin = load_config(CONFIG / "pi5_backyard_follow_reid.yaml")
+    assert both.selector == twin.selector and both.hailo == twin.hailo and both.selector.reid == "hailo"
+    both.selector, both.hailo = chase.selector, chase.hailo
+    assert both == chase and both.follow.forward.limit == 3.0 and twin.follow.forward.limit == 1.5
+
+
+def test_the_bench_file_cannot_fly(capsys):
+    from followdrone import app
+    for path in CONFIG.glob("*.yaml"):
+        assert load_config(path).bench == (path.name == "pi5_bench_people.yaml")
+    args = ["--config", str(CONFIG / "pi5_bench_people.yaml"), "--mavlink", "udp:127.0.0.1:1", "--live", "--no-display"]
+    assert app.main(args) == 2 and "bench only" in capsys.readouterr().err

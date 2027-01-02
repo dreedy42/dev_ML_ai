@@ -397,6 +397,9 @@ def main(argv=None) -> int:
     if cfg.mavlink.live and not args.mavlink:
         print("--live needs --mavlink URL", file=sys.stderr)
         return 2
+    if cfg.mavlink.live and cfg.bench:
+        print("this settings file is for the bench only: it cannot be used with --live", file=sys.stderr)
+        return 2
     if cfg.mavlink.live and args.stream is not None:
         print("--stream is for the bench: with --live use --share and scripts/live_page.sh", file=sys.stderr)
         return 2

@@ -279,6 +279,7 @@ class Config:
     mavlink: MavlinkConfig = field(default_factory=MavlinkConfig)
     hailo: HailoConfig = field(default_factory=HailoConfig)
     log: LogConfig = field(default_factory=LogConfig)
+    bench: bool = False             # True: for the bench only, refused together with --live
 
 
 def _apply(obj: Any, values: dict, where: str = "") -> None:
