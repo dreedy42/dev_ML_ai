@@ -196,6 +196,8 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
             mark(blackbox.STEER)
             t_last_dets = time.monotonic()
             seen = time.perf_counter()
+            if guard is not None:
+                guard.start(frame)                     # the chip is free until the next picture
             t_prev = t
             # the lean when this picture was taken, not the lean now: the picture is already old
             lean = vehicle.attitude_at(t) if hasattr(vehicle, "attitude_at") else vehicle.attitude
@@ -222,7 +224,7 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
                 controller.held()                          # the drone was told to stop, not to follow
             want = behaviour.limit(follow_cmd, state)      # what following would ask for, in any flight mode
             if guard is not None:                          # last: not into a wall or a tree, whatever asked for it
-                guard.update(frame, t, lean, state.alt_m, places.drone, vehicle.attitude.yaw,
+                guard.update(t, lean, state.alt_m, places.drone, vehicle.attitude.yaw,
                              None if track is None else track.box,
                              None if track is None or track.coasting else place(track))
                 slower = guard.limit(cmd)

@@ -152,7 +152,7 @@ Off unless a settings file turns it on. **It has not run on the chip or in the a
    python3 scripts/bench_depth.py
    ```
 
-   It runs the real loop without and with the network, sends nothing, and ends in PASS or FAIL lines.
+   It runs the real loop without and with the network, sends nothing, and ends in PASS or FAIL lines. On January 1, 2027 looking at every third picture was too much: each look kept the chip from YOLOv8m for 11 ms, and one picture in 14 was skipped. Now it is every eighth (`obstacles.every_n`), and it starts right after YOLO.
 4. Fly with `pi5_backyard_follow_watch.yaml` first. It measures and logs, and changes nothing. Compare `room_ahead_m` in the log with the real distances.
 5. Only then `pi5_backyard_follow_obstacles.yaml`, which slows and stops.
 

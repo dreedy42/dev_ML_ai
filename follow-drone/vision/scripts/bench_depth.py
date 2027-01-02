@@ -1,9 +1,10 @@
 """Can the Pi look for walls and trees beside YOLO and still keep up? Times the real follow loop without and with it.
 
     python3 scripts/bench_depth.py                      # about 2.5 minutes; stop the follow program first
+    python3 scripts/bench_depth.py --every 5,6,8        # which pace the Pi can keep up with; half a minute more for each
 
 Nothing is sent: the flight controller is not even connected. Camera and chip are the real ones, and the loop runs
-four times: without, with, without, with. The network looks at every third picture, as in flight. Its answer is then
+without the network, with it, and both once more. The network looks at every eighth picture or so, as in flight. Its answer is then
 swapped for level ground with a wall, so that the Pi has its full share of work wherever the camera points. So this
 says nothing about distances: scripts/check_depth.py is for that.
 """
@@ -60,26 +61,27 @@ class Timed:
         return None if self.net.ready() is None else self.answer.copy()
 
 
-def child(config, folder, frames, on):
+def child(config, folder, frames, every):
     from followdrone import app, obstacles
     from followdrone.camera import open_source
     from followdrone.config import load_config
     from followdrone.mavlink_io import DryRunVehicle
     cfg = load_config(config)
-    cfg.mavlink.live, cfg.obstacles.enabled = False, on
+    cfg.mavlink.live, cfg.obstacles.enabled = False, every > 0
+    cfg.obstacles.every_n = every or cfg.obstacles.every_n
     cfg.log.dir, cfg.log.csv, cfg.log.video = folder, True, False
     nets = []
     app.make_depth = lambda o, h: nets.append(Timed(obstacles.make_depth(o, h), floor_and_wall(cfg))) or nets[0]
     vehicle = DryRunVehicle()
     vehicle.alt_m = HEIGHT_M
     app.run(cfg, connect=False, display=False, max_frames=frames, source=open_source(cfg.camera), vehicle=vehicle)
-    if on:
+    if every:
         pathlib.Path(folder, "depth.json").write_text(json.dumps({"took": nets[0].took, "failed": nets[0].failed}))
 
 
-def one_run(config, folder, frames, on):
+def one_run(config, folder, frames, every):
     """Numbers of one run in a process of its own, leaving out the first two seconds."""
-    job = json.dumps([config, folder, frames, on])
+    job = json.dumps([config, folder, frames, every])
     r = subprocess.run([sys.executable, __file__, "--child", job], capture_output=True, text=True,
                        timeout=60 + frames / 10, cwd=ROOT)
     if r.returncode:
@@ -93,7 +95,7 @@ def one_run(config, folder, frames, on):
     gap = np.diff(t) * 1000.0
     out = {"rate": 1000.0 / gap.mean(), "missed": 100.0 * float((gap > 50.0).mean()), "longest": gap.max(),
            "work": np.percentile(work, [50, 95, 99])}
-    if on:
+    if every:
         depth = json.loads(pathlib.Path(folder, "depth.json").read_text())
         late = int(rows[-1]["depth_failed"] or 0)
         out.update(depth=np.percentile(depth["took"][3:], [50, 95, 100]), answers=len(depth["took"]),
@@ -110,40 +112,51 @@ def heat():
 
 
 def main():
+    from followdrone.config import load_config
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--config", default="config/pi5_backyard_follow_obstacles.yaml")
     p.add_argument("--frames", type=int, default=900, help="pictures in each run")
+    p.add_argument("--every", help="paces to try, such as 5,6,8 (default: the one in the settings)")
     p.add_argument("--child", help=argparse.SUPPRESS)
     args = p.parse_args()
     if args.child:
         child(*json.loads(args.child))
         return 0
-    runs = {False: [], True: []}
+    every = [int(x) for x in args.every.split(",")] if args.every else [load_config(args.config).obstacles.every_n]
+    runs = {n: [] for n in [0] + every}
     print(f"before: {heat()}")
     with tempfile.TemporaryDirectory() as tmp:
-        for i, on in enumerate((False, True, False, True)):
+        for i, n in enumerate(list(runs) * (2 if len(every) == 1 else 1)):
             folder = pathlib.Path(tmp, str(i))
             folder.mkdir()
-            n = one_run(args.config, str(folder), args.frames, on)
-            runs[on].append(n)
-            print(f"{'with   ' if on else 'without'}  {n['rate']:.2f} pictures a second, {n['missed']:.1f} % came more than 50 ms "
-                  f"after the last, longest {n['longest']:.0f} ms; work per picture ms: "
-                  + " / ".join(f"{x:.1f}" for x in n["work"]) + " (half / 95 % / 99 % are below)", flush=True)
-            if on:
-                print("         depth network ms: " + " / ".join(f"{x:.1f}" for x in n["depth"]) + " (half / 95 % / longest), "
-                      f"{n['answers']} answers, {n['failed']} failed, room measured in {100 * n['room']:.0f} % of pictures", flush=True)
+            r = one_run(args.config, str(folder), args.frames, n)
+            runs[n].append(r)
+            print(f"{f'every {n}' if n else 'without'}  {r['rate']:.2f} pictures a second, {r['missed']:.1f} % came more than 50 ms "
+                  f"after the last, longest {r['longest']:.0f} ms; work per picture ms: "
+                  + " / ".join(f"{x:.1f}" for x in r["work"]) + " (half / 95 % / 99 % are below)", flush=True)
+            if n:
+                print("         depth network ms: " + " / ".join(f"{x:.1f}" for x in r["depth"]) + " (half / 95 % / longest), "
+                      f"{r['answers']} answers, {r['failed']} failed, room measured in {100 * r['room']:.0f} % of pictures", flush=True)
     print(f"after: {heat()}")
-    off, on = ({k: np.mean([r[k] for r in runs[b]]) for k in ("rate", "missed")} for b in (False, True))
-    checks = [
-        (on["rate"] >= off["rate"] - 0.3, f"pictures a second: {off['rate']:.2f} without, {on['rate']:.2f} with (at most 0.3 fewer)"),
-        (on["missed"] <= off["missed"] + 1.0, f"late pictures: {off['missed']:.1f} % without, {on['missed']:.1f} % with (at most 1 point more)"),
-        (all(r["depth"][1] < 100.0 for r in runs[True]), "the network answers within 100 ms (95 % of the time)"),
-        (not any(r["failed"] for r in runs[True]), "no failed answers"),
-        (all(r["room"] > 0.95 for r in runs[True]), "room measured in over 95 % of the pictures"),
-    ]
+    mean = {n: {k: np.mean([r[k] for r in rs]) for k in ("rate", "missed")} for n, rs in runs.items()}
+    off, fine = mean[0], True
+    for n in every:
+        on, rs = mean[n], runs[n]
+        fine &= verdict(n, [
+            (on["rate"] >= off["rate"] - 0.3, f"{on['rate']:.2f} pictures a second, {off['rate']:.2f} without (at most 0.3 fewer)"),
+            (on["missed"] <= off["missed"] + 1.0, f"{on['missed']:.1f} % late, {off['missed']:.1f} % without (at most 1 point more)"),
+            (all(r["depth"][1] < 100.0 for r in rs), "the network answers within 100 ms (95 % of the time)"),
+            (not any(r["failed"] for r in rs), "no failed answers"),
+            (all(r["room"] > 0.95 for r in rs), "room measured in over 95 % of the pictures"),
+        ])
+    return 0 if fine else 1
+
+
+def verdict(n, checks):
+    print(f"looking at every {n}. picture:")
     for ok, what in checks:
-        print("PASS" if ok else "FAIL", what)
-    return 0 if all(ok for ok, _ in checks) else 1
+        print("  PASS" if ok else "  FAIL", what)
+    return all(ok for ok, _ in checks)
 
 
 if __name__ == "__main__":

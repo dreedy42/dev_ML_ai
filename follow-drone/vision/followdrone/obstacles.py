@@ -264,6 +264,7 @@ class Guard:
         self.sight = self.make_sight(intr, width, height)
         self.map = SpaceMap(cfg)
         self.asked: Optional[tuple] = None          # what belongs to the picture the network is busy with
+        self.begun = False                          # a picture has gone to the network, update() has not come yet
         self.t_look = -1e9
         self.count = 0
         self.failed = 0                             # pictures the network gave no answer for
@@ -276,14 +277,29 @@ class Guard:
     def resized(self, intr: Intrinsics, width: int, height: int):
         self.sight = self.make_sight(intr, width, height)
 
-    def update(self, frame, t: float, att: Attitude, height_m: Optional[float], drone: np.ndarray, heading: float,
+    def start(self, frame):
+        """Call as soon as the people have been found in this picture, and update() for the same one later on.
+
+        The chip is then busy while the loop works out where to fly, not while the next picture waits for it."""
+        from .hailo import ChipError
+        self.count += 1
+        if self.asked is not None or self.begun or self.count < self.cfg.every_n:
+            return
+        self.count = 0
+        try:
+            self.net.start(frame)
+            self.begun = True
+        except ChipError:
+            self.failed += 1
+
+    def update(self, t: float, att: Attitude, height_m: Optional[float], drone: np.ndarray, heading: float,
                person: Optional[tuple] = None, person_at: Optional[np.ndarray] = None) -> Room:
-        """Call once per picture, after the people have been found. Never waits for the network.
+        """Call once per picture, after start(). Never waits for the network.
 
         person is the box of whoever is followed, person_at where they stand, in the same metres as drone."""
         from .hailo import ChipError
         try:
-            answer = self.net.ready()
+            answer = None if self.begun else self.net.ready()
             if answer is not None and self.asked is not None:
                 t_pic, lean, high, place, box = self.asked
                 self.asked = None
@@ -292,14 +308,12 @@ class Guard:
                     self.map.add(place, lean.yaw, *found, t_pic)
                     self.t_look = t_pic
                 self.puzzled = found is None and high is not None
-            self.count += 1
-            if self.asked is None and self.count >= self.cfg.every_n:
-                self.net.start(frame)
-                self.asked = (t, att, height_m, drone.copy(), person)
-                self.count = 0
         except ChipError:
             self.asked = None
+            self.begun = False
             self.failed += 1
+        if self.begun:                              # the picture start() sent off is this one
+            self.asked, self.begun = (t, att, height_m, drone.copy(), person), False
         if person_at is not None and self.map.corner is not None:
             self.map.clear(person_at, 0.8)
         margin = self.cfg.margin_m

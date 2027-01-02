@@ -171,7 +171,8 @@ def guard_with(say, **settings):
 
 def fly(guard, seconds, t0=0.0, place=(0.0, 0.0), heading=0.0):
     for i in range(int(seconds * 30)):
-        guard.update(None, t0 + i / 30, Attitude(yaw=heading), 3.5, np.array(place, float), heading)
+        guard.start(None)
+        guard.update(t0 + i / 30, Attitude(yaw=heading), 3.5, np.array(place, float), heading)
 
 
 def test_it_slows_then_stops_in_front_of_a_wall_and_never_speeds_up_or_backs_away():
@@ -208,7 +209,7 @@ def test_a_chip_that_fails_slows_the_drone_and_does_not_end_the_flight():
         raise ChipError("no")
     guard = guard_with(fail)
     fly(guard, 1.0)
-    assert guard.failed > 3 and guard.limit(Command(1.5)).vx == guard.cfg.blind_speed
+    assert guard.failed > 1 and guard.limit(Command(1.5)).vx == guard.cfg.blind_speed
 
 
 def test_it_backs_only_so_far_into_what_it_has_not_seen():

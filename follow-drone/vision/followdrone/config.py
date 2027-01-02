@@ -224,7 +224,7 @@ class ObstacleConfig:
     enabled: bool = False
     act: bool = True                # False: measure and log only, the drone flies as if this were off
     model: str = "models/scdepthv3.hef"     # the depth network for the AI HAT+ 2
-    every_n: int = 3                # look on every Nth picture: 3 is ten times a second
+    every_n: int = 8                # look on every Nth picture: 8 is almost four times a second. Each look keeps the chip from YOLO for 11 ms
     margin_m: float = 2.2           # stop with the drone's centre this far away. The propellers reach 0.35 m out, and the
                                     # network can read a near thing 1 m too far
     half_width_m: float = 0.8       # half the width of the path that must be free
