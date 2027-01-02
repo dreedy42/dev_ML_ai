@@ -4,5 +4,7 @@
 
 extends: pi5_backyard_follow_reid.yaml
 
+bench: true               # the program refuses to start with this file and --live
+
 selector:
   reid_wait_s: 600.0
