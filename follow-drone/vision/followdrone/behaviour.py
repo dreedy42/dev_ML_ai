@@ -5,7 +5,8 @@
     FOLLOW    target locked: the follow controller drives
     SEARCH    target lost a moment ago: stay in place and turn towards where it was last seen. If that
               was nearly straight ahead, wait a moment first: a gust has probably tipped the camera
-              off it, and turning away would only make sure of losing it
+              off it, and turning away would only make sure of losing it. With behaviour.search_round it
+              then turns all the way round on the spot, for as long as re-ID can still take them back
     HOLD      gave up, battery low, link lost, height unknown or below 1 m: hold still and leave it to the pilot
 
 Limits applied to every command, whatever the state:
@@ -23,6 +24,7 @@ from __future__ import annotations
 
 import math
 import sys
+from collections import deque
 from dataclasses import dataclass, replace
 from typing import Optional
 
@@ -30,6 +32,7 @@ from .config import BehaviourConfig
 from .controller import Command
 
 IDLE, WAITING, FOLLOW, SEARCH, HOLD = "IDLE", "WAITING", "FOLLOW", "SEARCH", "HOLD"
+JUST_NOW_S = 1.5                 # how near the target came in this time before the loss says whether it went past the drone
 NO_TAKE_OFF_M = 1.0              # handed over at this height or lower, the drone holds still
 
 
@@ -41,12 +44,14 @@ class VehicleState:
     link_ok: bool = True
     battery_v: Optional[float] = None
     attitude_ok: bool = True
+    on_ground: bool = False
 
     @staticmethod
     def of(vehicle) -> "VehicleState":
         return VehicleState(vehicle.mode, getattr(vehicle, "alt_m", None),
                             getattr(vehicle, "battery_pct", None), getattr(vehicle, "link_ok", True),
-                            getattr(vehicle, "battery_v", None), getattr(vehicle, "attitude_ok", True))
+                            getattr(vehicle, "battery_v", None), getattr(vehicle, "attitude_ok", True),
+                            getattr(vehicle, "on_ground", False))
 
 
 class Behaviour:
@@ -58,6 +63,13 @@ class Behaviour:
         self.lost_at: Optional[float] = None
         self.last_azimuth = 0.0          # where the target was last seen, radians right of the nose
         self.searched = 0.0              # how far the search has turned so far
+        self.ranges = deque()            # (when, how far off the target was along the ground), the last moments before the loss
+        self.way: Optional[float] = None    # which way round: 1 clockwise, -1 the other way
+        self.turned = 0.0                # how far it has turned in this round, in the direction of the search
+        self.turning = 0.0               # the turning speed asked for last
+        self.heading: Optional[float] = None
+        self.rest_until: Optional[float] = None     # a round is complete: look this way until then
+        self.looked_at = {}              # somebody who may be the target -> since when it has been facing them
         self.battery_low = False         # latched until the pilot leaves GUIDED
         self.volts_low_since: Optional[float] = None
         self.paused: Optional[str] = None    # what it was doing before a gap in the telemetry
@@ -72,9 +84,21 @@ class Behaviour:
         return entered
 
     def step(self, follow_cmd: Command, has_target: bool, gave_up: bool, azimuth: Optional[float],
-             vehicle: VehicleState, t: float, dt: float) -> Command:
+             vehicle: VehicleState, t: float, dt: float, range_m: Optional[float] = None, can_return: bool = False,
+             maybe: Optional[tuple] = None, heading: Optional[float] = None,
+             expected: Optional[float] = None) -> Command:
+        """range_m: the nearest the target may be. The others are for turning round to find it (search_round):
+        can_return, whether it would still be taken back; maybe, (track number, radians right of the nose, whether
+        they stand where it was lost) of somebody in view who may be it; heading, the drone's own, to know how far it
+        has really turned;
+        expected, where a lost target is predicted to be now, radians right of the nose: it faces that way first,
+        for search_wait_s."""
         if azimuth is not None and has_target:
             self.last_azimuth = azimuth
+            if range_m is not None:
+                self.ranges.append((t, range_m))
+            while self.ranges and t - self.ranges[0][0] > JUST_NOW_S:
+                self.ranges.popleft()
 
         # Timed in every mode, so handing over with a low pack does not start the wait again.
         # A voltage that has gone missing is not a voltage that has recovered: the timer keeps running.
@@ -88,7 +112,8 @@ class Behaviour:
         # 1. Not in GUIDED: the pilot is flying. Nothing this code says is sent anyway.
         if vehicle.mode not in ("GUIDED", "DRY-RUN", "SIM"):
             self._set(IDLE, f"mode {vehicle.mode}")
-            self.lost_at = self.paused = None
+            self._found()
+            self.paused = None
             self.battery_low = False         # the pilot has taken over: the latch is cleared
             return Command()
         # 2. Safety holds come before anything to do with the target.
@@ -124,10 +149,19 @@ class Behaviour:
 
         # 3. A target is locked: follow it, inside the height limits.
         if has_target:
-            self.lost_at = None
-            self.searched = 0.0
+            self._found()
             self._set(FOLLOW, "")
             return self.limit(follow_cmd, vehicle)
+
+        if self.cfg.search_round and can_return and self.state in (FOLLOW, SEARCH, HOLD):
+            if self.lost_at is None:
+                self.lost_at = t
+            if self.way is None:
+                self.way = math.copysign(1.0, (self.last_azimuth if expected is None else expected) or 1.0)
+            # the nearest of them: one view of somebody running under the drone can read too far off
+            near = min((m for _t, m in self.ranges), default=math.inf) < self.cfg.search_near_m
+            if near or gave_up or expected is not None:
+                return self.limit(self._look_round(near, maybe, heading, expected, t, dt), vehicle)
 
         # 4. The target was being followed a moment ago: turn and look for it, for a while.
         if self.state in (FOLLOW, SEARCH) and not gave_up:
@@ -151,6 +185,45 @@ class Behaviour:
             return self.limit(Command(), vehicle)
         self._set(WAITING, "no target locked")
         return self.limit(Command(), vehicle)
+
+    def _look_round(self, near: bool, maybe: Optional[tuple], heading: Optional[float], expected: Optional[float],
+                    t: float, dt: float) -> Command:
+        """Turn on the spot: first to where they are predicted to be, then all the way round, starting on the side
+        they went to. Stop for anybody who may be them."""
+        self._set(SEARCH, "target lost, turning to find them")
+        way = self.way
+        if heading is None or self.heading is None:
+            self.turned += way * self.turning * dt
+        else:
+            self.turned += way * math.remainder(heading - self.heading, 2 * math.pi)
+        self.heading, self.turning = heading, 0.0
+        if maybe is not None:
+            number, azimuth, still_there = maybe
+            # never turn away from somebody who stands where the target was lost, unless re-ID says it is somebody else
+            if still_there or t - self.looked_at.setdefault(number, t) < self.cfg.search_look_s:
+                rate = self.cfg.search_face_rate
+                self.turning = max(-rate, min(rate, 2.0 * azimuth))
+                return Command(0.0, 0.0, 0.0, self.turning)
+        if expected is not None and t - self.lost_at < self.cfg.search_wait_s:
+            # whoever goes behind something comes out where they were going, so keep that in the middle of the picture
+            self.turned, rate = 0.0, self.cfg.search_face_rate
+            self.turning = max(-rate, min(rate, 2.0 * expected))
+            return Command(0.0, 0.0, 0.0, self.turning)
+        ahead = abs(self.last_azimuth) < math.radians(self.cfg.search_ahead_deg)
+        if ahead and not near and t - self.lost_at < self.cfg.search_wait_s:
+            return Command()
+        if self.turned >= 2 * math.pi:
+            self.turned, self.rest_until = 0.0, t + self.cfg.search_pause_s
+        if self.rest_until is not None and t < self.rest_until:
+            return Command()
+        self.turning = way * self.cfg.search_round_rate
+        return Command(0.0, 0.0, 0.0, self.turning)
+
+    def _found(self):
+        """Nobody is being searched for (any more)."""
+        self.lost_at, self.searched, self.turned, self.turning = None, 0.0, 0.0, 0.0
+        self.heading = self.rest_until = self.way = None
+        self.looked_at = {}
 
     def _check_voltage_arrives(self, vehicle: VehicleState, t: float):
         """Say so, once, when the low-voltage stop is switched on but no voltage ever comes in."""
@@ -181,6 +254,8 @@ class Behaviour:
             vz = min(vz, max(room, -self.cfg.floor_climb_rate))
         if vehicle.alt_m >= self.cfg.max_alt_m:
             vz = max(vz, 0.0)
+        if vehicle.on_ground:
+            vz = max(vz, 0.0)              # never ask for a climb there, however high the reading has crept
         return replace(cmd, vz=vz)
 
     def _set(self, state: str, reason: str):
@@ -188,5 +263,6 @@ class Behaviour:
 
     def reset(self):
         """Start afresh (the pilot has just switched into GUIDED). A low battery stays latched."""
-        self.state, self.reason, self.lost_at, self.searched = WAITING, "", None, 0.0
-        self.paused = None
+        self.state, self.reason, self.paused = WAITING, "", None
+        self.last_azimuth, self.ranges = 0.0, deque()
+        self._found()

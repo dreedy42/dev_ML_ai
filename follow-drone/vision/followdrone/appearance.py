@@ -74,6 +74,21 @@ class HsvHistogram:
         w_hue = 0.6 * min(float(a[-1]), float(b[-1]))
         return w_hue * hue + (1.0 - w_hue) * (sat + val) / 2.0
 
+    def same_moment(self, a: np.ndarray, b: np.ndarray) -> float:
+        """similarity() for two views a few pictures apart, when the camera may just have changed its brightness.
+
+        That moves plain cloth into the next bin, which similarity() takes for other cloth. So the vividness and the
+        brightness may each have moved one bin. Not for telling people apart: dark grey and black are one bin apart too.
+        """
+        edges = np.cumsum((0,) + self.bins)
+
+        def part(i, moves):
+            x, y = a[edges[i]:edges[i + 1]], b[edges[i]:edges[i + 1]]
+            n = len(x)
+            return max(float(np.minimum(x[max(m, 0):n + min(m, 0)], y[max(-m, 0):n - max(m, 0)]).sum()) for m in moves)
+        w_hue = 0.6 * min(float(a[-1]), float(b[-1]))
+        return w_hue * part(0, (0,)) + (1.0 - w_hue) * (part(1, (-1, 0, 1)) + part(2, (-1, 0, 1))) / 2.0
+
 
 class CallableEmbedding:
     """Any picture-to-vector function, compared by the angle between the vectors."""

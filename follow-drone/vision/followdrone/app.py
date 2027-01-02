@@ -23,7 +23,7 @@ from .camera import Intrinsics, open_source
 from .config import Config, load_config
 from .controller import Command, FollowController
 from .detector import make_detector
-from .geometry import GroundPlaces, pixel_after_turn
+from .geometry import GroundPlaces, pixel_after_turn, pixel_bearing, wrap
 from .hailo import ChipError
 from .height import HeightCheck
 from .judge import make_judge
@@ -184,7 +184,7 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
                 behaviour.reset()
                 height.reset()
 
-            elif selector.gave_up and (state.mode == "DRY-RUN" and not selector.waits(t)
+            elif selector.gave_up and not selector.waits(t) and (state.mode == "DRY-RUN"
                                        or state.mode not in ("GUIDED", "SIM", "DRY-RUN") and cfg.behaviour.relock_on_guided):
                 # In flight, a lost target stays lost until the pilot hands over again. On the bench there
                 # is no pilot to do that, and the run would never lock on to anybody again.
@@ -239,8 +239,15 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
             if behaviour.state == FOLLOW and state.mode in ("GUIDED", "SIM"):
                 follow_cmd = height.climb(follow_cmd, dt)          # lower than it thinks: climb back slowly
             azimuth = controller.bearing.azimuth if controller.bearing is not None else None
+            maybe = expected = None
+            if cfg.behaviour.search_round and hasattr(controller, "expected_azimuth"):     # where a lost target went
+                expected = controller.expected_azimuth(vehicle.attitude.yaw)
+            if cfg.behaviour.search_round and (k := selector.undecided(tracks)) is not None:       # turn to face them
+                b = pixel_bearing(k.cx, k.cy, intr, cfg.camera.tilt_down_deg, lean)
+                maybe = k.id, wrap(b.azimuth + lean.yaw - vehicle.attitude.yaw), selector.still_there(k, t, place)
             cmd = behaviour.step(follow_cmd, track is not None, selector.gave_up, azimuth,
-                                 state, t, dt)             # follow, search or hold, inside the limits
+                                 state, t, dt, controller.nearest_m, selector.waits(t), maybe,
+                                 vehicle.attitude.yaw, expected)     # follow, search or hold, inside the limits
             if behaviour.state == HOLD:
                 controller.held()                          # the drone was told to stop, not to follow
             want = behaviour.limit(follow_cmd, state)      # what following would ask for, in any flight mode
@@ -284,22 +291,27 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
                       controller, lean, state.alt_m, len(tracks), want, state.battery_v,
                       work_ms, age_ms, (polled - got) * 1000.0, (seen - polled) * 1000.0, (done - seen) * 1000.0,
                       stalled, vehicle.take_watch_gap() * 1000.0 if hasattr(vehicle, "take_watch_gap") else None,
-                      height.seen_m, selector.judged, guard)
+                      height.seen_m, selector.judged, guard, selector.why, selector.broke)
             if on_frame is not None:
                 on_frame(source, det, track, cmd)
+
+            def number_people():
+                if reid is not None:                       # they last for the whole run, whatever was followed meanwhile
+                    return reid.number(frame, tracks, t)
+                return people.update(tracks, track, selector.status in ("locked", "coasting", "looking", "waiting"), frame, t)
 
             # while the pilot flies, the picture shows what following would ask for
             shown = want if behaviour.state == IDLE else cmd
             numbers = {}
-            if numbering:
-                numbers = people.update(tracks, track, selector.status in ("locked", "coasting", "looking"), frame, t)
+            if numbering or reid is not None:
+                numbers = number_people()
             if shelf is not None and shelf.due():          # somebody has the live page open
                 try:
-                    if not numbering:
-                        numbers = people.update(tracks, track, selector.status in ("locked", "coasting", "looking"), frame, t)
+                    if not numbering and reid is None:
+                        numbers = number_people()
                     shelf.put(frame, live_state(
                         frame, intr, dets, tracks, track, shown, vehicle, behaviour,
-                        selector.status, controller, lean, sent, fps, work_ms, age_ms, cfg, numbers, guard))
+                        selector.status, controller, lean, sent, fps, work_ms, age_ms, cfg, numbers, guard, selector))
                 except Exception as e:                     # watching must never end a flight
                     shelf.rest()
                     if not shelf.failed:
@@ -309,7 +321,7 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
                 bigger = getattr(source, "view", None)
                 live_view.show(frame.copy() if bigger is None else bigger, live_state(
                     frame, intr, dets, tracks, track, shown, vehicle, behaviour,
-                    selector.status, controller, lean, sent, fps, work_ms, age_ms, cfg, numbers, guard))
+                    selector.status, controller, lean, sent, fps, work_ms, age_ms, cfg, numbers, guard, selector))
             if display or cfg.log.video:
                 view = draw_overlay(frame, dets, tracks, track, shown, fps, vehicle.mode, sent,
                                     behaviour.state, controller.ground_range_m, numbers)

@@ -1,0 +1,8 @@
+# For the bench, props off: does it know who is who? Run it WITHOUT --mavlink and WITHOUT --live: then it needs no radio,
+# no GUIDED and no flight battery, and nothing is sent to the flight controller. Everything else is as in
+# pi5_backyard_follow_reid.yaml. NOT for flying: it waits ten minutes for the same person instead of picking a new one.
+
+extends: pi5_backyard_follow_reid.yaml
+
+selector:
+  reid_wait_s: 600.0
