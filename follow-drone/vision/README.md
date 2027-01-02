@@ -156,6 +156,8 @@ What the first SITL run showed: the pilot's link switched to LOITER with the sim
 
 The camera picture and the person are still simulated, and SITL's quad is not this airframe. The gains need checking again in flight.
 
+Everybody on the home network can watch. Telling the drone something (who somebody is, or a note for later) needs a code of six digits, which the Pi makes once: `scripts/live_page.sh on` prints it, and it is kept in `~/.followdrone-code`. Five wrong tries from one device make it wait a minute. `followdrone/say.py` lets four kinds of message through: correct a number, undo that, follow somebody (only with an explicit confirmation), and a note. None of them can take off, land, arm, or change the mode or the speed. The code travels unencrypted over the Wi-Fi, so it is only as private as the Wi-Fi password.
+
 ### Strong wind, December 26, 2026
 
 The same SITL run with an 11 m/s wind and turbulence 8 (`SIM_WIND_SPD`, `SIM_WIND_TURB`), from three directions, with the code before and after each picture was paired with the lean it was taken at:
