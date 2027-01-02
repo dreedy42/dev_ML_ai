@@ -85,6 +85,8 @@ class Pid:
         return out
 
 
+HEAD_LEARN_S = 4.0          # how fast the correction of the distance by the head is learned,
+HEAD_LEARN_SLOW_S = 30.0    # and unlearned while the box reads much too far, because that is what hidden legs do
 COMING_CLOSER_MPS = 0.5     # a walk; the jumps of the head's angle, smoothed out, stay below it
 
 
@@ -139,6 +141,12 @@ class FollowController:
         self.box_motion = TargetMotion()             # its speed by the size of its box, which the drone's lean hardly changes
         self.head_motion = TargetMotion(cfg.pace_check_accel)   # by the head, smoothed until the jumps are gone
         self.box_m = 0.0                             # distance by the size of the box alone
+        self.head_m = None                           # distance by the angle to the head alone, not corrected
+        self.box_to_head = 1.0                       # the distance by the box over the one by the head, as it usually is
+        self.head_seen_s = 0.0                       # how long they have been compared
+        self.legs_hidden = False                     # the box suddenly reads much farther than that
+        self.head_scale = 1.0                        # what that is multiplied by, see _learn_head_scale. It belongs to
+                                                     # the height reading and the camera, so a lost target does not clear it
         self.was_held = False                        # the drone was told to stand still since the last step
         self.last_vx = 0.0                           # forward speed while the target was last seen
         self.sent_vx = 0.0                           # forward speed last asked for, faded or not
@@ -166,6 +174,27 @@ class FollowController:
         hold). The next step then builds up from the speed the drone really has, not from the old command."""
         self.was_held = True
 
+    def _learn_head_scale(self, track: Track, frame_h: int, dt: float):
+        """Compare the distance by the head with the distance by the box while the whole person can be seen.
+
+        A height that reads 1 m too high makes the head say 11 m for somebody 8 m away. Nothing shows that while the
+        box says 8. But when their legs go out of sight the box says 16, and then 11 is believed: the drone takes it
+        for somebody hurrying away and follows, up to 3 m from them. It is only ever used to read nearer."""
+        top, bottom = track.cy - track.h / 2.0, track.cy + track.h / 2.0
+        if track.label != "person" or track.coasting or self.head_m is None or top <= 6 or bottom >= frame_h - 6:
+            return
+        now = min(max(self.box_m / max(self.head_m, 0.1), 0.4), 4.0)
+        if self.head_seen_s == 0.0:
+            self.box_to_head = now
+        off = now / self.box_to_head
+        self.legs_hidden = off > 1.35
+        self.head_seen_s += dt
+        learn_s = HEAD_LEARN_SLOW_S if off > 1.25 else HEAD_LEARN_S / 4.0 if off < 0.8 else HEAD_LEARN_S
+        if off <= 1.25:
+            learn_s = min(learn_s, max(self.head_seen_s, 0.1))      # an average at first, while little is known
+        self.box_to_head += (now - self.box_to_head) * min(dt / learn_s, 1.0)
+        self.head_scale = min(max(self.box_to_head, 0.5), 1.0)
+
     def _pace(self, by_head: float, rel, los: float, heading, drone_v, dt: float, measured: float) -> float:
         """The target's speed away from the drone, from two distances that go wrong in different ways.
 
@@ -178,6 +207,8 @@ class FollowController:
         steady = speed(self.head_motion, rel, max(0.06 * measured, 0.15))
         pace = min(max(speed(self.box_motion, box, max(0.06 * self.box_m, 0.15)), min(steady, by_head) - slack),
                    max(steady, by_head) + slack)
+        if self.legs_hidden:
+            pace = min(pace, steady, by_head)   # the box shrank because of what hides them, not because they left
         if steady < -COMING_CLOSER_MPS:
             # surely coming closer: back away by whichever says faster, and a little more, because this knows it later
             pace = min(pace, by_head) - slack
@@ -211,11 +242,12 @@ class FollowController:
         span = math.tan(feet.depression) - math.tan(head.depression)
         if span > 1e-3:
             distance = self.box_m = min(distance, track.range_m * track.h / intr.fy / span)
-        nearest = distance
+        nearest, self.head_m = distance, None
         if alt_m is not None:
             by_head = ground_distance_to_height(head.depression, alt_m - self.cfg.person_height_m)
             if by_head is not None:
-                nearest = min(nearest, by_head)
+                self.head_m = by_head
+                nearest = min(nearest, self.head_scale * by_head)
         measured = nearest
         # 6 pixels: YOLO's box round a person who is cut off can stop up to 5 short of the edge
         if track.cy + track.h / 2.0 >= frame_h - 6 or top <= 6:
@@ -292,6 +324,7 @@ class FollowController:
         # otherwise from how big the target looks)
         if track.range_m is not None:
             distance, self.nearest_m, measured = self._distance(track, b, intr, frame_h, attitude, alt_m)
+            self._learn_head_scale(track, frame_h, dt)
             self.ground_range_m = distance
             range_error = distance - self.cfg.target_range_m               # metres, + = too far
         else:
