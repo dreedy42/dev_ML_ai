@@ -97,7 +97,7 @@ class TargetSelector:
                 self.last_place = (t, where, np.array(drone, dtype=float))
         if self.reid is not None:
             lost = [k for k in tracks if (k.id not in self.beside or k.id in self.reid.maybe)
-                    and self._can_be_there(k, t, place, LOOK_ALIKE_REACH)
+                    and (self.cfg.reid_far_s > 0 or self._can_be_there(k, t, place, LOOK_ALIKE_REACH))
                     ] if self.seeking and (not self.gave_up or self.waits(t)) else []
             if target is not None or lost:
                 self.reid.look(frame, target, self.clear_view, lost, t)
@@ -177,15 +177,20 @@ class TargetSelector:
             # Somebody just outside the limits is still weighed against the others, because the distance can be wrong:
             # two who look alike are a tie, not a win for the one who happens to stand inside them.
             fresh = [k for k in tracks if k.confirmed and not k.coasting
-                     and k.id not in self.beside and self._can_be_there(k, t, place, LOOK_ALIKE_REACH)]
+                     and k.id not in self.beside
+                     and (self.reid is not None and self.cfg.reid_far_s > 0
+                          or self._can_be_there(k, t, place, LOOK_ALIKE_REACH))]
             # so late the colours are no longer enough: re-ID has to be certain
-            found = self._recognise(fresh, frame, lambda k: self._can_be_there(k, t, place), t, self.gave_up)
+            found = self._recognise(fresh, frame, lambda k: self._may_be_taken(k, frame, t, place), t, self.gave_up)
             if found is None:
                 self.status = "waiting" if self.gave_up else "looking"
                 return None
             self.locked_id, self.seeking, self.last, self.lost_since = found.id, False, found, None
             self.gave_up = False
             self.before = (set(self.beside), self.last_place)
+            if not self._can_be_there(found, t, place):
+                self.last_place = (t, place(found), np.array(drone, dtype=float))      # they have moved: go by the new place
+                self.seen_at = t
             self.status = "locked"
             return found
 
@@ -208,7 +213,26 @@ class TargetSelector:
         return (self.reid is not None and self.seeking and self.lost_since is not None
                 and self.reid.knows() and t - self.lost_since <= self.cfg.reid_wait_s)
 
+    def undecided(self, tracks: List[Track]) -> Optional[Track]:
+        """Somebody in view who may be the lost target, for the drone to stop turning and look at. None: nobody."""
+        if self.reid is None or not self.seeking:
+            return None
+        maybe = [k for k in tracks if k.confirmed and not k.coasting and k.id not in self.beside
+                 and k.h >= self.cfg.reid_min_height_px and not self._ruled_out(k)]
+        return max(maybe, key=lambda k: (self.reid.score(k.id) or 0.0, k.h), default=None)
+
+    def still_there(self, track: Track, t: float, place) -> bool:
+        """This one stands where the target was lost: most likely it never went away, and only the lock was dropped."""
+        return self._can_be_there(track, t, place)
+
     # ------------------------------------------------------------------ helpers
+    def _may_be_taken(self, track: Track, frame, t: float, place) -> bool:
+        """It stands where the target can have got to. Or, when the drone may have turned right round since, re-ID has
+        been certain of it for a while and the clothes are not clearly others: then the place says nothing."""
+        if self.gave_up and self.reid is not None and self.cfg.reid_far_s > 0:
+            return self.reid.steadily(track.id, self.cfg.reid_far_s) and not self._looks_different(frame, track)
+        return self._can_be_there(track, t, place)
+
     def _note_neighbours(self, target: Track, tracks: List[Track]):
         """Remember who is certainly not the target, and who may have swapped tracks with it."""
         others = [k for k in tracks if k.id != target.id]

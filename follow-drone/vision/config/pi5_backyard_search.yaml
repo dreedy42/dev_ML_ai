@@ -1,0 +1,21 @@
+# pi5_backyard_backoff_medium.yaml with re-ID, that also turns all the way round on the spot to find somebody it has lost,
+# for example because they ran past it. Nothing else differs.
+# Run with:  python3 -m followdrone.app --config config/pi5_backyard_search.yaml --no-display --mavlink /dev/ttyAMA0 --live
+# NOT FLOWN. Fly re-ID by itself first: turning round shows the drone everybody near it, and only re-ID keeps it from
+# following one of them. When re-ID cannot tell, it keeps turning and then holds still, as before.
+#
+# Keep 10 m free ALL ROUND the drone, not only behind it: once it has turned to somebody who is near, it backs away
+# from them, and that can be in any direction. Switching SD off stops the turn.
+
+extends: pi5_backyard_backoff_medium.yaml
+
+selector:
+  reid: hailo
+  reid_wait_s: 30.0       # it looks for them for this long
+  reid_far_s: 1.5         # wherever they stand, once they have looked like them for this long
+
+behaviour:
+  search_round: true
+
+hailo:
+  reid_model: models/repvgg_a0_person_reid_512.hef

@@ -133,6 +133,9 @@ class SelectorConfig:
     reid_keep: float = 0.55         # while it is not certain who is being followed, they are let go below this
     reid_wait_s: float = 0.0        # after giving up (reacquire_s) the drone holds still, and only a person re-ID is certain
                                     # of is still followed again, until this long after the loss. 0: never
+    reid_far_s: float = 0.0         # for turning round (behaviour.search_round): once it has given up, somebody is taken back
+                                    # wherever they stand, but only if they looked like the target on average over at least
+                                    # this many seconds. 0: off, they must stand where the target can have walked to
     reid_lead: float = 0.1          # of two people who could both be the target, one must be this much more alike
     reid_min_views: int = 3         # no verdict before this many views of the target have been kept
     reid_max_views: int = 8
@@ -237,6 +240,14 @@ class BehaviourConfig:
     search_turn_deg: float = 360.0      # turn no farther than this while looking, then hold still
     search_ahead_deg: float = 20.0      # a target lost within this angle of straight ahead is waited for first,
     search_wait_s: float = 1.5          # for this long, before turning to look elsewhere
+    # Turning all the way round to find them again, on the spot. Only while re-ID can still take them back (selector.reid_wait_s),
+    # because turning shows it other people too. Off: after search_s it holds still, facing one way
+    search_round: bool = False
+    search_round_rate: float = 0.5      # rad/s
+    search_expect_rate: float = 1.0     # rad/s, to face the place where they are predicted to be, for search_wait_s
+    search_near_m: float = 5.0          # lost nearer than this they have probably gone past: turn at once, without search_wait_s
+    search_look_s: float = 3.0          # stop and face somebody who may be them for this long, so that re-ID can look
+    search_pause_s: float = 3.0         # after each full turn, wait this long where they were lost
     min_alt_m: float = 2.5              # never descend below this height above the take-off point
     floor_climb_rate: float = 0.0       # m/s: climb back this fast when a gust has pushed the drone to the floor. 0: off
     floor_margin_m: float = 0.3         # start climbing back this far above the floor
@@ -402,6 +413,9 @@ def load_config(path: str | Path | None = None, overrides: dict | None = None) -
     b, f = cfg.behaviour, cfg.follow
     if not 0 < b.min_alt_m < b.max_alt_m:
         raise ValueError("behaviour.min_alt_m must be above 0 and below behaviour.max_alt_m")
+    if b.search_round and (cfg.selector.reid in ("", "none") or cfg.selector.reid_wait_s <= 0 or cfg.selector.reid_far_s <= 0):
+        raise ValueError("behaviour.search_round needs selector.reid, selector.reid_wait_s and selector.reid_far_s: turning "
+                         "round shows the drone other people too, and only re-ID can refuse them")
     if not 0 < f.min_range_m <= f.target_range_m:
         raise ValueError("follow.min_range_m must be above 0 and not above follow.target_range_m")
     p = f.planner

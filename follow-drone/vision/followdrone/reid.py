@@ -36,6 +36,7 @@ TOUCH = 0.05            # boxes that overlap more than this: the two may swap tr
 ALIKE_VIEW = 0.95       # a view this much like one already kept teaches nothing new. A guess
 SHARP = 0.6             # a view with less detail than this part of the kept ones is smeared, and proves nothing
 WAIT_S = 0.3            # somebody about to be taken back waits at most this long for the first answer about them
+STEADY_LOOKS = 6        # and this many looks at least, to take somebody back wherever they stand
 MANY_LOOKS = 5          # no verdict after this many looks: look less often
 
 
@@ -149,6 +150,9 @@ class Looks:
     scores: deque = field(default_factory=lambda: deque(maxlen=8))
     n: int = 0
     asked_at: float = -math.inf
+    total: float = 0.0              # the sum of all scores, and when the first and the last of those pictures were taken
+    first_at: float = math.inf
+    last_at: float = -math.inf
 
 
 @dataclass
@@ -230,6 +234,9 @@ class Reid:
         elif self.looks.get(about.track) is about.looks and self.gallery:    # else the track has gone, or has touched another
             about.looks.scores.append(likeness(self.gallery, vec))
             about.looks.n += 1
+            about.looks.total += about.looks.scores[-1]
+            about.looks.first_at = min(about.looks.first_at, about.looks.asked_at)
+            about.looks.last_at = about.looks.asked_at
 
     def _learn(self, vec: np.ndarray, sharp: float):
         enough = len(self.gallery) >= self.cfg.reid_min_views
@@ -251,6 +258,15 @@ class Reid:
         if seen is None or len(seen.scores) < max(votes, 1) or len(self.gallery) < self.cfg.reid_min_views:
             return None
         return sum(seen.scores) / len(seen.scores)
+
+    def steadily(self, track_id: int, seconds: float) -> bool:
+        """It looked like the target on average over all its looks, and for at least this long.
+
+        Somebody else can look like the target for a moment, in one pose. A drone that turns round and round gives
+        them many such moments."""
+        seen = self.looks.get(track_id)
+        return (seen is not None and seen.n >= STEADY_LOOKS and seen.last_at - seen.first_at >= seconds and self.knows()
+                and combine(None, seen.total / seen.n, self.cfg) is True)
 
     def knows(self) -> bool:
         """Enough views of the target are kept to recognise it by."""

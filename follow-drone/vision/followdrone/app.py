@@ -23,7 +23,7 @@ from .camera import Intrinsics, open_source
 from .config import Config, load_config
 from .controller import Command, FollowController
 from .detector import make_detector
-from .geometry import GroundPlaces, pixel_after_turn
+from .geometry import GroundPlaces, pixel_after_turn, pixel_bearing, wrap
 from .hailo import ChipError
 from .height import HeightCheck
 from .judge import make_judge
@@ -239,8 +239,15 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
             if behaviour.state == FOLLOW and state.mode in ("GUIDED", "SIM"):
                 follow_cmd = height.climb(follow_cmd, dt)          # lower than it thinks: climb back slowly
             azimuth = controller.bearing.azimuth if controller.bearing is not None else None
+            maybe = expected = None
+            if cfg.behaviour.search_round and hasattr(controller, "expected_azimuth"):     # where a lost target went
+                expected = controller.expected_azimuth(vehicle.attitude.yaw)
+            if cfg.behaviour.search_round and (k := selector.undecided(tracks)) is not None:       # turn to face them
+                b = pixel_bearing(k.cx, k.cy, intr, cfg.camera.tilt_down_deg, lean)
+                maybe = k.id, wrap(b.azimuth + lean.yaw - vehicle.attitude.yaw), selector.still_there(k, t, place)
             cmd = behaviour.step(follow_cmd, track is not None, selector.gave_up, azimuth,
-                                 state, t, dt)             # follow, search or hold, inside the limits
+                                 state, t, dt, controller.nearest_m, selector.waits(t), maybe,
+                                 vehicle.attitude.yaw, expected)     # follow, search or hold, inside the limits
             if behaviour.state == HOLD:
                 controller.held()                          # the drone was told to stop, not to follow
             want = behaviour.limit(follow_cmd, state)      # what following would ask for, in any flight mode
