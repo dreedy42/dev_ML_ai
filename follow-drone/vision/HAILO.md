@@ -125,6 +125,145 @@ CLIP scores two *different* people much higher than the colour fingerprint does,
 `clip_every_n` trades CPU and chip time against how fast a drifted lock is noticed. At 30 fps,
 3 means a check every 0.1 s.
 
+## Seeing walls and trees
+
+A third network, `scdepthv3`, guesses from one picture how far away everything is. `followdrone/obstacles.py` uses the
+ground (known height, known lean) to turn that into metres, keeps a map of what stood where for a minute, and limits
+the speed forwards and backwards so that the drone can still stop. It moves away sideways from what is close beside it.
+It never goes round anything, never speeds up and never backs away.
+Off unless a settings file turns it on. **It has been timed on the Pi, but has not flown yet, and its distances have not been checked with the drone's camera.**
+
+1. Get the network (15 MB; Hailo's release 5.1.0, which goes with HailoRT 5.1.1; the network it is made from is GPL-3.0):
+
+   ```
+   wget -P models https://hailo-model-zoo.s3.eu-west-2.amazonaws.com/ModelZoo/Compiled/v5.1.0/hailo10h/scdepthv3.hef
+   sha256sum models/scdepthv3.hef     # 52a2e91e17f882140c4c56d80c273a4beb75f84bc2a010fe563c53d738c78008
+   ```
+
+2. Check its distances with a tape measure, propellers off, outdoors, level ground in front. Put the drone level at the very edge of something
+   steady, so that the table is not in the picture, with the camera about 1.5 m up (at least 1 m). Point it straight at a wall 8 m away, then 5, then 3;
+   then the same with a tree, a pole and a parked car. Farthest first: close to a wall it needs the scale it learned from farther away.
+
+   ```
+   python3 scripts/check_depth.py --tape --height 1.5
+   ```
+
+   It asks what stands there and how far it is, and says PASS or FAIL. At 6 m and nearer it fails what reads more than a quarter too far, or is not seen at all.
+   After a FAIL do not fly it: it suggests a larger `obstacles.squash_gain` (brings things nearer); set that and measure again. The pictures are kept in `logs/tape_...`.
+   Passing at 1.5 m up does not prove it at 3.5 m, where it flies: the watching flight in step 4 is for that.
+3. Check that the Pi keeps up: the network shares the chip with YOLO, which already takes about 29 of the 33 ms. Stop the follow program, then
+
+   ```
+   python3 scripts/bench_depth.py
+   ```
+
+   It runs the real loop without and with the network, sends nothing, and ends in PASS or FAIL lines. On January 1, 2027 looking at every third picture was too much: each look kept the chip from YOLOv8m for 11 ms, and one picture in 14 was skipped. Every fifth still made 1.8 % late. Now it is every tenth (`obstacles.every_n`), three a second, and it starts right after YOLO: none late at about 31 ms of work per picture. Following a real person took about 32, which has not been tried with it. At 1.5 m/s the drone flies 0.5 m between two looks, and two must agree before it brakes.
+4. Fly with `pi5_backyard_follow_watch.yaml` first. It measures and logs, and changes nothing. Compare `room_ahead_m` in the log with the real distances.
+5. Only then `pi5_backyard_follow_obstacles.yaml`, which slows and stops.
+
+What to expect of it:
+
+- It sees only what the camera sees. Beside and behind it knows only what it flew past in the last minute. With nothing
+  known behind, it backs up no further than 2.5 m: **keep 4 m clear behind it**, and know that somebody walking at it then gets closer than the usual 4 m
+  (0.8 m, measured along the ground, in the worst simulated flight).
+- On 198 outdoor photos with laser distances (another camera, 1.7 to 2.5 m high, blurred to the detail of the drone's, run on a PC), of 210 things nearer than 6 m it put
+  14 more than half too far: trees with bare branches 8 of 28, hedges and bushes 5 of 52, walls 1 of 48, cars, posts and the rest none of 82. Of those nearer than 4 m, 12 of 76.
+  The distance correction was fitted on half of these photos, so expect somewhat worse. Take glass, wires and single twigs as not seen at all.
+- It also brakes for nothing: in about 1 in 6 directions that were free for 8 m, one photo showed something within 4 m. Two looks must agree before it counts, which removes some of these.
+- It moves sideways, at 0.4 m/s or less, when something stands within 1.5 m beside it, and only over ground it has seen to be free.
+- All distances hang on the height: 1.7 m too high, as at the end of the January 2 flight, makes everything read about half as far again. While a person
+  is followed, the camera's own height (`height.py`) takes that out, and the last correction is kept when they are out of view. Before anybody has been
+  followed there is no correction. It is the height above the person's feet: a wall on lower or higher ground is still off.
+- Thin poles fill only part of a cell of the depth picture, so what is narrow and stands out is read nearer (`obstacles.thin_gain`). That was tuned in
+  simulated flights only, so check a real pole with the tape too. Bare branches are still missed about as often as before.
+- Backing away from somebody, it stops after 2.5 m of ground it has not seen, however fast it may back away. Then they get nearer than 4 m.
+- Stopping can lose the person: when they walk on behind the tree, the drone stays where it is and looks for them.
+- If the network stops answering, it still follows, at no more than 0.5 m/s forwards. If it answers but no ground is in view to measure by, it does not fly forwards at all: most likely something fills the picture.
+- The pilot always overrules it: it only limits what the follow code asks for, not the sticks.
+
+`Room` in `obstacles.py` is all the rest of the code sees, so a laser scanner can take the network's place later. It would measure bare branches and hedges instead of guessing, all round.
+
+## Re-ID: recognising the walker in the background
+
+`selector.reid: hailo` adds a small network trained to recognise people (`followdrone/reid.py`). It keeps up to eight
+views of the walker while they are in plain sight. After a loss, or when somebody has touched them, it compares whoever
+is there with those views. The loop never waits for it: with no answer, the colour check decides as before.
+`config/pi5_backyard_follow_reid.yaml` turns it on. **Not flown.**
+
+Get the network once. Release 5.1.0 is the one that matches the Pi's 5.1.1:
+
+    curl -fo models/repvgg_a0_person_reid_512.hef https://hailo-model-zoo.s3.eu-west-2.amazonaws.com/ModelZoo/Compiled/v5.1.0/hailo10h/repvgg_a0_person_reid_512.hef
+
+Measured on a PC with the uncompressed network, 40 people the limits were not set on, 249 times somebody left and came
+back with others about. "First choice" is how often the right person was the most alike of everybody there.
+
+| Pictures of a person | Colour check | repvgg_a0 | osnet_x1_0 |
+|---|---|---|---|
+| daylight, 54 px tall (12 m) | 61 % | 90 % | 85 % |
+| daylight, 34 px tall (19 m) | 60 % | 88 % | 80 % |
+| the others in similar clothes, 54 px | 45 % | 87 % | 76 % |
+| dusk, 54 px | 64 % | 84 % | 84 % |
+| very dark, 54 px | 57 % | 50 % | 64 % |
+| smeared over 11 px, 54 px | 54 % | 53 % | 40 % |
+| from a drone high up, 31 px, 20 people | 62 % | 45 % | 76 % |
+
+On the Pi (2 January 2027, props off, `scripts/bench_reid.py`, with YOLOv8m at 30 pictures a second), in ms:
+
+| Looks a second | YOLO middle / 95 % / 99 % | Answer after | Pictures a second |
+|---|---|---|---|
+| none | 28.1 / 28.5 / 28.7 | | 29.79, and 29.33 at the end |
+| repvgg_a0, 1 | 28.1 / 28.7 / 30.4 | 6 | 29.93 |
+| repvgg_a0, 10 | 28.2 / 30.5 / 30.8 | 6 | 30.00 |
+| repvgg_a0, 30 | 30.2 / 30.9 / 31.1 | 6 | 29.66 |
+| osnet_x1_0, 10 | 28.2 / 30.3 / 30.7 | 9 | 29.32 |
+
+A look costs the picture it meets about 2 ms. Re-ID takes one look a second while all is well and up to ten while there
+is doubt. The runs differ among themselves by more than most of these rows, and a whole follow flight leaves only about
+2 ms to spare, so watch `work_ms` in the first logs.
+
+**Hidden for longer.** The flight settings give up 3 s after a loss, and then nobody is followed until SD goes off and on.
+In the flight of January 2 that, not the colours, kept the drone from following again after three of four losses. With
+`selector.reid_wait_s: 30` the drone holds still after giving up, and follows again only when re-ID is certain that it
+is the same person, in a place they can have got to. Simulated with true boxes: 8 walkers hidden for about 9 s behind a
+wall, with somebody in similar clothes coming out first.
+
+| | The walker followed again | Somebody else followed for more than 2 s |
+|---|---|---|
+| Colour check | 0 of 8 | 5 of 8 |
+| Re-ID | 0 of 8 | 1 of 8 |
+| Re-ID, `reid_wait_s: 30` | 6 of 8 | 1 of 8 |
+
+The run log's last four columns say who was judged, their likeness by colour and by re-ID, and why they were not taken.
+
+- It is no better than the colours in the dark and when the picture is smeared, so such pictures are skipped
+  (`reid_min_light`, and `SHARP` in reid.py).
+- It was worse from high up, looking steeply down. This drone looks nearly level, but nobody has checked its own pictures.
+- The limits (`reid_same`, `reid_take`, `reid_other`) belong to repvgg_a0. Another network needs its own.
+- The code of both networks is MIT, but they were trained on Market-1501, whose authors give no licence for its
+  photos. Get advice before selling anything with them in it.
+
+## Everything together
+
+`config/pi5_backyard_all_watch.yaml` has planning ahead, re-ID and the look for walls and trees, which there only watches. It is for the bench, props off.
+
+It runs at 25 pictures a second, because all three do not fit at 30 with YOLOv8m. Measured on the Pi on January 2, 2027, props off, with
+`python3 scripts/bench_all.py` (about 6 minutes, without the flight controller), brought up to the 31 ms per picture of the flight that day:
+
+| | Pictures a second | Late | Work, middle / 95 %, ms |
+|---|---|---|---|
+| follow alone | 30.00 | 0.0 % | 31.0 / 31.5 |
+| with re-ID | 30.00 | 0.0 % | 31.7 / 33.6 |
+| with the planner | 29.72 | 1.0 % | 32.4 / 33.0 |
+| with re-ID and the planner | 28.93 | 3.7 % | 33.1 / 35.0 |
+| all three | 27.45 | 9.3 % | 34.8 / 40.0 |
+| all three, depth looks half as often | 27.75 | 8.1 % | 34.4 / 38.1 |
+| **all three at 25** | **25.01** | **0.0 %** | 34.4 / 40.4 |
+| all three at 30 with YOLOv8s | 30.00 | 0.0 % | 26.9 / 32.9 |
+
+The planner takes 1.5 ms, so halving its work would not make 30 fit. YOLOv8m at 25 or YOLOv8s at 30: of the aerial photos on the chip, with the
+person as large as at 8 m both found 15 of 18, at 12 m YOLOv8m found 26 of 34 and YOLOv8s 22. At about 12 m in low sun it was 87 % against 70 %.
+In simulated flights 25 a second cost nothing that shows. So YOLOv8m at 25.
+
 ## Not done yet
 
 - **Nothing here has run on the real chip.** The logic is tested on a laptop with stand-ins;

@@ -1,0 +1,27 @@
+# Everything together for the bench, PROPS OFF: planning ahead (pi5_backyard_plan_medium.yaml), re-ID, and the look for walls
+# and trees, which here ONLY WATCHES: it logs and shows how much room it sees, and never slows, stops or moves the drone.
+# NOT FOR FLYING. On the bench the steering part has to be tried without the flight controller being sent anything, so no --live:
+# python3 -m followdrone.app --config config/pi5_backyard_all_watch.yaml --no-display --mavlink /dev/ttyAMA0 --share
+# Two networks have to be downloaded first, see "Seeing walls and trees" and "Re-ID" in HAILO.md.
+# 25 pictures a second instead of 30: following took 31 to 32 of the 33 ms there are at 30, the planner takes 1.6 more, and the two
+# networks hold up YOLO now and then. Time it with scripts/bench_all.py before anything else.
+
+extends: pi5_backyard_plan_medium.yaml
+
+camera:
+  fps: 25
+
+mavlink:
+  rate_hz: 25        # one command per picture
+
+selector:
+  reid: hailo
+  reid_wait_s: 30.0       # lost for more than 3 s, the drone holds still, and follows again when re-ID is certain of them
+
+hailo:
+  reid_model: models/repvgg_a0_person_reid_512.hef
+
+obstacles:
+  enabled: true
+  act: false
+  model: models/scdepthv3.hef

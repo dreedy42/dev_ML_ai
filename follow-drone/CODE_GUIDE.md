@@ -49,7 +49,9 @@ All in [`vision/followdrone/`](vision/followdrone/). Each file starts with a doc
 | `selector.py` | Which track is the target, and staying with it. | `TargetSelector` |
 | `geometry.py` | Pixel to angle, with the drone's lean taken out. | `pixel_bearing`, `Attitude` |
 | `controller.py` | The three PID loops and the feed-forward. | `FollowController`, `Pid`, `Command` |
+| `planner.py` | Optional: plans the forward speed about 4 s ahead (model predictive control). | `Planner` |
 | `behaviour.py` | Follow, search, hold, and the safety limits. | `Behaviour` |
+| `obstacles.py` | Walls, trees and other things: turns the depth network's picture into metres, remembers what it saw where, and slows or stops the drone. Off unless `obstacles.enabled` is on. | `Guard`, `Sight`, `SpaceMap` |
 | `height.py` | The camera's check on the height reading: warns, and climbs back slowly when the drone has sunk. | `HeightCheck` |
 | `mavlink_io.py` | Talking to ArduPilot: commands out, state in. | `MavlinkVehicle`, `DryRunVehicle` |
 | `telemetry.py` | The overlay, the live page's numbers and the CSV log. | `draw_overlay`, `live_state`, `RunLog` |
@@ -99,7 +101,15 @@ A loop that only looks at distance has to fall behind before it moves at all, so
 
 That speed can go wrong on its own: the angle to the head jumps when the drone tips, the drone answers the jump by tipping again, and it rocks while the person stands still. With `follow.pace_slack` above 0 (the backyard files) the speed comes from the size of the person's box instead, which hardly changes when the drone tips, and the head only sets limits to it, because hidden legs shrink the box. See `FollowController._pace`.
 
-### 5. GUIDED mode and MAVLink
+### 5. Planning ahead (planner.py, off by default)
+
+The loops above answer what they see now. A command takes about 0.24 s to start working, and then the speed follows with a time constant of 0.34 s, so they are always a little late. With `follow.planner.enabled` the forward speed comes from model predictive control (MPC) instead: the code rolls that delay and lag forward, works out the best speeds for the next 4 s, flies only the first bit, and plans again with the next picture.
+
+Each plan has two endings. In one the person goes on and slowly comes to a stop, and the drone should end up at the wanted distance. In the other they turn round this moment and run at the drone, which notices 0.8 s later and backs away. The first command has to suit both, so the drone is fast only where it can still get out of the way. It is a small quadratic program, solved with plain numpy in the same number of steps each time.
+
+The normal command is still worked out for every picture. It flies instead when a plan fails or plans keep being late, and when somebody comes at the drone the faster of the two ways back counts. The minimum range and the acceleration limits come after the planner, so it cannot get round them. The drone may back away fast only over ground it has just flown over (`FollowController._look_back`).
+
+### 6. GUIDED mode and MAVLink
 
 MAVLink is the message format ArduPilot speaks over the serial wire. The code sends one message type, `SET_POSITION_TARGET_LOCAL_NED`, with the velocity and turn-rate fields used and everything else masked off (`VELOCITY_YAWRATE_MASK`). Directions follow ArduPilot's convention: x forward, y right, **z down** (so climbing is a negative `vz`), turn rate positive clockwise.
 

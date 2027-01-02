@@ -94,8 +94,11 @@ def test_the_drone_stops_following_by_voltage_before_the_flight_controllers_fail
 def test_every_drone_config_keeps_the_limits(path):
     cfg = load_config(path)
     # the backyard files alone may go lower, to stay below a one-storey roof; the reasons are in the first
-    lowest = 2.0 if path.name in ("pi5_backyard_follow.yaml", "pi5_backyard_follow_medium.yaml", "pi5_backyard_chase_medium.yaml",
-                                    "pi5_backyard_backoff_medium.yaml") else 3.0
+    yard = ("pi5_backyard_follow.yaml", "pi5_backyard_follow_medium.yaml", "pi5_backyard_chase_medium.yaml",
+            "pi5_backyard_follow_obstacles.yaml", "pi5_backyard_follow_watch.yaml",
+            "pi5_backyard_plan_medium.yaml", "pi5_backyard_follow_reid.yaml",
+            "pi5_backyard_plan_reid.yaml", "pi5_backyard_backoff_medium.yaml", "pi5_backyard_all_watch.yaml")
+    lowest = 2.0 if path.name in yard else 3.0
     assert (cfg.behaviour.min_alt_m, cfg.behaviour.max_alt_m, cfg.follow.min_range_m) == (lowest, 20.0, 4.0)
     assert cfg.mavlink.heartbeat_timeout_s <= 2.5 and cfg.mavlink.height_timeout_s <= 1.0
     assert cfg.mavlink.live is False and cfg.hailo.timeout_ms <= 200
@@ -120,6 +123,37 @@ def test_the_medium_backyard_file_changes_only_the_network_and_its_rate():
     medium.detector.yolo.model = small.detector.yolo.model
     medium.camera.fps, medium.mavlink.rate_hz = small.camera.fps, small.mavlink.rate_hz
     assert medium == small
+
+
+def test_the_obstacle_files_change_nothing_else_and_no_other_file_turns_it_on():
+    medium = load_config(CONFIG / "pi5_backyard_follow_medium.yaml")
+    for name, acts in (("pi5_backyard_follow_obstacles.yaml", True), ("pi5_backyard_follow_watch.yaml", False)):
+        cfg = load_config(CONFIG / name)
+        assert cfg.obstacles.enabled and cfg.obstacles.act is acts
+        cfg.obstacles = medium.obstacles
+        assert cfg == medium
+    on = {p.name for p in CONFIG.glob("*.yaml") if load_config(p).obstacles.enabled}
+    assert on == {"pi5_backyard_follow_obstacles.yaml", "pi5_backyard_follow_watch.yaml", "pi5_backyard_all_watch.yaml"}
+
+
+def test_the_bench_file_is_the_planner_with_re_id_and_an_obstacle_look_that_only_watches():
+    both, plan = load_config(CONFIG / "pi5_backyard_all_watch.yaml"), load_config(CONFIG / "pi5_backyard_plan_medium.yaml")
+    reid, watch = load_config(CONFIG / "pi5_backyard_follow_reid.yaml"), load_config(CONFIG / "pi5_backyard_follow_watch.yaml")
+    assert both.obstacles == watch.obstacles and not both.obstacles.act
+    assert (both.selector, both.hailo) == (reid.selector, reid.hailo)
+    assert both.camera.fps == both.mavlink.rate_hz == 25                       # at 30 the three do not fit beside YOLOv8m
+    both.obstacles, both.selector, both.hailo = plan.obstacles, plan.selector, plan.hailo
+    both.camera.fps, both.mavlink.rate_hz = plan.camera.fps, plan.mavlink.rate_hz
+    assert both == plan
+
+
+def test_the_re_id_backyard_file_changes_only_re_id():
+    medium, reid = load_config(CONFIG / "pi5_backyard_follow_medium.yaml"), load_config(CONFIG / "pi5_backyard_follow_reid.yaml")
+    assert medium.selector.reid == "none" and reid.selector.reid == "hailo" and reid.hailo.reid_model
+    assert medium.selector.reid_wait_s == 0 and reid.selector.reid_wait_s == 30
+    reid.selector.reid_wait_s = 0.0
+    reid.selector.reid, reid.hailo.reid_model = medium.selector.reid, medium.hailo.reid_model
+    assert reid == medium
 
 
 def test_the_faster_chase_is_a_file_of_its_own():
