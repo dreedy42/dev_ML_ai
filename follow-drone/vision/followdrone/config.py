@@ -123,7 +123,8 @@ class SelectorConfig:
     steady_s: float = 0.2           # it must still look as it did this long ago: the camera changes its brightness in about
                                     # 0.3 s, and somebody passing in front changes the look faster. 0 turns this off
     steady_similarity: float = 0.5  # by at least this much (0..1). The camera's own changes went down to 0.51
-    steady_grow: float = 1.5        # and not have grown or shrunk more than this many times since
+    steady_grow: float = 1.5        # and not be this many times taller or shorter than then
+    steady_widen: float = 2.0       # nor this many times wider or narrower: arms and turning round alone gave up to 1.8
 
 
 @dataclass
