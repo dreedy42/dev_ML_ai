@@ -1,0 +1,16 @@
+# pi5_backyard_backoff_medium.yaml with the planner (followdrone/planner.py): it looks about 4 s ahead instead of
+# reacting to the distance now. Forward up to 1.5 m/s, backward up to 3. Nothing else differs.
+# Run with:  python3 -m followdrone.app --config config/pi5_backyard_plan_medium.yaml --no-display --mavlink /dev/ttyAMA0 --live
+# UNTESTED in flight. Fly pi5_backyard_backoff_medium.yaml first, then this.
+#
+# Why not 3 m/s forward: then it catches up with a walker faster, so it is nearer and quicker when they turn round. Replaying
+# the three turns of January 2 it came 0.6 to 1.4 m nearer that way in two of them. For somebody who runs, set follow.forward.limit to 3.0.
+#
+# If the planner fails or keeps being late, the normal rules fly on, until the pilot hands over again.
+# It backs away at up to 3 m/s from somebody who comes at it, and it cannot see what is behind it.
+
+extends: pi5_backyard_backoff_medium.yaml
+
+follow:
+  planner:
+    enabled: true

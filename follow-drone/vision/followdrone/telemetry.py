@@ -139,6 +139,11 @@ class RunLog:
               # the tracker to the command. stalled is 1 when the stall stop had taken over before this row.
               # watch_ms is the longest the stall stop itself was held up; near 30 is normal.
               "poll_ms", "detect_ms", "steer_ms", "stalled", "watch_ms",
+              # how long the planner took, and how near the person would come if they turned round and ran at the drone
+              # now, by its plan. Empty when the normal controller steered.
+              "plan_ms", "plan_turned_m",
+              # the height above the person's feet by the camera alone, see height.py. Compare it with alt_m
+              "seen_alt_m",
               # who was judged last: the one followed, or after a loss the likeliest to be them. Their likeness to the
               # target by colour (0..1) and by re-ID (-1..1), and what kept them from being taken: colour, tie, place,
               # re-ID, or checking when they have to look right a few more times.
@@ -194,11 +199,13 @@ class RunLog:
               alt_m: Optional[float] = None, n_tracks: int = 0, want: Optional[Command] = None,
               battery_v: Optional[float] = None, work_ms: Optional[float] = None, age_ms: Optional[float] = None,
               poll_ms: Optional[float] = None, detect_ms: Optional[float] = None, steer_ms: Optional[float] = None,
-              stalled: bool = False, watch_ms: Optional[float] = None, judged=(None, None, None, "")):
+              stalled: bool = False, watch_ms: Optional[float] = None, seen_alt_m: Optional[float] = None,
+              judged=(None, None, None, "")):
         if self.file is None:
             return
         f = lambda v: "" if v is None else f"{v:.3f}"
         deg = lambda v: None if v is None else math.degrees(v)
+        plan_ms = getattr(controller, "plan_ms", None)
         b = getattr(controller, "bearing", None)
         self.rows.put([
             f"{t:.4f}", int(det is not None),
@@ -213,6 +220,7 @@ class RunLog:
             f(want.vx if want else None), f(want.vy if want else None),
             f(want.vz if want else None), f(want.yaw_rate if want else None), f(battery_v),
             f(work_ms), f(age_ms), f(poll_ms), f(detect_ms), f(steer_ms), int(stalled), f(watch_ms),
+            f(plan_ms), None if plan_ms is None else f(controller.planner.turned_nearest_m), f(seen_alt_m),
             "" if judged[0] is None else judged[0], f(judged[1]), f(judged[2]), judged[3]])
 
     def close(self):
