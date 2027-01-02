@@ -28,6 +28,7 @@ from .hailo import ChipError
 from .height import HeightCheck
 from .judge import make_judge
 from .mavlink_io import open_vehicle
+from .obstacles import Guard, make_depth
 from .people import People
 from .selector import TargetSelector
 from .telemetry import RunLog, draw_overlay, live_state
@@ -99,6 +100,10 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
     selector = TargetSelector(cfg.selector, make_appearance(cfg.selector.appearance, cfg.hailo), resolve=judge)
     controller = FollowController(cfg.follow, cfg.camera)
     behaviour = Behaviour(cfg.behaviour)
+    guard = None
+    if cfg.obstacles.enabled:
+        guard = Guard(cfg.obstacles, intr, cfg.camera.width, cfg.camera.height, cfg.camera.tilt_down_deg,
+                      make_depth(cfg.obstacles, cfg.hailo))
     height = HeightCheck(cfg.height, cfg.camera.tilt_down_deg, cfg.follow.person_height_m, warn)
     places = GroundPlaces()
     numbering = live_view is not None or display or cfg.log.video
@@ -114,6 +119,7 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
     live = getattr(source, "live", False)   # a live camera can miss a picture; a file just ends
     t_last_frame = t_last_dets = time.monotonic()
     done_prev = None                        # when the last command went out
+    guard_size = (cfg.camera.width, cfg.camera.height)
 
     try:
         while True:
@@ -144,6 +150,9 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
             if (w, h) != (cfg.camera.width, cfg.camera.height):
                 intr = Intrinsics.from_config(cfg.camera, w, h)      # the camera chose another size
                 detector.intr = intr                         # it works out distances with it
+                if guard is not None and (w, h) != guard_size:
+                    guard.resized(intr, w, h)
+                    guard_size = (w, h)
             dt = 0.0 if t_prev is None else max(t - t_prev, 1e-3)
 
             # 2. Read what the flight controller has sent since the last picture: mode, lean,
@@ -190,6 +199,8 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
             mark(blackbox.STEER)
             t_last_dets = time.monotonic()
             seen = time.perf_counter()
+            if guard is not None:
+                guard.start(frame)                     # the chip is free until the next picture
             t_prev = t
             # the lean when this picture was taken, not the lean now: the picture is already old
             lean = vehicle.attitude_at(t) if hasattr(vehicle, "attitude_at") else vehicle.attitude
@@ -218,6 +229,16 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
             if behaviour.state == HOLD:
                 controller.held()                          # the drone was told to stop, not to follow
             want = behaviour.limit(follow_cmd, state)      # what following would ask for, in any flight mode
+            if guard is not None:                          # last: not into a wall or a tree, whatever asked for it
+                guard.update(t, lean, state.alt_m, places.drone, vehicle.attitude.yaw,
+                             None if track is None else track.box,
+                             None if track is None or track.coasting else place(track),
+                             height.reads_high_m)
+                slower = guard.limit(cmd)
+                if cfg.obstacles.act:
+                    cmd = slower
+                    if guard.slowing:
+                        controller.slowed(cmd.vx)
             mark(blackbox.SEND)
             sent = vehicle.send(cmd)                       # goes out only when live and in GUIDED
             stalled = getattr(vehicle, "overrode", False)
@@ -248,7 +269,7 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
                       controller, lean, state.alt_m, len(tracks), want, state.battery_v,
                       work_ms, age_ms, (polled - got) * 1000.0, (seen - polled) * 1000.0, (done - seen) * 1000.0,
                       stalled, vehicle.take_watch_gap() * 1000.0 if hasattr(vehicle, "take_watch_gap") else None,
-                      height.seen_m)
+                      height.seen_m, guard)
             if on_frame is not None:
                 on_frame(source, det, track, cmd)
 
@@ -263,7 +284,7 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
                         numbers = people.update(tracks, track, selector.status in ("locked", "coasting", "looking"), frame, t)
                     shelf.put(frame, live_state(
                         frame, intr, dets, tracks, track, shown, vehicle, behaviour,
-                        selector.status, controller, lean, sent, fps, work_ms, age_ms, cfg, numbers))
+                        selector.status, controller, lean, sent, fps, work_ms, age_ms, cfg, numbers, guard))
                 except Exception as e:                     # watching must never end a flight
                     shelf.rest()
                     if not shelf.failed:
@@ -273,7 +294,7 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
                 bigger = getattr(source, "view", None)
                 live_view.show(frame.copy() if bigger is None else bigger, live_state(
                     frame, intr, dets, tracks, track, shown, vehicle, behaviour,
-                    selector.status, controller, lean, sent, fps, work_ms, age_ms, cfg, numbers))
+                    selector.status, controller, lean, sent, fps, work_ms, age_ms, cfg, numbers, guard))
             if display or cfg.log.video:
                 view = draw_overlay(frame, dets, tracks, track, shown, fps, vehicle.mode, sent,
                                     behaviour.state, controller.ground_range_m, numbers)
@@ -304,6 +325,8 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
         mark(blackbox.ENDED)
         # stopping the drone comes first, and one step that fails does not keep the others from running
         steps = [vehicle.close]
+        if guard is not None:
+            steps.append(guard.close)
         if judge is not None:
             steps.append(judge.close)
         if live_view is not None:

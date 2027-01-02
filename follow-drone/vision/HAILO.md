@@ -125,6 +125,64 @@ CLIP scores two *different* people much higher than the colour fingerprint does,
 `clip_every_n` trades CPU and chip time against how fast a drifted lock is noticed. At 30 fps,
 3 means a check every 0.1 s.
 
+## Seeing walls and trees
+
+A third network, `scdepthv3`, guesses from one picture how far away everything is. `followdrone/obstacles.py` uses the
+ground (known height, known lean) to turn that into metres, keeps a map of what stood where for a minute, and limits
+the speed forwards and backwards so that the drone can still stop. It moves away sideways from what is close beside it.
+It never goes round anything, never speeds up and never backs away.
+Off unless a settings file turns it on. **It has been timed on the Pi, but has not flown yet, and its distances have not been checked with the drone's camera.**
+
+1. Get the network (15 MB; Hailo's release 5.1.0, which goes with HailoRT 5.1.1; the network it is made from is GPL-3.0):
+
+   ```
+   wget -P models https://hailo-model-zoo.s3.eu-west-2.amazonaws.com/ModelZoo/Compiled/v5.1.0/hailo10h/scdepthv3.hef
+   sha256sum models/scdepthv3.hef     # 52a2e91e17f882140c4c56d80c273a4beb75f84bc2a010fe563c53d738c78008
+   ```
+
+2. Check its distances with a tape measure, propellers off, outdoors, level ground in front. Put the drone level at the very edge of something
+   steady, so that the table is not in the picture, with the camera about 1.5 m up (at least 1 m). Point it straight at a wall 8 m away, then 5, then 3;
+   then the same with a tree, a pole and a parked car. Farthest first: close to a wall it needs the scale it learned from farther away.
+
+   ```
+   python3 scripts/check_depth.py --tape --height 1.5
+   ```
+
+   It asks what stands there and how far it is, and says PASS or FAIL. At 6 m and nearer it fails what reads more than a quarter too far, or is not seen at all.
+   After a FAIL do not fly it: it suggests a larger `obstacles.squash_gain` (brings things nearer); set that and measure again. The pictures are kept in `logs/tape_...`.
+   Passing at 1.5 m up does not prove it at 3.5 m, where it flies: the watching flight in step 4 is for that.
+3. Check that the Pi keeps up: the network shares the chip with YOLO, which already takes about 29 of the 33 ms. Stop the follow program, then
+
+   ```
+   python3 scripts/bench_depth.py
+   ```
+
+   It runs the real loop without and with the network, sends nothing, and ends in PASS or FAIL lines. On January 1, 2027 looking at every third picture was too much: each look kept the chip from YOLOv8m for 11 ms, and one picture in 14 was skipped. Every fifth still made 1.8 % late. Now it is every tenth (`obstacles.every_n`), three a second, and it starts right after YOLO: none late at about 31 ms of work per picture. Following a real person took about 32, which has not been tried with it. At 1.5 m/s the drone flies 0.5 m between two looks, and two must agree before it brakes.
+4. Fly with `pi5_backyard_follow_watch.yaml` first. It measures and logs, and changes nothing. Compare `room_ahead_m` in the log with the real distances.
+5. Only then `pi5_backyard_follow_obstacles.yaml`, which slows and stops.
+
+What to expect of it:
+
+- It sees only what the camera sees. Beside and behind it knows only what it flew past in the last minute. With nothing
+  known behind, it backs up no further than 2.5 m: **keep 4 m clear behind it**, and know that somebody walking at it then gets closer than the usual 4 m
+  (0.8 m, measured along the ground, in the worst simulated flight).
+- On 198 outdoor photos with laser distances (another camera, 1.7 to 2.5 m high, blurred to the detail of the drone's, run on a PC), of 210 things nearer than 6 m it put
+  14 more than half too far: trees with bare branches 8 of 28, hedges and bushes 5 of 52, walls 1 of 48, cars, posts and the rest none of 82. Of those nearer than 4 m, 12 of 76.
+  The distance correction was fitted on half of these photos, so expect somewhat worse. Take glass, wires and single twigs as not seen at all.
+- It also brakes for nothing: in about 1 in 6 directions that were free for 8 m, one photo showed something within 4 m. Two looks must agree before it counts, which removes some of these.
+- It moves sideways, at 0.4 m/s or less, when something stands within 1.5 m beside it, and only over ground it has seen to be free.
+- All distances hang on the height: 1.7 m too high, as at the end of the January 2 flight, makes everything read about half as far again. While a person
+  is followed, the camera's own height (`height.py`) takes that out, and the last correction is kept when they are out of view. Before anybody has been
+  followed there is no correction. It is the height above the person's feet: a wall on lower or higher ground is still off.
+- Thin poles fill only part of a cell of the depth picture, so what is narrow and stands out is read nearer (`obstacles.thin_gain`). That was tuned in
+  simulated flights only, so check a real pole with the tape too. Bare branches are still missed about as often as before.
+- Backing away from somebody, it stops after 2.5 m of ground it has not seen, however fast it may back away. Then they get nearer than 4 m.
+- Stopping can lose the person: when they walk on behind the tree, the drone stays where it is and looks for them.
+- If the network stops answering, it still follows, at no more than 0.5 m/s forwards. If it answers but no ground is in view to measure by, it does not fly forwards at all: most likely something fills the picture.
+- The pilot always overrules it: it only limits what the follow code asks for, not the sticks.
+
+`Room` in `obstacles.py` is all the rest of the code sees, so a laser scanner can take the network's place later. It would measure bare branches and hedges instead of guessing, all round.
+
 ## Not done yet
 
 - **Nothing here has run on the real chip.** The logic is tested on a laptop with stand-ins;

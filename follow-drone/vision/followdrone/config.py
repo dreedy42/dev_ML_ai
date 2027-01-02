@@ -229,6 +229,39 @@ class HailoConfig:
 
 
 @dataclass
+class ObstacleConfig:
+    """Slowing down, stopping and moving aside for walls, trees and other things (obstacles.py)."""
+    enabled: bool = False
+    act: bool = True                # False: measure and log only, the drone flies as if this were off
+    model: str = "models/scdepthv3.hef"     # the depth network for the AI HAT+ 2
+    every_n: int = 10               # look on every Nth picture: 10 is three times a second. Each look keeps the chip from
+                                    # YOLO for 11 ms, and YOLOv8m leaves about 2 ms per picture to catch up
+    margin_m: float = 2.2           # stop with the drone's centre this far away. The propellers reach 0.35 m out, and the
+                                    # network can read a near thing 1 m too far
+    half_width_m: float = 0.8       # half the width of the path that must be free
+    band_m: float = 1.0             # things this far above and below the drone count
+    range_m: float = 10.0           # farther than this, what the network says is not worth keeping
+    unsure: float = 0.25            # share of a distance that is left open: free is only marked up to this much before it
+    brake: float = 1.5              # m/s2 counted on for stopping; the flight controller can do 2.5 (WP_ACC)
+    react_s: float = 0.8            # from something coming into view to the drone starting to brake
+    blind_speed: float = 0.5        # m/s forward while there is no fresh measurement. 0 when pictures do come but
+                                    # show no ground: then it may be right in front of something
+    max_age_s: float = 0.7          # a measurement older than this is not fresh
+    memory_s: float = 60.0          # forget what has not been seen for this long: the drone's own place drifts
+    back_blind_m: float = 2.5       # back away at most this far into what it has neither seen nor flown through: keep 4 m clear
+                                    # behind it. Less is safer for the drone, and lets somebody who walks at it get nearer. 0: no limit
+    side_m: float = 1.5             # when something stands nearer than this beside the drone, it moves away from it sideways
+    side_speed: float = 0.4         # m/s at most, and only over ground it has seen to be free. 0: never
+    # How the network squeezes distances together: it reads gain * (distance / height) ** power heights. Measured on
+    # 102 outdoor pictures with a laser's truth, 2 m up. NOT measured from 3.5 m or with this camera. 1 and 1: no correction
+    squash_gain: float = 1.97
+    squash_power: float = 0.4
+    # Thin things such as poles fill only part of a cell of the depth picture, and read much too far. This adds so many times what they
+    # stand out from their surroundings. Chosen in simulated flights past a 10 cm pole. 0: off. More brakes for nothing more often
+    thin_gain: float = 1.0
+
+
+@dataclass
 class LogConfig:
     dir: str = "logs"
     csv: bool = True
@@ -247,6 +280,7 @@ class Config:
     height: HeightConfig = field(default_factory=HeightConfig)
     mavlink: MavlinkConfig = field(default_factory=MavlinkConfig)
     hailo: HailoConfig = field(default_factory=HailoConfig)
+    obstacles: ObstacleConfig = field(default_factory=ObstacleConfig)
     log: LogConfig = field(default_factory=LogConfig)
 
 

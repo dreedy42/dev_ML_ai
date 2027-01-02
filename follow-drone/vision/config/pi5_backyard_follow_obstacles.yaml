@@ -1,0 +1,14 @@
+# pi5_backyard_follow_medium.yaml that also slows down and stops in front of walls, trees and other things.
+# Run with:  python3 -m followdrone.app --config config/pi5_backyard_follow_obstacles.yaml --no-display --mavlink /dev/ttyAMA0 --live
+# Timed on the Pi, UNTESTED in flight. First check it with scripts/check_depth.py, then fly pi5_backyard_follow_watch.yaml,
+# which measures and logs the same but changes nothing, and compare room_ahead_m in the log with the real distances.
+#
+# It is a second pair of eyes, not a promise. It sees only what the camera sees. Walls come out well, trees with
+# bare branches worse, wires and glass not at all. Now and then it brakes for nothing. Keep 4 m clear behind the drone, as before.
+# The network is not in the repository: see HAILO.md, "Seeing walls and trees".
+
+extends: pi5_backyard_follow_medium.yaml
+
+obstacles:
+  enabled: true
+  model: models/scdepthv3.hef

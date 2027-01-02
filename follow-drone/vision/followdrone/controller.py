@@ -182,6 +182,11 @@ class FollowController:
         hold). The next step then builds up from the speed the drone really has, not from the old command."""
         self.was_held = True
 
+    def slowed(self, vx: float):
+        """Call this when a slower forward speed went out than step() asked for, because something is in the way.
+        The next step then speeds up or slows down from there."""
+        self.last_vx = self.sent_vx = vx
+
     def _learn_head_scale(self, track: Track, frame_h: int, dt: float):
         """Compare the distance by the head with the distance by the box while the whole person can be seen.
 
