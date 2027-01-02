@@ -223,6 +223,21 @@ is doubt. The runs differ among themselves by more than most of these rows, and 
 - The code of both networks is MIT, but they were trained on Market-1501, whose authors give no licence for its
   photos. Get advice before selling anything with them in it.
 
+## Everything together
+
+`config/pi5_backyard_all_watch.yaml` has planning ahead, re-ID and the look for walls and trees, which there only watches. It is for the bench, props off.
+
+At 30 pictures a second there are 33.3 ms for each. Following a real person took about 32 of them on the Pi, and the planner 1.6 more (timed beside
+the loop). That is already over, before the two other networks: each depth look keeps YOLO waiting for up to 11 ms, a re-ID look for about 2. So the file runs
+at 25 pictures a second, 40 ms each. In simulated flights that made no difference that shows: 4 crashes in 63 flights with things ahead at 25, 3 in 63 at 30,
+most into a thin pole, and it trailed the person by the same distance. YOLOv8s at 30 fits too, but it found the person in 57 % of the aerial photos and YOLOv8m in 66 %.
+
+None of this has been measured together on the Pi yet. This does it, in about 5 minutes, without the flight controller:
+
+```
+python3 scripts/bench_all.py
+```
+
 ## Not done yet
 
 - **Nothing here has run on the real chip.** The logic is tested on a laptop with stand-ins;

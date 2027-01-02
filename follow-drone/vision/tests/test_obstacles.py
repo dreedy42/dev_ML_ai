@@ -293,9 +293,10 @@ def test_the_room_says_when_it_was_measured_and_stays_unknown_behind():
     assert Room() == Room(None, None, -1e9)
 
 
-def follow_towards_a_wall(monkeypatch, enabled, act=True):
+def follow_towards_a_wall(monkeypatch, enabled, act=True, config="pi5_backyard_follow_medium.yaml"):
     """The whole loop: somebody walks away past a wall 9 m ahead, which the (pretended) network sees."""
-    cfg = sim_config(load_config(CONFIG / "pi5_backyard_follow_medium.yaml"))
+    cfg = sim_config(load_config(CONFIG / config))
+    cfg.follow.planner.late_ms = 1e9                    # a slow test machine must not switch the planner off
     cfg.obstacles.enabled, cfg.obstacles.act = enabled, act
     cfg.obstacles.squash_gain = cfg.obstacles.squash_power = 1.0
     world = World(cfg, SimConfig(path="jog", gust=0.0))
@@ -317,6 +318,28 @@ def test_the_loop_stops_at_a_wall_and_without_the_setting_it_does_not(monkeypatc
     assert north > 0.2 and not nets
     north, nets, watching = follow_towards_a_wall(monkeypatch, True, act=False)
     assert watching == off and nets[0].started > 40
+
+
+def test_the_planner_hears_of_the_room_only_when_it_acts_and_watching_changes_no_command(monkeypatch):
+    heard = []
+    step = app.FollowController.step
+
+    def listen(self, *a, **k):
+        heard.append(a[10] if len(a) > 10 else k.get("room"))
+        return step(self, *a, **k)
+    monkeypatch.setattr(app.FollowController, "step", listen)
+    plan = "pi5_backyard_plan_medium.yaml"
+    _, _, off = follow_towards_a_wall(monkeypatch, False, config=plan)
+    _, nets, watching = follow_towards_a_wall(monkeypatch, True, act=False, config=plan)
+    assert watching == off and nets[0].started > 40 and set(heard) == {None}
+    north, _, _ = follow_towards_a_wall(monkeypatch, True, config=plan)
+    assert north < -0.8 and sum(r is not None and r.room_ahead_m is not None for r in heard) > 300
+
+
+def test_an_old_look_is_not_handed_to_the_planner():
+    guard = guard_with(lambda: answer(3.5, 9.0))
+    fly(guard, 2.0)
+    assert guard.fresh_room(guard.t_look + 0.5) is guard.room and guard.fresh_room(guard.t_look + 1.0) is None
 
 
 class FakeNetwork:

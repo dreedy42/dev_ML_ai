@@ -33,7 +33,7 @@ CASES = {                       # what each run has on: re-ID, planner, depth, a
     "plan": ("+ planner", False, True, False, {}),
     "both": ("+ re-ID + planner", True, True, False, {}),
     "all": ("all three", True, True, True, {}),
-    "all25": ("all three, 25 pictures/s", True, True, True, {"fps": 25}),
+    "all25": ("all three, 25 pictures/s", True, True, True, {"fps": 25}),          # as in the settings file
     "small": ("all three, YOLOv8s", True, True, True, {"model": SMALL}),
 }
 
@@ -92,7 +92,7 @@ def child(config, folder, seconds, case, load_ms):
     cfg.selector.reid = "hailo" if reid else "none"
     cfg.selector.reid_learn_s = cfg.selector.reid_doubt_s       # as often as it looks when it is in doubt
     cfg.follow.planner.enabled, cfg.obstacles.enabled = plan, depth
-    cfg.camera.fps = other.get("fps", cfg.camera.fps)
+    cfg.camera.fps = cfg.mavlink.rate_hz = other.get("fps", 30)
     cfg.detector.yolo.model = other.get("model", cfg.detector.yolo.model)
     cfg.log.dir, cfg.log.csv, cfg.log.video = folder, True, False
     nets, reids = [], []

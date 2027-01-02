@@ -139,7 +139,9 @@ def test_the_bench_file_is_the_planner_with_re_id_and_an_obstacle_look_that_only
     reid, watch = load_config(CONFIG / "pi5_backyard_follow_reid.yaml"), load_config(CONFIG / "pi5_backyard_follow_watch.yaml")
     assert both.obstacles == watch.obstacles and not both.obstacles.act
     assert (both.selector, both.hailo) == (reid.selector, reid.hailo)
+    assert both.camera.fps == both.mavlink.rate_hz == 25                       # at 30 the three do not fit beside YOLOv8m
     both.obstacles, both.selector, both.hailo = plan.obstacles, plan.selector, plan.hailo
+    both.camera.fps, both.mavlink.rate_hz = plan.camera.fps, plan.mavlink.rate_hz
     assert both == plan
 
 
