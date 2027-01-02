@@ -25,6 +25,7 @@ from .camera import Intrinsics
 from .config import CameraConfig, FollowConfig, PidConfig
 from .geometry import LEVEL, Attitude, Bearing, ground_distance_to_height, ground_range, pixel_bearing, wrap
 from .planner import Planner
+from .predict import Predictor
 from .tracker import Track
 
 
@@ -164,6 +165,7 @@ class FollowController:
         self.ground_range_m: Optional[float] = None
         self.nearest_m: Optional[float] = None       # the closest the target may be; the minimum range uses this
         self.target_velocity: Optional[np.ndarray] = None
+        self.predictor = Predictor(cfg.predict, TargetMotion(cfg.predict.accel))    # kept while the person is lost
         self.planner = self._make_planner()
         self.plan_late = 0.0                         # counts up with every late plan, and slowly down with the others
         self.gap_m: Optional[float] = None           # the nearest distance, smoothed for the planner
@@ -249,7 +251,17 @@ class FollowController:
         except (OSError, ValueError):
             pass
 
+    def expected_azimuth(self, heading: float) -> Optional[float]:
+        """Where the person is expected now, in radians right of the nose at this heading, also long after they were lost.
+        None when nobody was followed since the pilot handed over."""
+        return self.predictor.azimuth(heading)
+
     def reset(self):
+        """Start afresh, for a new person."""
+        self._lost()
+        self.predictor.reset()
+
+    def _lost(self):
         self.yaw.reset()
         self.climb.reset()
         self.forward.reset()
@@ -405,9 +417,11 @@ class FollowController:
             if self.planner.sent:                    # whoever slowed the last command down has put that in sent_vx
                 self.planner.sent[-1] = (self.planner.sent[-1][0], self.sent_vx)
             self.planner.clock += dt
+        if track is None or track.coasting or track.range_m is None:
+            self.predictor.unseen(None if velocity is None else np.array(velocity[:2], dtype=float), dt)
         if track is None:
             # no target: stop and hold position; the flight controller does the holding
-            self.reset()
+            self._lost()
             self.bearing = self.ground_range_m = None
             return Command()
 
@@ -491,6 +505,7 @@ class FollowController:
             drone_v = np.array(velocity[:2], dtype=float)
             v_t = self.motion.update(rel, drone_v, max(dt, 1e-3), max(0.06 * measured, 0.15))
             self.target_velocity = v_t
+            self.predictor.seen(rel, drone_v, max(dt, 1e-3), max(0.06 * measured, 0.15))
             heading = np.array([math.cos(yaw_now), math.sin(yaw_now)])
             self.last_heading = heading
             pace = float(v_t @ heading)
