@@ -94,7 +94,8 @@ def test_the_drone_stops_following_by_voltage_before_the_flight_controllers_fail
 def test_every_drone_config_keeps_the_limits(path):
     cfg = load_config(path)
     # the backyard files alone may go lower, to stay below a one-storey roof; the reasons are in the first
-    lowest = 2.0 if path.name in ("pi5_backyard_follow.yaml", "pi5_backyard_follow_medium.yaml", "pi5_backyard_chase_medium.yaml") else 3.0
+    lowest = 2.0 if path.name in ("pi5_backyard_follow.yaml", "pi5_backyard_follow_medium.yaml", "pi5_backyard_chase_medium.yaml",
+                                    "pi5_backyard_backoff_medium.yaml") else 3.0
     assert (cfg.behaviour.min_alt_m, cfg.behaviour.max_alt_m, cfg.follow.min_range_m) == (lowest, 20.0, 4.0)
     assert cfg.mavlink.heartbeat_timeout_s <= 2.5 and cfg.mavlink.height_timeout_s <= 1.0
     assert cfg.mavlink.live is False and cfg.hailo.timeout_ms <= 200
@@ -129,3 +130,10 @@ def test_the_faster_chase_is_a_file_of_its_own():
     assert fast.follow.forward.limit == 3.0 and 0 < c.near_limit <= 1.5 and c.closing_limit <= 0.6 and c.back_limit == 3.0
     fast.follow.forward.limit, fast.follow.chase = slow.follow.forward.limit, slow.follow.chase
     assert fast == slow
+
+
+def test_the_backoff_settings_are_the_chase_with_the_speed_limit_of_the_slow_one():
+    slow, fast, off = (load_config(CONFIG / f"pi5_backyard_{n}_medium.yaml") for n in ("follow", "chase", "backoff"))
+    assert off.follow.forward.limit == slow.follow.forward.limit == 1.5 and off.follow.chase == fast.follow.chase
+    off.follow.forward.limit = fast.follow.forward.limit
+    assert off == fast
