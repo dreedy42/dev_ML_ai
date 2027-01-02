@@ -96,6 +96,7 @@ class Planner:
         self.rho = np.where(np.arange(len(A)) < hard, cfg.rho, cfg.rho_place)
         self.inverse = np.linalg.inv(2.0 * P + (A.T * self.rho) @ A)
         self.pull = self.inverse @ A.T
+        self.pull *= self.rho                       # the sums below count y in units of rho
         self.mix = A @ self.pull
         soft = np.where(np.arange(len(A)) < hard, 1e9, cfg.safe_weight)
         self.give = soft / (soft + self.rho)
@@ -156,7 +157,7 @@ class Planner:
         person = gap_m + away * stop * (1.0 - fade)
         # a runner comes back faster than a walker, and somebody who ran a moment ago still is a runner
         self.fast = max(math.hypot(away, across), self.fast * math.exp(-dt / cfg.runner_s))
-        rush = min(cfg.person_runs, cfg.still_runs + 0.5 * self.fast)
+        rush = min(cfg.person_runs, max(cfg.still_runs + cfg.run_share * self.fast, 0.0))
         turned = nearest_m + _runs(away_least, min(-rush, away_least), cfg.person_turns, later)
 
         # How near they may come if they turn. Where they stand, they may already be too near for that: then it is
@@ -193,17 +194,24 @@ class Planner:
         hi = np.maximum(hi, lo)
 
         # the plan for the last picture is a good first guess for this one
-        z, y, rho, mix, give = self.z, self.y, self.rho, self.mix, self.give
+        y, mix, give = self.y, self.mix, self.give
         base = -(self.A @ (self.inverse @ q))
+        go = self.z - y
+        seek, over = np.empty_like(y), np.empty_like(y)         # filled again each time: making new ones costs time
         for _ in range(cfg.iterations):
-            ax = base + mix @ (rho * z - y)
-            seek = ax + y / rho
-            z = seek + give * (np.minimum(np.maximum(seek, lo), hi) - seek)
-            y = rho * (seek - z)
+            np.dot(mix, go, out=seek)
+            seek += base
+            seek += y
+            np.maximum(seek, lo, out=over)
+            np.minimum(over, hi, out=over)
+            np.subtract(seek, over, out=over)       # how far beyond its limit each row is
+            y = np.multiply(over, give, out=y)
+            np.subtract(seek, y, out=go)
+            go -= y
         if not np.isfinite(y).all():
             raise FloatingPointError("the plan did not work out")
-        self.z, self.y = z, y
-        x = self.pull @ (rho * z - y) - self.inverse @ q
+        self.z, self.y = seek - y, y
+        x = self.pull @ go - self.inverse @ q
         self.plan = x[:n]
         self.turned_nearest_m = float(np.min(turned - drift - self.go_turned @ x))
         first = max(now + lo[r[1]] - now, min(hi[r[1]], float(x[0])))

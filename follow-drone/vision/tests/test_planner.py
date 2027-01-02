@@ -250,6 +250,25 @@ def test_the_way_it_came_is_used_up_while_the_person_is_hidden():
     assert c.came[0] == pytest.approx(before - 19 * DT * 3.0 - DT * 0.5)
 
 
+@pytest.mark.parametrize("speed, backs", [(-3.0, True), (0.0, False)])
+def test_it_goes_on_backing_away_while_somebody_who_runs_at_it_is_out_of_the_picture(speed, backs):
+    """Braking tips the camera over their head, just when they are near."""
+    c, lens, gap, v = controller(), Intrinsics.from_config(CFG.camera), 8.0, 1.5
+    see(c, gap=gap, n=60, v=2.0)                    # 4 m of its own way behind it
+    for _ in range(45 if speed else 5):
+        last = see(c, gap=gap, n=1, v=v)[-1]
+        v += (last - v) * DT / 0.34
+        gap += (speed - v) * DT
+    before = last
+    for i in range(20):
+        last = c.step(Track(lens.cx, lens.cy, 0, 0, 20, 80, 12.0, True, 1, since_seen_s=(i + 1) * DT, label="person"), 640, 480,
+                      DT, intr=lens, velocity=(v, 0.0, 0.0), alt_m=3.5).vx
+        v += (last - v) * DT / 0.34
+    assert (before < -1.0 and last < -1.0) if backs else abs(last) < 0.3
+    c.step(None, 640, 480, DT)
+    assert c.coming is None                         # lost for good: it stops and holds still
+
+
 def test_somebody_off_to_the_side_does_not_slow_it_more_with_every_picture():
     lens = Intrinsics.from_config(CFG.camera)
     def steady(cfg, degrees):
