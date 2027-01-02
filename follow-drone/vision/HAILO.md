@@ -246,10 +246,11 @@ The run log's last four columns say who was judged, their likeness by colour and
 
 `config/pi5_backyard_all_watch.yaml` has planning ahead, re-ID and the look for walls and trees, which there only watches. It is for the bench, props off.
 
-At 30 pictures a second there are 33.3 ms for each. Following a real person took about 32 of them on the Pi, and the planner 1.6 more (timed beside
-the loop). That is already over, before the two other networks: each depth look keeps YOLO waiting for up to 11 ms, a re-ID look for about 2. So the file runs
-at 25 pictures a second, 40 ms each. In simulated flights that made no difference that shows: 4 crashes in 63 flights with things ahead at 25, 3 in 63 at 30,
-most into a thin pole, and it trailed the person by the same distance. YOLOv8s at 30 fits too, but it found the person in 57 % of the aerial photos and YOLOv8m in 66 %.
+At 30 pictures a second there are 33.3 ms for each. In the January 2 flight following took 31.0 of them (95 % of the pictures under 31.9), and the planner
+takes 1.6 more (timed beside the loop). Then each depth look keeps YOLO waiting for up to 11 ms, and a re-ID look for about 2. With a stand-in chip with these
+times all three came to 29.2 pictures a second with 2.8 % late; rarer depth looks did not save it, a planner with half the work did. So the file runs at 25
+pictures a second, 40 ms each, where none came late. In simulated flights that made no difference that shows. YOLOv8s at 30 fits too, but it found the
+person in 57 % of the aerial photos and YOLOv8m in 66 %.
 
 None of this has been measured together on the Pi yet. This does it, in about 5 minutes, without the flight controller:
 
