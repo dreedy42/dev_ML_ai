@@ -161,6 +161,28 @@ class HailoNetwork:
             self._ran = True
             return {name: bindings.output(name).get_buffer() for name in self.output_names}
 
+    def begin(self, image: np.ndarray, done):
+        """Start on a picture and return at once. done(answers, error) is called later, from another thread."""
+        if tuple(image.shape) != self.input_shape:
+            raise ValueError(f"picture is {image.shape}, the network wants {self.input_shape}")
+        with self._lock:
+            if self._configured is None:
+                raise RuntimeError("this network has been closed")
+            bindings = self._configured.create_bindings()
+            bindings.input().set_buffer(np.ascontiguousarray(image, dtype=np.uint8))
+            buffers = {}
+            for name in self.output_names:
+                buffers[name] = np.empty(self._model.output(name).shape, dtype=np.float32)
+                bindings.output(name).set_buffer(buffers[name])
+
+            def finished(completion_info):
+                done(buffers, completion_info.exception)
+            try:
+                # the job is kept: HailoRT waits for a job when its handle is thrown away
+                self._job = self._configured.run_async([bindings], finished)
+            except self._error as e:
+                raise ChipError(f"{type(e).__name__}: {e}") from e
+
     def describe(self) -> str:
         outs = ", ".join(f"{n} {tuple(self._model.output(n).shape)}" for n in self.output_names)
         return f"input {self.input_shape}; outputs {outs}"
@@ -197,6 +219,63 @@ class ClipEncoder:
         if self.projection is not None:
             vec = vec @ self.projection
         return vec
+
+
+class HailoDepth:
+    """A depth network on the chip: larger numbers are nearer, in no unit at all (obstacles.Sight makes metres of them).
+
+    Written for scdepthv3 from Hailo's model zoo, which puts out the number before its last step (a sigmoid).
+    The follow loop never waits for it: start() hands a picture over, and ready() gives the answer a picture or two later.
+    """
+    ROWS, COLS = 64, 80
+    LATE_S = 1.0
+
+    def __init__(self, hef_path: str, network: Optional[HailoNetwork] = None):
+        import cv2
+        self._cv2 = cv2
+        self.net = network or HailoNetwork(hef_path, setting="obstacles.model")
+        h, w = self.net.input_shape[:2]
+        if h % self.ROWS or w % self.COLS:
+            raise ValueError(f"obstacles.model: a {w} x {h} network does not fit, scdepthv3 is 320 x 256")
+        self.size = (int(w), int(h))
+        self._answer = None
+        self._since: Optional[float] = None
+        self._turn = 0                      # so that an answer that was given up on is not taken for a new one
+
+    def start(self, frame_bgr: np.ndarray):
+        # halving with INTER_LINEAR averages neighbours too, in a tenth of the time of INTER_AREA
+        small = self._cv2.resize(frame_bgr, self.size, interpolation=self._cv2.INTER_LINEAR)
+        self._turn += 1
+        turn, self._answer, self._since = self._turn, None, time.monotonic()
+
+        def done(answers, error):
+            if turn == self._turn:
+                self._answer = (answers, error)
+        try:
+            self.net.begin(self._cv2.cvtColor(small, self._cv2.COLOR_BGR2RGB), done)
+        except ChipError:
+            self._since = None
+            raise
+
+    def ready(self) -> Optional[np.ndarray]:
+        """The answer, once, averaged down to 64 x 80; None while there is none. ChipError when it failed."""
+        if self._since is None:
+            return None
+        if self._answer is None:
+            if time.monotonic() - self._since > self.LATE_S:
+                self._since = None
+                self._turn += 1
+                raise ChipError("no answer from the depth network")
+            return None
+        (answers, error), self._answer, self._since = self._answer, None, None
+        if error is not None:
+            raise ChipError(f"the depth network: {error}")
+        out = next(iter(answers.values())).reshape(self.size[1], self.size[0])
+        out = out.reshape(self.ROWS, self.size[1] // self.ROWS, self.COLS, self.size[0] // self.COLS).mean((1, 3))
+        return 10.0 / (1.0 + np.exp(-np.clip(out, -30.0, 30.0))) + 0.009
+
+    def close(self):
+        self._turn += 1                     # release_vdevice closes the network itself
 
 
 class HailoVlm:

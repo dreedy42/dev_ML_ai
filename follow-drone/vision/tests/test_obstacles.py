@@ -1,0 +1,310 @@
+"""Staying out of walls and trees: metres from the depth network, the map, and the last check on the speed."""
+import math
+import pathlib
+import time
+import types
+
+import numpy as np
+import pytest
+
+from followdrone import app
+from followdrone.camera import Intrinsics
+from followdrone.config import ObstacleConfig, load_config
+from followdrone.controller import Command
+from followdrone.geometry import Attitude, body_from_camera, level_from_body
+from followdrone.hailo import ChipError, HailoDepth
+from followdrone.obstacles import COLS, ROWS, Guard, Room, Sight, SpaceMap, top_speed
+from followdrone.sim import SimCamera, SimConfig, SimVehicle, World, sim_config
+
+CONFIG = pathlib.Path(__file__).resolve().parents[1] / "config"
+CAMERA = load_config(CONFIG / "pi5.yaml").camera
+TILT = CAMERA.tilt_down_deg
+INTR = Intrinsics.from_config(CAMERA)
+TRUE = dict(squash_gain=1.0, squash_power=1.0)          # for answers that are not squeezed together
+
+
+def answer(height, wall=None, att=Attitude(), a=0.09, b=0.0, squash=None, half=math.inf):
+    """What a network would say, in its own unit, over level ground with a wall across the way this far ahead."""
+    u, v = np.meshgrid((np.arange(COLS) + 0.5) * 640 / COLS, (np.arange(ROWS) + 0.5) * 480 / ROWS)
+    rays = np.array([[*INTR.normalize(x, y), 1.0] for x, y in zip(u.ravel(), v.ravel())])
+    d = rays @ (level_from_body(att) @ body_from_camera(TILT)).T
+    inverse = np.maximum(d[:, 2] / height, 0.002)
+    if wall is not None:
+        on = (d[:, 0] > 0.05) & (d[:, 0] / wall > inverse) & (np.abs(d[:, 1]) * wall < half * np.maximum(d[:, 0], 0.05))
+        far = np.full(len(d), float(wall))
+        if squash:
+            far = height * squash[0] * (wall / height) ** squash[1]
+        inverse = np.where(on, d[:, 0] / far, inverse)
+    return ((inverse - b) / a).reshape(ROWS, COLS)
+
+
+def ahead(found):
+    way, far = found
+    return float(far[np.abs(way) < math.radians(6)].min())
+
+
+@pytest.mark.parametrize("wall", [4.0, 6.0, 9.0])
+@pytest.mark.parametrize("att", [Attitude(), Attitude(roll=0.1, pitch=-0.12, yaw=2.0), Attitude(pitch=0.1)])
+def test_a_wall_is_measured_in_metres_by_the_ground_in_front_of_it(wall, att):
+    sight = Sight(ObstacleConfig(**TRUE), INTR, 640, 480, TILT)
+    sight.look(answer(3.5, 9.0, att, b=0.01), att, 3.5)                    # near a wall it needs the scale from before
+    assert ahead(sight.look(answer(3.5, wall, att, b=0.01), att, 3.5)) == pytest.approx(wall, rel=0.12)
+
+
+def test_level_ground_alone_is_not_an_obstacle():
+    sight = Sight(ObstacleConfig(), INTR, 640, 480, TILT)
+    for height in (2.0, 3.5, 6.0):
+        _, far = sight.look(answer(height), Attitude(), height)
+        assert not (far < ObstacleConfig().range_m).any()
+
+
+def test_the_way_the_network_squeezes_distances_is_undone():
+    cfg = ObstacleConfig()
+    for wall in (3.0, 5.0, 7.0):
+        sight = Sight(cfg, INTR, 640, 480, TILT)
+        sight.look(answer(3.5), Attitude(), 3.5)
+        got = ahead(sight.look(
+            answer(3.5, wall, squash=(cfg.squash_gain, cfg.squash_power)), Attitude(), 3.5))
+        assert 0.6 * wall < got < 1.2 * wall         # reading it too near is the safe side
+
+
+def test_a_better_network_only_makes_it_more_careful():
+    """If the real one does not squeeze distances, the correction must read a near wall too near, never too far."""
+    for wall in (2.0, 4.0, 6.0):
+        sight = Sight(ObstacleConfig(), INTR, 640, 480, TILT)
+        sight.look(answer(3.5), Attitude(), 3.5)
+        assert ahead(sight.look(answer(3.5, wall), Attitude(), 3.5)) <= wall * 1.05
+
+
+def test_the_remembered_scale_still_works_right_in_front_of_a_wall():
+    sight = Sight(ObstacleConfig(**TRUE), INTR, 640, 480, TILT)
+    sight.look(answer(3.5, 8.0), Attitude(), 3.5)
+    # so near that the wall fills the picture, where the ground is looked for too
+    assert ahead(sight.look(answer(3.5, 1.5), Attitude(), 3.5)) < 2.5
+
+
+def test_nothing_is_measured_without_a_height_or_from_nonsense():
+    sight = Sight(ObstacleConfig(), INTR, 640, 480, TILT)
+    assert sight.look(answer(3.5), Attitude(), None) is None
+    assert sight.look(answer(3.5), Attitude(), 0.4) is None
+    assert sight.look(np.full((ROWS, COLS), np.nan), Attitude(), 3.5) is None
+
+
+def test_the_person_being_followed_is_not_an_obstacle_but_what_is_beside_them_is():
+    sight = Sight(ObstacleConfig(**TRUE), INTR, 640, 480, TILT)
+    thing = answer(3.5, 5.0, half=0.3)
+    assert ahead(sight.look(thing, Attitude(), 3.5)) == pytest.approx(5.0, rel=0.15)
+    way, far = sight.look(thing, Attitude(), 3.5, person=(270.0, 40.0, 360.0, 420.0))
+    assert not (far < 9.0).any()
+    way, far = sight.look(answer(3.5, 5.0), Attitude(), 3.5, person=(270.0, 40.0, 360.0, 420.0))
+    assert (far < 7.0).any()
+
+
+def test_the_map_remembers_a_wall_behind_after_turning_round():
+    m = SpaceMap(ObstacleConfig())
+    way = np.radians(np.arange(-40, 41, 2.0))
+    for i in range(4):
+        m.add(np.zeros(2), 0.0, way, 4.0 / np.cos(way), 0.1 * i)
+    assert m.nearest(np.zeros(2), 0.0, 1.0) == pytest.approx(4.0, abs=0.5)
+    assert m.nearest(np.array([-2.0, 0.0]), 0.0, 1.0) == pytest.approx(6.0, abs=0.5)
+    assert m.nearest(np.zeros(2), math.pi, 1.0) is None
+    assert m.nearest(np.zeros(2), 0.0, 500.0) is None                      # forgotten
+
+
+def test_one_odd_look_is_not_believed_and_a_thing_that_has_gone_is_cleared():
+    m = SpaceMap(ObstacleConfig())
+    way, none = np.radians(np.arange(-20, 21, 1.0)), np.full(41, np.inf)
+    m.add(np.zeros(2), 0.0, way, np.full(41, 3.0), 0.0)
+    assert m.nearest(np.zeros(2), 0.0, 0.1) is None
+    for i in range(3):
+        m.add(np.zeros(2), 0.0, way, np.full(41, 3.0), 0.1 * i)
+    assert m.nearest(np.zeros(2), 0.0, 0.5) is not None
+    for i in range(12):
+        m.add(np.zeros(2), 0.0, way, none, 1.0 + 0.1 * i)
+    assert m.nearest(np.zeros(2), 0.0, 3.0) is None
+
+
+def test_the_map_moves_along_without_mixing_up_places():
+    m = SpaceMap(ObstacleConfig())
+    way = np.radians(np.arange(-5, 6, 1.0))
+    for i in range(3):
+        m.add(np.zeros(2), 0.0, way, np.full(11, 5.0), 0.0)
+    for north in np.arange(0.0, -40.0, -1.0):                              # flies away backwards, farther than the map is wide
+        m.add(np.array([north, 0.0]), math.pi, way, np.full(11, np.inf), 1.0)
+        found = m.nearest(np.array([north, 0.0]), 0.0, 1.0)
+        assert found is None or found == pytest.approx(5.0 - north, abs=0.6)
+    assert m.nearest(np.array([-39.0, 0.0]), 0.0, 1.0) is None
+
+
+def test_top_speed_always_leaves_room_to_stop():
+    assert top_speed(0.0, 0.6, 1.5) == 0.0 and top_speed(-1.0, 0.6, 1.5) == 0.0
+    for room in (0.5, 2.0, 8.0):
+        v = top_speed(room, 0.6, 1.5)
+        assert v * 0.6 + v * v / 3.0 == pytest.approx(room)
+
+
+class Net:
+    """Stands in for the chip: answers on the picture after next."""
+
+    def __init__(self, say):
+        self.say, self.busy, self.started, self.closed = say, None, 0, False
+
+    def start(self, frame):
+        self.started, self.busy = self.started + 1, 1
+
+    def ready(self):
+        if self.busy is None:
+            return None
+        if self.busy:
+            self.busy -= 1
+            return None
+        self.busy = None
+        return self.say()
+
+    def close(self):
+        self.closed = True
+
+
+def guard_with(say, **settings):
+    return Guard(ObstacleConfig(**{**TRUE, **settings}), INTR, 640, 480, TILT, Net(say))
+
+
+def fly(guard, seconds, t0=0.0, place=(0.0, 0.0), heading=0.0):
+    for i in range(int(seconds * 30)):
+        guard.update(None, t0 + i / 30, Attitude(yaw=heading), 3.5, np.array(place, float), heading)
+
+
+def test_it_slows_then_stops_in_front_of_a_wall_and_never_speeds_up_or_backs_away():
+    guard = guard_with(lambda: answer(3.5, 5.0), margin_m=2.0)
+    fly(guard, 1.0)
+    assert guard.room.room_ahead_m == pytest.approx(3.0, abs=0.7)
+    slowed = guard.limit(Command(3.0, 0.0, 0.1, 0.4))
+    assert 1.0 < slowed.vx < 2.9 and guard.slowing and (slowed.vz, slowed.yaw_rate) == (0.1, 0.4)
+    assert guard.limit(Command(0.3)).vx == 0.3 and not guard.slowing
+    assert guard.limit(Command(-0.5)).vx == -0.5
+    near = guard_with(lambda: answer(3.5, 5.0), margin_m=6.0)
+    fly(near, 1.0)
+    assert near.room.room_ahead_m == 0.0 and near.limit(Command(1.5)).vx == 0.0
+
+
+def test_not_measured_is_not_free():
+    guard = guard_with(lambda: answer(3.5))
+    assert guard.limit(Command(1.5)).vx == guard.cfg.blind_speed            # nothing has been measured yet
+    fly(guard, 1.0)
+    assert guard.limit(Command(1.5)).vx == 1.5
+    guard.net.say = lambda: np.full((ROWS, COLS), np.nan)
+    fly(guard, 2.0, t0=1.0)
+    assert guard.room.room_ahead_m is None and guard.limit(Command(1.5)).vx == 0.0
+
+
+def test_it_does_not_creep_into_a_wall_it_has_faced_from_the_start():
+    guard = guard_with(lambda: answer(3.5, 2.0))
+    fly(guard, 1.0)
+    assert guard.limit(Command(1.5)).vx == 0.0
+
+
+def test_a_chip_that_fails_slows_the_drone_and_does_not_end_the_flight():
+    def fail():
+        raise ChipError("no")
+    guard = guard_with(fail)
+    fly(guard, 1.0)
+    assert guard.failed > 3 and guard.limit(Command(1.5)).vx == guard.cfg.blind_speed
+
+
+def test_it_backs_only_so_far_into_what_it_has_not_seen():
+    guard = guard_with(lambda: answer(3.5), back_blind_m=1.5)
+    fly(guard, 1.0)
+    north = 0.0
+    for i in range(300):
+        vx = guard.limit(Command(-1.5)).vx
+        north += vx / 30 + 0.01 * (-1) ** i                                 # never quite still
+        fly(guard, 1 / 30, t0=1.0 + i / 30, place=(north, 0.0))
+    assert -2.2 < north < -1.2
+
+
+def test_it_backs_freely_along_the_way_it_came():
+    guard = guard_with(lambda: answer(3.5), back_blind_m=1.5)
+    for i in range(150):
+        fly(guard, 1 / 30, t0=i / 30, place=(0.05 * i, 0.0))
+    assert guard.room.room_behind_m > 6.0
+
+
+def test_the_room_says_when_it_was_measured_and_stays_unknown_behind():
+    guard = guard_with(lambda: answer(3.5, 6.0), back_blind_m=0.0)
+    fly(guard, 1.0)
+    assert 0.7 < guard.room.t < 1.0 and guard.room.room_behind_m is None
+    assert Room() == Room(None, None, -1e9)
+
+
+def follow_towards_a_wall(monkeypatch, enabled, act=True):
+    """The whole loop: somebody walks away past a wall 9 m ahead, which the (pretended) network sees."""
+    cfg = sim_config(load_config(CONFIG / "pi5_backyard_follow_medium.yaml"))
+    cfg.obstacles.enabled, cfg.obstacles.act = enabled, act
+    cfg.obstacles.squash_gain = cfg.obstacles.squash_power = 1.0
+    world = World(cfg, SimConfig(path="jog", gust=0.0))
+    nets = []
+
+    def see():
+        return answer(-world.pos[2], max(1.0 - world.pos[0], 0.3), world.attitude)
+    monkeypatch.setattr(app, "make_depth", lambda *a: nets.append(Net(see)) or nets[0])
+    seen = []
+    app.run(cfg, display=False, max_frames=480, source=SimCamera(world), vehicle=SimVehicle(world),
+            on_frame=lambda s, d, track, cmd: seen.append(cmd.vx))
+    return world.pos[0], nets, seen
+
+
+def test_the_loop_stops_at_a_wall_and_without_the_setting_it_does_not(monkeypatch):
+    north, nets, _ = follow_towards_a_wall(monkeypatch, True)
+    assert -4.0 < north < -0.8 and nets[0].closed and nets[0].started > 50
+    north, nets, off = follow_towards_a_wall(monkeypatch, False)
+    assert north > 0.2 and not nets
+    north, nets, watching = follow_towards_a_wall(monkeypatch, True, act=False)
+    assert watching == off and nets[0].started > 50
+
+
+class FakeNetwork:
+    input_shape = (256, 320, 3)
+
+    def begin(self, image, done):
+        assert image.shape == self.input_shape and image.dtype == np.uint8
+        self.done = done
+
+
+def test_the_chips_answer_is_picked_up_once_without_waiting():
+    chip = FakeNetwork()
+    net = HailoDepth("", network=chip)
+    assert net.ready() is None
+    net.start(np.zeros((480, 640, 3), np.uint8))
+    assert net.ready() is None
+    logits = np.zeros((256, 320, 1), np.float32)
+    logits[:128] = -100.0
+    chip.done({"out": logits}, None)
+    out = net.ready()
+    assert out.shape == (ROWS, COLS) and out[0, 0] == pytest.approx(0.009) and out[-1, 0] == pytest.approx(5.009)
+    assert net.ready() is None
+
+
+def test_an_answer_that_fails_or_never_comes_is_an_error_and_a_late_one_is_ignored(monkeypatch):
+    chip = FakeNetwork()
+    net = HailoDepth("", network=chip)
+    net.start(np.zeros((480, 640, 3), np.uint8))
+    chip.done({}, RuntimeError("bad"))
+    with pytest.raises(ChipError):
+        net.ready()
+    net.start(np.zeros((480, 640, 3), np.uint8))
+    late = chip.done
+    now = time.monotonic()
+    monkeypatch.setattr("followdrone.hailo.time", types.SimpleNamespace(monotonic=lambda: now + 5.0))
+    with pytest.raises(ChipError):
+        net.ready()
+    late({"out": np.zeros((256, 320, 1), np.float32)}, None)
+    assert net.ready() is None
+
+
+def test_the_settings_files():
+    plain = load_config(CONFIG / "pi5_backyard_follow_medium.yaml")
+    acts = load_config(CONFIG / "pi5_backyard_follow_obstacles.yaml")
+    watch = load_config(CONFIG / "pi5_backyard_follow_watch.yaml")
+    assert not plain.obstacles.enabled and acts.obstacles.enabled and acts.obstacles.act
+    assert watch.obstacles.enabled and not watch.obstacles.act
+    assert plain.follow == acts.follow == watch.follow and plain.behaviour == acts.behaviour

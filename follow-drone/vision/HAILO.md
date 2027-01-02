@@ -125,6 +125,46 @@ CLIP scores two *different* people much higher than the colour fingerprint does,
 `clip_every_n` trades CPU and chip time against how fast a drifted lock is noticed. At 30 fps,
 3 means a check every 0.1 s.
 
+## Seeing walls and trees
+
+A third network, `scdepthv3`, guesses from one picture how far away everything is. `followdrone/obstacles.py` uses the
+ground (known height, known lean) to turn that into metres, keeps a map of what stood where for a minute, and limits
+the speed forwards and backwards so that the drone can still stop. It never steers round anything, never speeds up and never backs away.
+Off unless a settings file turns it on. **It has not run on the chip or in the air yet.**
+
+1. Get the network (15 MB; Hailo's release 5.1.0, which goes with HailoRT 5.1.1; the network it is made from is GPL-3.0):
+
+   ```
+   wget -P models https://hailo-model-zoo.s3.eu-west-2.amazonaws.com/ModelZoo/Compiled/v5.1.0/hailo10h/scdepthv3.hef
+   sha256sum models/scdepthv3.hef     # 52a2e91e17f882140c4c56d80c273a4beb75f84bc2a010fe563c53d738c78008
+   ```
+
+2. Propellers off, outdoors, level ground in front, camera at a measured height of at least 1 m. Put it 3, 5 and 8 m from a wall, then from a tree:
+
+   ```
+   python3 scripts/check_depth.py --height 1.5 --pitch 0
+   ```
+
+   If it reads more than a quarter too far at 3 or 5 m, do not fly it: change `obstacles.squash_gain` (more brings things nearer) and measure again.
+3. Run the follow loop with `config/pi5_backyard_follow_watch.yaml`, nothing sent, and compare `work_ms` in the log with a run without it. The network shares the chip with YOLO, which already takes about 31 of the 33 ms.
+4. Fly with `pi5_backyard_follow_watch.yaml` first. It measures and logs, and changes nothing. Compare `room_ahead_m` in the log with the real distances.
+5. Only then `pi5_backyard_follow_obstacles.yaml`, which slows and stops.
+
+What to expect of it:
+
+- It sees only what the camera sees. Beside and behind it knows only what it flew past in the last minute. With nothing
+  known behind, it backs up no further than 2.5 m: **keep 4 m clear behind it**, and know that somebody walking at it then gets closer than the usual 4 m
+  (1.2 m, measured along the ground, in the worst simulated flight with a wall 3 m behind the drone).
+- On 198 outdoor photos with laser distances (another camera, 1.7 to 2.5 m high, run on a PC) it saw every wall nearer than 6 m, but missed about
+  1 in 3 things overall: thin trunks and posts 9 to 31%, hedges and bare twigs half, parked cars more than half.
+  Those are small numbers of photos. Glass, wires and single twigs it will not see.
+- All distances hang on the height. If the drone believes it is 1 m higher than it is, everything reads about 30% too far, and nothing shows it.
+- Stopping can lose the person: when they walk on behind the tree, the drone stays where it is and looks for them.
+- If the network stops answering, it still follows, at no more than 0.5 m/s forwards. If it answers but no ground is in view to measure by, it does not fly forwards at all: most likely something fills the picture.
+- The pilot always overrules it: it only limits what the follow code asks for, not the sticks.
+
+`Room` in `obstacles.py` is all the rest of the code sees, so a laser scanner can take the network's place later.
+
 ## Not done yet
 
 - **Nothing here has run on the real chip.** The logic is tested on a laptop with stand-ins;

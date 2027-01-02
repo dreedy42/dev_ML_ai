@@ -62,7 +62,7 @@ dt { color: var(--soft); } dd { margin: 0; overflow-wrap: anywhere; }
 .none { color: var(--soft); margin: 0; }
 #scores { margin-top: 8px; font-size: 13px; }
 #rough { margin-top: 12px; }
-#rough.yellow { color: var(--yellow); }
+#rough.yellow, #room.yellow { color: var(--yellow); }
 @media (max-width: 880px) {
   html, body { height: auto; }
   body { grid-template: 52px auto auto / minmax(0, 1fr); }
@@ -120,6 +120,7 @@ dt { color: var(--soft); } dd { margin: 0; overflow-wrap: anywhere; }
     <div class="bar">Turn <i><u id="turnbar"></u></i><b id="turn">–</b></div>
     <div class="bar">Forward <i><u id="fwdbar"></u></i><b id="fwd">–</b></div>
     <div class="bar">Height <i><u id="upbar"></u></i><b id="up">–</b></div>
+    <p class="none" id="room" hidden></p>
   </section>
   <section>
     <h2>Flight controller</h2>
@@ -455,6 +456,12 @@ function panel() {
   ask("turn", s.turn_deg, lim.max_turn_deg, 0, "°/s right", "°/s left");
   ask("fwd", s.forward, lim.max_forward, 1, " m/s ahead", " m/s back");
   ask("up", -s.down, lim.max_climb, 1, " m/s up", " m/s down");
+  $("room").hidden = !s.room || old;
+  if (s.room) {
+    const far = s.room.ahead_m, left = far === null ? "Room ahead: not measured." : `Room ahead: ${far.toFixed(1)} m.`;
+    $("room").classList.toggle("yellow", s.room.slowing || far === null);
+    set("room", left + (s.room.slowing ? (s.room.acts ? " Slowed for an obstacle." : " Would slow for an obstacle, only watching.") : ""));
+  }
   set("asks", s.sent ? "Command" : "Following would ask for"); set("sent", s.sent ? "Sent" : "Not sent");
 
   $("novehicle").hidden = !!v; $("vehicle").hidden = !v;

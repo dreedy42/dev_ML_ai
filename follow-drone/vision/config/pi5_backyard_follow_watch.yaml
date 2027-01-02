@@ -1,0 +1,8 @@
+# pi5_backyard_follow_obstacles.yaml that only watches: it logs how much room it sees and would have braked for, and
+# the drone flies exactly as with pi5_backyard_follow_medium.yaml. So it does NOT stop for anything.
+# Run with:  python3 -m followdrone.app --config config/pi5_backyard_follow_watch.yaml --no-display --mavlink /dev/ttyAMA0 --live
+
+extends: pi5_backyard_follow_obstacles.yaml
+
+obstacles:
+  act: false
