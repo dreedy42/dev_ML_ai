@@ -39,7 +39,7 @@ except ImportError:
 from .say import MOST_BYTES, Code, Slot, clean
 
 WEB = Path(__file__).with_name("web")
-FILES = {"/": ("live.html", "text/html; charset=utf-8"), "/archivo.woff2": ("archivo.woff2", "font/woff2")}
+FILES = {"/": ("live.html", "text/html; charset=utf-8"), "/jetbrains-mono.woff2": ("jetbrains-mono.woff2", "font/woff2")}
 
 
 # size, JPEG quality and the most pictures a second, best first. The last ones are for a weak signal:

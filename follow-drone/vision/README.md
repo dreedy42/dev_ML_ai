@@ -66,25 +66,27 @@ To get the YOLO model: `pip install ultralytics`, then `yolo export model=yolov8
 
 ### The live page
 
-`--stream` serves one page (`followdrone/web/live.html`) that needs no internet. The video is soft and small, so it is not the main thing on the page. The main thing is the plan: the drone at the bottom, looking up the page, and everybody where their distance and direction put them. The bright part is what the camera can see, the dashed line is the distance it keeps, and it backs off inside the red part. `V` or a tap on the video swaps the two.
+`--stream` serves one page (`followdrone/web/live.html`) that needs no internet. The video is in the middle with the readings on it. On the left are the people, the checks and what the drone is told to do; on the right the drone with its battery, a map seen from above, and the distance over the last minute; below the video is the assistant. On a phone the same parts are one column, with distance, height and battery right under the video.
 
-Everybody wears a number like a runner's bib: the same one on the video, on the plan and in the list, where nobody's place ever moves. The colours mean the same everywhere:
+Everybody has one number, the same on the video, the map and the list. The colours mean the same everywhere:
 
 | Colour | Meaning |
 |---|---|
-| Green | The person it is locked onto. Only ever one |
-| White | Somebody else, found in at least three pictures. Dashed while they are hidden |
-| Yellow with a number | The person it is locked onto or looking for, hidden or out of sight at the moment. On the plan, "Last seen here" is where they were |
-| Yellow "?" | Not sure: a low score (20 to 40 %), only just appeared, or a person re-ID has not recognized yet |
-| A red band at the top | Needs the pilot: battery low, no flight controller, holding still for safety, a black picture or no live data |
+| Green | The person it is locked onto, or a check that is fine |
+| White | Somebody else. Tap them on the video, the map or the list to pick them |
+| Amber with a number | The person it is locked onto, hidden at the moment |
+| Amber "?" | Not sure: a low score, only just appeared, or a person re-ID has not recognized yet |
+| A red banner on the video | Needs the pilot: battery low, no flight link, holding still for safety, a black picture or no live picture |
 
-The big word at the top says what it is doing: Following (commands go out), Locked on (they do not: you are flying, or it is a bench run), Hidden, Searching, Waiting, Lost, Choosing. It changes to Hidden only after 0.4 s without a find, so a picture or two missed does not make it flicker.
+The status at the top says what it is doing: Following (commands go out), Locked on (they do not: you are flying, or it is a bench run), Hidden, Searching, Waiting, Lost, Choosing. It changes to Hidden only after 0.4 s without a find, so a picture or two missed does not make it flicker.
+
+The assistant is a small set of rules in the page, not an AI model. It answers questions about distance, height, battery and who is in view, takes corrections ("that's person 5, not person 1") and saves anything else as a note. It cannot fly the drone.
 
 The page brightens a dim picture by itself, up to about four times in the shadows, and leaves a bright one alone. Only the page does this: the detector and `/stream` get the camera's own picture, so it costs no frame rate and adds no motion blur. It makes noise in a dark picture easier to see too, and it cannot show what the camera did not catch. A saved picture is the brightened one.
 
 Everybody in view is tracked and numbered from 1; the drone still follows only one of them. Somebody who leaves and comes back within 30 s keeps their number if their clothes look the same (`people.py`). A number can still change when two people are dressed alike, when somebody comes back in very different light, or after more than 30 s away. Then the lowest free number is used again, possibly for somebody else.
 
-Under the plan are the distance with its last minute, the height, the battery and the speed, each with the limit that goes with it. "Details" has the commands, the angles, and the camera and detector speed. The page is light because that reads best in the sun; `N` makes it dark, and the browser remembers. `M` hides the boxes, `S` saves the picture, `F` is full screen. A person's distance is worked out from how tall their box is, as if they were 1.7 m tall and standing. Somebody sitting or partly hidden is nearer than it says, also with a calibrated lens. Until the camera is calibrated (`camera.fx` in the settings) the lens is a guess: distances are then shown in whole metres, and the plan and the page's Details say they are rough. The page can only watch: nothing on it changes what the code does.
+The video is toned down so that the readings stand out; `C` shows its own colours. `D` switches to a light page for the sun, and the browser remembers. `V` enlarges the video, `M` hides the marks, `S` saves the picture, `F` is full screen. "System" beside the distance has the camera and detector speed. A person's distance is worked out from how tall their box is, as if they were 1.7 m tall and standing. Somebody sitting or partly hidden is nearer than it says, also with a calibrated lens. Until the camera is calibrated (`camera.fx` in the settings) the lens is a guess: distances are then shown in whole metres, and the video says they are rough.
 
 On the Pi camera the page gets a picture of 1640 x 1232 while the follow code keeps its own 640 x 480; the camera delivers both, and the big one is copied outside the follow loop. The camera's choices:
 
@@ -96,7 +98,7 @@ On the Pi camera the page gets a picture of 1640 x 1232 while the follow code ke
 
 **In flight** the page is a separate program (`page.py`, started at power-on by `scripts/live_page.sh on`), because inside the follow program its threads would compete with the follow loop. With `--share` the follow loop copies its own 640 x 480 picture and the numbers into shared memory (`shelf.py`), at most about 15 to 20 times a second and only while somebody is watching. It never waits for the page, which only gets processor time that nothing else wants, and the camera runs with the same settings as without the page. Before the follow program starts, the page shows the bare camera picture; the follow program takes the camera from it when it starts. Only the Wi-Fi network the Pi was on when `live_page.sh on` was run can open the page. The rest of this section is about `--stream`.
 
-`camera.view_size` sets another size for the page. The browser draws the marks. The follow loop only collects the numbers, and only while somebody has the page open. When the network cannot keep up, the pictures get smaller before they get fewer (at most 15, then 8, then 4 a second on a weak signal). A new viewer starts with small pictures, and each picture has to arrive before a newer one is sent, so a weak link shows fewer pictures instead of old ones. After a dropout the page reconnects by itself. "Pictures shown" on the page is what reaches the browser, "Pictures searched" is how many the detector gets through. `config/pi5_yolo_fast.yaml` aims for 40 a second with the smaller network. `/stream` on the same port is the bare picture as MJPEG.
+`camera.view_size` sets another size for the page. The browser draws the marks. The follow loop only collects the numbers, and only while somebody has the page open. When the network cannot keep up, the pictures get smaller before they get fewer (at most 15, then 8, then 4 a second on a weak signal). A new viewer starts with small pictures, and each picture has to arrive before a newer one is sent, so a weak link shows fewer pictures instead of old ones. After a dropout the page reconnects by itself. "Shown" under System is what reaches the browser, "Searched" is how many the detector gets through. `config/pi5_yolo_fast.yaml` aims for 40 a second with the smaller network. `/stream` on the same port is the bare picture as MJPEG.
 
 With no flight controller connected, a person who stays away for longer than `selector.reacquire_s` is forgotten, and the next one is followed. In flight the code still waits for the pilot to switch into GUIDED again.
 

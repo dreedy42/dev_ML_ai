@@ -48,7 +48,7 @@ def test_a_browser_sees_the_run_and_nothing_is_drawn_without_a_viewer(tmp_path):
         page = urllib.request.urlopen(url, timeout=5).read().decode()
         assert 'fetch("live"' in page
         assert not re.search(r"(src|href|url\()\W*(https?:)?//", page)        # works with no internet
-        assert urllib.request.urlopen(url + "/archivo.woff2", timeout=5).read(4) == b"wOF2"
+        assert urllib.request.urlopen(url + "/jetbrains-mono.woff2", timeout=5).read(4) == b"wOF2"
         stop = threading.Event()
 
         def keep_running():
