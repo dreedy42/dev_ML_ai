@@ -146,7 +146,13 @@ Off unless a settings file turns it on. **It has not run on the chip or in the a
    ```
 
    If it reads more than a quarter too far at 3 or 5 m, do not fly it: change `obstacles.squash_gain` (more brings things nearer) and measure again.
-3. Run the follow loop with `config/pi5_backyard_follow_watch.yaml`, nothing sent, and compare `work_ms` in the log with a run without it. The network shares the chip with YOLO, which already takes about 31 of the 33 ms.
+3. Check that the Pi keeps up: the network shares the chip with YOLO, which already takes about 29 of the 33 ms. Stop the follow program, then
+
+   ```
+   python3 scripts/bench_depth.py
+   ```
+
+   It runs the real loop without and with the network, sends nothing, and ends in PASS or FAIL lines.
 4. Fly with `pi5_backyard_follow_watch.yaml` first. It measures and logs, and changes nothing. Compare `room_ahead_m` in the log with the real distances.
 5. Only then `pi5_backyard_follow_obstacles.yaml`, which slows and stops.
 
