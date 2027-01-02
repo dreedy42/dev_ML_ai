@@ -29,6 +29,7 @@ import numpy as np
 
 from .appearance import crop_box
 from .config import SelectorConfig
+from .roster import Roster
 from .tracker import Track, overlap
 
 SHORT_GAP_S = 0.15      # a track unseen for less than this is still the same person. A guess
@@ -39,6 +40,8 @@ WAIT_S = 0.3            # somebody about to be taken back waits at most this lon
 RIVALS = 16             # views kept of other people, seen while it was certain who the target was
 RIVAL_S = 1.0           # time between them
 ALONE = 0.08            # with fewer than reid_min_views of those, this is added instead of the lead over them
+BETTER = 0.06           # somebody else this much more like the first views than the one followed: that one is the target
+NUMBER_S = 0.1          # looks that are only for the numbers on the page come no closer together than this
 MANY_LOOKS = 5          # no verdict after this many looks: look less often
 
 
@@ -160,6 +163,7 @@ class Worker:
 class Looks:
     """What re-ID saw of one track since that track last touched another."""
     scores: deque = field(default_factory=lambda: deque(maxlen=8))
+    first: deque = field(default_factory=lambda: deque(maxlen=8))       # and compared with the first views alone
     n: int = 0
     asked_at: float = -math.inf
 
@@ -172,6 +176,7 @@ class About:
     looks: Optional[Looks] = None   # None: a view to learn from
     spell: int = 0                  # for learning: the spell of certainty it was taken in
     rival: bool = False             # a view of somebody who is certainly not the target
+    number: bool = False            # only to find out which number this person has
 
 
 class Reid:
@@ -180,17 +185,25 @@ class Reid:
     def __init__(self, cfg: SelectorConfig, worker: Worker):
         self.cfg, self.worker = cfg, worker
         self.lock = self.spell = 0
+        self.roster = Roster()                  # the lasting numbers of everybody seen. A new lock does not forget those
+        self.numbered_at = -math.inf
         self.release()
 
     def release(self):
         """Forget the target. A crop still being worked on belongs to the old lock and is not listened to."""
         self.lock += 1
+        self.roster.forget_target()
         self.gallery: List[np.ndarray] = []     # views of the target, one length each
         self.sharp = deque(maxlen=self.cfg.reid_max_views)      # and how much detail they had
+        self.firsts: List[np.ndarray] = []      # the views from before anything could have swapped the target
+        self.first_score: Optional[float] = None        # how much the followed one looked like those, when last looked at
+        self.better: Optional[int] = None       # a track that looks more like those than the followed one does
         self.rivals = deque(maxlen=RIVALS)      # views of the others
         self.looks = {}                         # track number -> Looks
+        self.first = self.spell + 1             # the spell of certainty that began with the lock
         self.sure = True                        # nothing has happened since the lock that could have swapped the target
         self.last_score: Optional[float] = None         # of the target itself, when last looked at
+        self.here = {}
         self.maybe = set()                      # tracks that touched the target since it was last certain
         self.touching = set()                   # tracks that touch another one in this picture
         self.learned_at = self.rival_at = -math.inf
@@ -200,8 +213,9 @@ class Reid:
         """Take in an answer, and see who touches whom: after that, what was known about them may be wrong.
 
         colour is what the colour check last thought of the target. True when re-ID has just become certain of it again."""
+        self.roster.notice(tracks)
+        by_id = self.here = {k.id: k for k in tracks}
         self._listen()
-        by_id = {k.id: k for k in tracks}
         self.looks = {i: v for i, v in self.looks.items() if i in by_id}
         self.touching = set()
         for n, a in enumerate(tracks):
@@ -213,6 +227,8 @@ class Reid:
         for i in self.touching:
             self.looks.pop(i, None)
         target = by_id.get(target_id)
+        if self.better is not None and (self.better not in by_id or self._is_better(target_id) is False):
+            self.better = None
         if target is None or target.id in self.touching:
             self.sure = False
         elif target.coasting and target.since_seen_s > SHORT_GAP_S:
@@ -220,7 +236,10 @@ class Reid:
             self.looks.pop(target.id, None)
         elif self.sure and colour is not None and colour < self.cfg.min_similarity - self.cfg.audit_slack:
             self.sure = False                   # the colours have changed: a shadow, or somebody else
-        elif not self.sure and self._verdict(target.id, colour, self.cfg.reid_votes, 1):
+        elif self.better is not None and self._is_better(target.id) is None:
+            self.sure = False                   # two to choose from: compare them first
+        elif (not self.sure and self.better is None and not self._unseen(target.id)
+              and self._verdict(target.id, colour, self.cfg.reid_votes, 1)):
             self._certain(target.id)
             return len(self.gallery) >= self.cfg.reid_min_views
         return False
@@ -236,25 +255,37 @@ class Reid:
         if got is None:
             return
         about, vec, sharp = got
+        if vec is not None:
+            sure = self.sure and about.lock == self.lock and about.spell == self.spell
+            self.roster.seen(about.track, vec, sharp, sure and about.looks is None and not about.rival and not about.number
+                             and self.knows() and self._evidence(vec) >= self.cfg.reid_take)
+        if about.number:
+            return
         if vec is None or about.lock != self.lock or self.gallery and vec.shape != self.gallery[0].shape:
             return
         if about.looks is None:
             if self.sure and about.spell == self.spell:
                 if about.rival:
-                    if not self.rivals or max(float(g @ vec) for g in self.rivals) <= ALIKE_VIEW:
+                    like = likeness(self.firsts, vec) if len(self.firsts) >= self.cfg.reid_min_views else -1.0
+                    if self.first_score is not None and like >= self.first_score + BETTER and about.track in self.here:
+                        self.better, self.sure = about.track, False     # the two have swapped, maybe: look at both
+                        self.looks.pop(about.track, None)
+                    elif not self.rivals or max(float(g @ vec) for g in self.rivals) <= ALIKE_VIEW:
                         self.rivals.append(vec)
                 elif not self.knows():
                     self._learn(vec, sharp)
                 elif sharp >= SHARP * float(np.median(self.sharp)):
                     self.last_score = score = self._evidence(vec)
+                    self.first_score = likeness(self.firsts, vec)
                     if score <= self.cfg.reid_keep:
                         self.sure = False       # the tracker may have slid on to somebody else: look properly
-                    elif score >= self.cfg.reid_take:
+                    elif score >= (self.cfg.reid_take if self.spell <= self.first else self.cfg.reid_same):
                         self._learn(vec, sharp)
         elif sharp < SHARP * float(np.median(self.sharp or [0.0])):
             return
         elif self.looks.get(about.track) is about.looks and self.gallery:    # else the track has gone, or has touched another
             about.looks.scores.append(self._evidence(vec))
+            about.looks.first.append(likeness(self.firsts or self.gallery, vec))
             about.looks.n += 1
 
     def _evidence(self, vec: np.ndarray) -> float:
@@ -267,8 +298,11 @@ class Reid:
         if enough and max(float(g @ vec) for g in self.gallery) > ALIKE_VIEW:
             return
         if len(self.gallery) >= self.cfg.reid_max_views:
-            del self.gallery[1]                 # the oldest but one: the first is from the lock itself
+            # the views from before anything could have swapped stay: those are certainly the target
+            del self.gallery[min(self.cfg.reid_max_views // 2, len(self.gallery) - 1)]
         self.gallery.append(vec)
+        if self.spell <= self.first and len(self.firsts) < self.cfg.reid_max_views:
+            self.firsts.append(vec)
         self.sharp.append(sharp)
 
     # ------------------------------------------------------------------ while the selector decides
@@ -294,11 +328,44 @@ class Reid:
             return self.knows() and self.worker.in_a_row == 0
         return score < self.cfg.reid_take
 
+    def _unseen(self, target_id: int) -> bool:
+        """Somebody else in view has hardly been looked at. Two people can both look enough like the target alone."""
+        need, mine = max(self.cfg.reid_votes, 1), self.looks.get(target_id)
+        if mine is None or mine.n >= 3 * need:              # waited long enough: some people cannot be looked at
+            return False
+        return any(k.confirmed and not k.coasting and i != target_id and i not in self.touching
+                   and k.h >= self.cfg.reid_min_height_px and (i not in self.looks or self.looks[i].n < need)
+                   for i, k in self.here.items())
+
+    def _is_better(self, target_id: Optional[int]) -> Optional[bool]:
+        """Whether `better` is the target rather than the followed track. None: not enough looks at both yet."""
+        lead = self._lead(target_id, self.better)
+        return None if lead is None else lead <= -BETTER
+
+    def _lead(self, target_id: Optional[int], other: Optional[int] = None) -> Optional[float]:
+        """How much more the followed track looks like the first views than the other one does, or than anybody in view."""
+        need = max(self.cfg.reid_votes, 1)
+        mine = self.looks.get(target_id)
+        rest = [float(np.mean(v.first)) for i, v in self.looks.items()
+                if i != target_id and len(v.first) >= need and (other is None or i == other)]
+        if mine is None or len(mine.first) < need or not rest or len(self.firsts) < self.cfg.reid_min_views:
+            return None
+        return float(np.mean(mine.first)) - max(rest)
+
     def lets_go(self, track_id: int, colour: Optional[float]) -> bool:
         """The followed track is somebody else. While it is not certain who it is, less is needed to say so."""
         votes = self.cfg.reid_drop_votes
         if votes < 1:
             return False
+        lead = None if self.sure else self._lead(track_id)
+        if lead is not None and lead <= -BETTER:
+            # somebody else was followed for a while: what was learned from them has to go
+            self.gallery, self.better = list(self.firsts), None
+            self.sharp = deque(list(self.sharp)[:len(self.gallery)], maxlen=self.cfg.reid_max_views)
+            self.rivals.clear()
+            self.looks.clear()
+            self.sure, self.first_score = False, None
+            return True
         score = self.score(track_id, votes)
         return self.says(track_id, colour, votes) is False or (
             not self.sure and score is not None and score < self.cfg.reid_keep)
@@ -336,19 +403,19 @@ class Reid:
                         self.worker.ask(crop, About(self.lock, target.id, None, self.spell))
                         return
                 if clear_view and not hurry and t - self.rival_at >= RIVAL_S:
-                    there = [k for k in others if not k.coasting and k.id not in self.touching]
-                    crop = self._crop(frame, max(there, key=lambda k: k.h)) if there else None
+                    there = sorted((k for k in others if not k.coasting and k.id not in self.touching), key=lambda k: -k.h)
+                    crop = self._crop(frame, there[0]) if there else None
                     if crop is not None:
                         self.rival_at = t
-                        self.worker.ask(crop, About(self.lock, 0, None, self.spell, True))
+                        self.worker.ask(crop, About(self.lock, there[0].id, None, self.spell, True))
                 return
-            candidates = [target]
+            candidates = [target] + [k for k in self.here.values() if k.confirmed and k.id != target.id]
         elif len(self.gallery) < self.cfg.reid_min_views:
             return
         due = []
         for k in candidates:
             seen = self.looks.setdefault(k.id, Looks())
-            slow = target is not None and seen.n >= MANY_LOOKS
+            slow = target is not None and seen.n >= (MANY_LOOKS if k is target else self.cfg.reid_votes)
             if (not k.coasting and k.id not in self.touching
                     and t - seen.asked_at >= (self.cfg.reid_learn_s if slow else self.cfg.reid_doubt_s)):
                 due.append((seen.asked_at, k.id, k, seen))
@@ -358,6 +425,18 @@ class Reid:
                 seen.asked_at = t
                 self.worker.ask(crop, About(self.lock, k.id, seen))
                 return
+
+    def number(self, frame, tracks: List[Track], t: float):
+        """{track id: the person's lasting number, None while not clear}. Uses the worker only when nothing else did."""
+        if frame is not None and self.worker.ready() and t - self.numbered_at >= NUMBER_S:
+            k = self.roster.wants(tracks, t)
+            if k is not None:
+                self.numbered_at = t
+                self.roster.asked(k.id, t)
+                crop = self._crop(frame, k)
+                if crop is not None:
+                    self.worker.ask(crop, About(self.lock, k.id, number=True))
+        return self.roster.numbers()
 
     def _crop(self, frame, track: Track, whole: bool = False) -> Optional[np.ndarray]:
         """The person's whole box, copied: the camera writes the next picture into the same memory."""

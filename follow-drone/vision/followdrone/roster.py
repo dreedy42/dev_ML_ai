@@ -22,8 +22,8 @@ from .tracker import Track, overlap
 LOOKS = 3               # looks before the first decision about a track, LOOK_S apart
 LOOK_S = 0.3
 REFRESH_S = 1.5         # and after it
-SAME, LEAD = 0.70, 0.06     # likeness to one person, and how much more than to the next
-NEW = 0.58              # less like everybody known than this: somebody new
+SAME, LEAD = 0.72, 0.08     # likeness to one person, and how much more than to the next
+NEW = 0.60              # less like everybody known than this: somebody new
 SURE_LOOKS = 5          # looks needed for that
 STAY = 0.05             # how much the number a track has counts for when there is doubt
 MOST_VIEWS, MOST_PEOPLE = 12, 9
@@ -35,9 +35,12 @@ class _Person:
     def __init__(self, number: int):
         self.number, self.views = number, []
 
-    def like(self, v: np.ndarray) -> float:
-        best = sorted((float(g @ v) for g in self.views), reverse=True)[:2]
-        return sum(best) / len(best) if best else -1.0
+    def like(self, views) -> float:
+        """How much these views look like the kept ones: each against its best two."""
+        if not self.views:
+            return -1.0
+        each = np.sort(np.asarray(views) @ np.asarray(self.views).T, axis=1)[:, -2:]
+        return float(each.mean())
 
     def learn(self, v: np.ndarray):
         if self.views and max(float(g @ v) for g in self.views) > ALIKE_VIEW:
@@ -61,6 +64,7 @@ class Roster:
         self.on: Dict[int, _OnTrack] = {}
         self.target: Optional[_Person] = None
         self.touching = set()
+        self.sharp = deque(maxlen=50)
 
     def forget_target(self):
         """A new lock: the next target may be somebody else. Nobody loses their number."""
@@ -97,10 +101,13 @@ class Roster:
         if track_id in self.on:
             self.on[track_id].asked_at = t
 
-    def seen(self, track_id: int, view: np.ndarray, is_target: bool = False):
+    def seen(self, track_id: int, view: np.ndarray, sharp: float = 1.0, is_target: bool = False):
         """A view of this track has come back. is_target: the selector is certain that it shows its target."""
         o = self.on.get(track_id)
         if o is None or track_id in self.touching:
+            return
+        self.sharp.append(sharp)
+        if sharp < 0.6 * float(np.median(self.sharp)):      # smeared by motion: proves nothing
             return
         o.views.append(view)
         if is_target:
@@ -113,21 +120,22 @@ class Roster:
                 return
         if len(o.views) >= LOOKS:
             self._decide(track_id, o)
-            if o.sure and o.person.like(view) >= NEW:
+            if o.sure and o.person.like([view]) >= NEW:
                 o.person.learn(view)
 
     def _give(self, track_id: int, person: _Person):
         for i, o in self.on.items():
             if i != track_id and o.person is person:
                 o.person, o.sure = None, False
+                o.views.clear()
         self.on[track_id].person, self.on[track_id].sure = person, True
 
     def _decide(self, track_id: int, o: _OnTrack):
         taken = [q.person for i, q in self.on.items() if i != track_id and q.sure]
         free = [p for p in self.people if not any(p is x for x in taken)]
-        like = sorted(((float(np.mean([p.like(v) for v in o.views])) + (STAY if p is o.person else 0.0), p.number, p)
+        like = sorted(((p.like(o.views) + (STAY if p is o.person else 0.0), p.number, p)
                        for p in free), reverse=True, key=lambda s: s[:2])
-        elsewhere = max((float(np.mean([p.like(v) for v in o.views])) for p in taken), default=-1.0)
+        elsewhere = max((p.like(o.views) for p in taken), default=-1.0)
         if like and like[0][0] >= SAME and like[0][0] - max(elsewhere, like[1][0] if len(like) > 1 else -1.0) >= LEAD:
             self._give(track_id, like[0][2])
         elif (not like or like[0][0] <= NEW and len(o.views) >= SURE_LOOKS) and len(self.people) < MOST_PEOPLE:
@@ -139,6 +147,11 @@ class Roster:
         elif o.person is not None and not o.sure and (
                 any(o.person is x for x in taken) or like and like[0][2] is not o.person and like[0][0] >= SAME):
             o.person = None                     # no longer theirs, and not clear whose it is
+
+    def everybody(self) -> List[dict]:
+        """For the page: every person numbered so far. target stays true while the drone is looking for them."""
+        here = [o.person for o in self.on.values() if o.sure]
+        return [{"n": p.number, "here": any(p is x for x in here), "target": p is self.target} for p in self.people]
 
     def numbers(self) -> Dict[int, Optional[int]]:
         """{track id: number} for every confirmed track; None while it is not clear who that is."""

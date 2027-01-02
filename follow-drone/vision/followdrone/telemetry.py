@@ -41,7 +41,9 @@ def draw_overlay(frame, dets: List[Detection], tracks: List[Track], target: Opti
         top strip       behaviour state, frames per second, flight mode, whether commands go out,
                         and the command: forward and down speed, turn rate
     """
-    name = lambda k: (numbers or {}).get(k.id, k.id)       # the person's number (people.py), else the track's
+    def name(k):                    # the person's number (people.py or roster.py), else the track's
+        n = (numbers or {}).get(k.id, k.id)
+        return "?" if n is None else n
     h, w = frame.shape[:2]
     cv2.drawMarker(frame, (w // 2, h // 2), WHITE, cv2.MARKER_CROSS, 18, 1)
     for d in unsure(dets, tracks):
@@ -80,7 +82,7 @@ def draw_overlay(frame, dets: List[Detection], tracks: List[Track], target: Opti
 
 def live_state(frame, intr, dets: List[Detection], tracks: List[Track], target: Optional[Track], cmd: Command,
                vehicle, behaviour, lock: str, controller, lean, sent: bool, fps: float, work_ms: float,
-               age_ms: Optional[float], cfg, numbers: dict) -> dict:
+               age_ms: Optional[float], cfg, numbers: dict, selector=None) -> dict:
     """The numbers the live page shows with one picture (web/live.html reads them by these names)."""
     r = lambda v, n=2: None if v is None or not math.isfinite(v) else round(float(v), n)
     deg = lambda v: r(math.degrees(v), 1)
@@ -88,6 +90,7 @@ def live_state(frame, intr, dets: List[Detection], tracks: List[Track], target: 
     h, w = frame.shape[:2]
     bearing = controller.bearing
     speed = getattr(vehicle, "velocity", None)
+    reid = getattr(selector, "reid", None)
     return {
         "w": w, "h": h, "fx": r(intr.fx), "fy": r(intr.fy), "cx": r(intr.cx), "cy": r(intr.cy),
         "dist": [r(d, 6) for d in intr.dist],
@@ -98,6 +101,11 @@ def live_state(frame, intr, dets: List[Detection], tracks: List[Track], target: 
         "target": None if target is None else {
             "id": target.id, "n": numbers.get(target.id, target.id), "box": box(target), "seen": not target.coasting, "age_s": r(target.age_s, 1),
             "range_m": r(controller.ground_range_m), "bearing_deg": deg(bearing.azimuth) if bearing else None},
+        # with re-ID on: everybody numbered so far, in view or not, and how sure it is of the one followed. A number is null
+        # while it is not clear who somebody is
+        "people": [] if reid is None else reid.roster.everybody(),
+        "reid": {"on": reid is not None, "like": None if reid is None else r(selector.judged[2]),
+                 "why": "" if reid is None else selector.judged[3]},
         "lock": lock, "state": behaviour.state, "reason": behaviour.reason,
         "forward": r(cmd.vx), "down": r(cmd.vz), "turn_deg": deg(cmd.yaw_rate), "sent": bool(sent),
         # nothing connected means no vehicle numbers at all, rather than zeros that look like readings
@@ -144,7 +152,9 @@ class RunLog:
               # who was judged last: the one followed, or after a loss the likeliest to be them. Their likeness to the
               # target by colour (0..1) and by re-ID (-1..1), and what kept them from being taken: colour, tie, place,
               # re-ID, or checking when they have to look right a few more times.
-              "judged_id", "colour_like", "reid_like", "not_taken"]
+              "judged_id", "colour_like", "reid_like", "not_taken",
+              # why the lock was let go last: colour, place, re-ID or track ended
+              "let_go"]
     FLUSH_S = 1.0                    # write to the card this often, so a power cut loses little
 
     def __init__(self, directory: str, enabled: bool = True):
@@ -197,7 +207,7 @@ class RunLog:
               battery_v: Optional[float] = None, work_ms: Optional[float] = None, age_ms: Optional[float] = None,
               poll_ms: Optional[float] = None, detect_ms: Optional[float] = None, steer_ms: Optional[float] = None,
               stalled: bool = False, watch_ms: Optional[float] = None, seen_alt_m: Optional[float] = None,
-              judged=(None, None, None, "")):
+              judged=(None, None, None, ""), let_go: str = ""):
         if self.file is None:
             return
         f = lambda v: "" if v is None else f"{v:.3f}"
@@ -216,7 +226,7 @@ class RunLog:
             f(want.vx if want else None), f(want.vy if want else None),
             f(want.vz if want else None), f(want.yaw_rate if want else None), f(battery_v),
             f(work_ms), f(age_ms), f(poll_ms), f(detect_ms), f(steer_ms), int(stalled), f(watch_ms), f(seen_alt_m),
-            "" if judged[0] is None else judged[0], f(judged[1]), f(judged[2]), judged[3]])
+            "" if judged[0] is None else judged[0], f(judged[1]), f(judged[2]), judged[3], let_go])
 
     def close(self):
         if self.path is not None:

@@ -127,9 +127,12 @@ CLIP scores two *different* people much higher than the colour fingerprint does,
 
 ## Re-ID: recognising the walker in the background
 
-`selector.reid: hailo` adds a small network trained to recognise people (`followdrone/reid.py`). It keeps up to eight
-views of the walker while they are in plain sight. After a loss, or when somebody has touched them, it compares whoever
-is there with those views. The loop never waits for it: with no answer, the colour check decides as before.
+`selector.reid: hailo` adds a small network trained to recognise people (`followdrone/reid.py`). It keeps up to twelve
+views of the walker while they are in plain sight, and some of the other people about. After a loss, or when somebody has touched them, it compares whoever
+is there with those views: a likeness counts for more when it is higher than the likeness to the others. Every picture of a
+person is first brought to the same brightness, contrast and colour balance (`even_out`), because this camera's pictures are
+tinted and somebody by a window is nearly black. The loop never waits for it. Until it knows the walker the colour check
+decides alone, and after that nobody is taken back without its word.
 `config/pi5_backyard_follow_reid.yaml` turns it on. **Not flown.**
 
 Get the network once. Release 5.1.0 is the one that matches the Pi's 5.1.1:
@@ -175,7 +178,27 @@ wall, with somebody in similar clothes coming out first.
 | Re-ID | 0 of 8 | 1 of 8 |
 | Re-ID, `reid_wait_s: 30` | 6 of 8 | 1 of 8 |
 
-The run log's last four columns say who was judged, their likeness by colour and by re-ID, and why they were not taken.
+The run log's last columns say who was judged, their likeness by colour and by re-ID, why they were not taken, and why the
+lock was let go.
+
+**Two people in dark shirts.** An indoor video from this drone (2 January 2027, three minutes, two people), played through
+the real code from 20 starting points. Part of the pictures in which the walker could be seen. The limits were set on this same
+video, so expect somewhat worse elsewhere:
+
+| | The walker followed | Somebody else followed | Nobody followed |
+|---|---|---|---|
+| Re-ID as it was on 2 January | 74 % in the walking part | 8 % | 14 % |
+| The same part now | 68 % | 3 % | 27 % |
+| Everybody shrunk to 78 px tall, as in flight, colour check alone | 73 % | 6 % | 20 % |
+| The same with re-ID | 69 % | 2 % | 28 % |
+
+**Lasting numbers** (`followdrone/roster.py`). Everybody seen gets a number that lasts until the program ends, whoever is being
+followed: the same number on coming back, a new one for a stranger, and "?" while it is not clear. Nothing is kept
+afterwards. Simulated with pictures of 57 people the limits were not set on, 54 px tall, four in each flight: of those coming back 7 in
+10 got their own number, about 1 % somebody else's, and the rest a second number or "?". Of the strangers about 1 in 10 got the number of somebody
+they look like. At 81 px tall that hardly happened. It goes by body and clothes, not by face, so a changed jacket is a new person.
+
+**On the bench**, without radio, GUIDED or the flight battery: `config/pi5_bench_people.yaml` without `--mavlink`.
 
 - It is no better than the colours in the dark and when the picture is smeared, so such pictures are skipped
   (`reid_min_light`, and `SHARP` in reid.py).

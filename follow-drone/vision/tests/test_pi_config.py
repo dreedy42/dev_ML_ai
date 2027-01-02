@@ -95,7 +95,7 @@ def test_every_drone_config_keeps_the_limits(path):
     cfg = load_config(path)
     # the backyard files alone may go lower, to stay below a one-storey roof; the reasons are in the first
     lowest = 2.0 if path.name in ("pi5_backyard_follow.yaml", "pi5_backyard_follow_medium.yaml", "pi5_backyard_chase_medium.yaml",
-                                    "pi5_backyard_backoff_medium.yaml", "pi5_backyard_follow_reid.yaml") else 3.0
+                                    "pi5_backyard_backoff_medium.yaml", "pi5_backyard_follow_reid.yaml", "pi5_bench_people.yaml") else 3.0
     assert (cfg.behaviour.min_alt_m, cfg.behaviour.max_alt_m, cfg.follow.min_range_m) == (lowest, 20.0, 4.0)
     assert cfg.mavlink.heartbeat_timeout_s <= 2.5 and cfg.mavlink.height_timeout_s <= 1.0
     assert cfg.mavlink.live is False and cfg.hailo.timeout_ms <= 200

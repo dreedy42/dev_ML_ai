@@ -150,13 +150,11 @@ def test_the_wait_ends():
 
 def test_a_wrong_person_who_vanishes_does_not_move_the_place_to_look():
     """January 2, 481 s: something 21 m away was taken for one picture, and where the walker had been was forgotten."""
-    a = followed(late=None)                                             # no answers, so only the colours decide
-    a.reid.sure, a.sel.last_place, a.sel.beside = False, "the walker's", {5}
-    a.show(2)
-    assert a.show(5, (7, 320, TWIN))[-1] == 7
-    a.sel.last_place, a.sel.beside = "the other's", {5, 6}
-    a.show(2)
-    assert (a.sel.last_place, a.sel.beside) == ("the walker's", {5})
+    a = followed()
+    a.sel.before = ({5}, "the walker's", 1.0, a.now)
+    a.reid.sure, a.sel.last_place, a.sel.beside = False, "the other's", {5, 6}
+    a.show(1)
+    assert a.sel.beside == {5} and a.sel.old_place == ("the walker's", 1.0)     # either place may be the right one
 
 
 def test_without_enough_views_there_is_no_wait():
@@ -166,12 +164,10 @@ def test_without_enough_views_there_is_no_wait():
     assert a.sel.gave_up and not a.sel.waits(a.now)
 
 
-def test_an_answer_too_late_for_that_still_drops_the_twin():
+def test_nobody_is_taken_back_before_the_answer_is_there():
     a = followed(late=10)
-    out = a.show(70, (7, 320, TWIN))
-    assert 7 in out and out[-1] is None
-    a = followed(late=10, reid_drop_votes=0)                            # unless told not to
-    assert a.show(70, (7, 320, TWIN))[-1] == 7
+    assert set(a.show(70, (7, 320, TWIN))) == {None}
+    assert a.show(70, (8, 320, WALKER))[-1] == 8
 
 
 def test_after_a_swap_between_twins_the_walker_is_found_again():
@@ -237,10 +233,18 @@ def test_of_two_possible_people_the_more_alike_is_taken():
 
 
 def test_somebody_taken_by_mistake_is_let_go_and_the_walker_is_still_welcome():
-    a = followed(encode=like(b=0.5), late=12)                           # the answer comes too late to stop it
-    assert 7 in a.show(14, (7, 250, TWIN))
-    a.late = 2
+    a = followed()
+    a.worker.encode = lambda crop: network(np.full((9, 9, 3), 40, np.uint8))    # takes everybody for the walker
+    assert a.show(14, (7, 250, TWIN))[-1] == 7
+    a.worker.encode = network
     assert a.show(60, (7, 250, TWIN), (8, 420, WALKER))[-1] == 8
+
+
+def test_when_two_swapped_unseen_the_one_more_like_the_first_views_is_followed():
+    """Both look enough like the target to pass alone. Side by side it is clear which one it is."""
+    a = followed(encode=like(b=0.85))
+    a.reid.sure = False                                                 # a gap: somebody else may be on the track now
+    assert a.show(90, (1, 330, TWIN), (9, 480, WALKER))[-1] == 9
 
 
 def test_dark_pictures_are_not_looked_at():
@@ -287,15 +291,6 @@ def test_no_answer_or_a_useless_one_leaves_everything_as_it_was(encode):
         with_it = TargetSelector(SelectorConfig(), HsvHistogram(), reid=Reid(SelectorConfig(), worker))
         assert story(seed, with_it, worker if encode else None) == plain
         assert worker.asked
-
-
-def test_with_limits_nobody_reaches_everything_is_as_it_was(monkeypatch):
-    monkeypatch.setattr("followdrone.reid.WAIT_S", 0.0)
-    cfg = SelectorConfig(reid_same=2.0, reid_other=-2.0, reid_take=-2.0, reid_keep=-2.0)
-    for seed in range(6):
-        worker = Worker(network, start=False)
-        out = story(seed, TargetSelector(cfg, HsvHistogram(), reid=Reid(cfg, worker)), worker)
-        assert out == story(seed, TargetSelector(cfg, HsvHistogram())) and worker.answered > 5
 
 
 def test_it_is_off_unless_asked_for():
@@ -355,10 +350,10 @@ def test_answers_in_another_order_go_to_the_right_people():
 # ---------------------------------------------------------------- what it learns from
 def test_it_keeps_views_apart_in_time_and_only_a_few():
     turn = iter(range(1000))
-    a = Scene(encode=lambda crop: np.eye(64)[next(turn) % 64], reid_max_views=5)
+    a = Scene(encode=lambda crop: 0.9 * np.eye(64)[0] + 0.436 * np.eye(64)[1 + next(turn) % 63], reid_max_views=5)
     a.show(100, (1, 320, WALKER))
     assert 14 <= a.worker.asked <= 17                   # 3.3 s, one every 0.2 s (7 pictures)
-    assert len(a.reid.gallery) == 5 and a.reid.gallery[0][0] == 1.0     # the view from the lock stays
+    assert len(a.reid.gallery) == 5 and a.reid.gallery[0][1] > 0.4     # the view from the lock stays
 
 
 def test_it_never_learns_from_a_doubtful_view():
@@ -482,8 +477,11 @@ def test_the_encoder_gives_the_network_rgb_at_its_own_size():
             self.image = image
             return {"out": np.arange(512, dtype=np.float32).reshape(1, 1, 512)}
     net = Net()
-    out = ReidEncoder("x.hef", network=net).encode(np.full((80, 30, 3), (1, 2, 3), np.uint8))
-    assert out.shape == (512,) and net.image.shape == (256, 128, 3) and tuple(net.image[0, 0]) == (3, 2, 1)
+    out = ReidEncoder("x.hef", network=net).encode(np.dstack([np.full((80, 30), 9), np.full((80, 30), 9),
+                                                                  np.repeat(np.arange(80)[:, None], 30, 1)]).astype(np.uint8))
+    assert out.shape == (512,) and net.image.shape == (256, 128, 3)
+    assert np.ptp(net.image[..., 0]) > 100 and np.ptp(net.image[..., 2]) == 0           # OpenCV's red is last, the network's first
+    assert abs(net.image[..., 0].mean() - 108) < 2                                      # whatever the light was
 
 
 def test_a_whole_run_closes_it(monkeypatch, tmp_path, capsys):
