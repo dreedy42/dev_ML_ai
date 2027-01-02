@@ -70,7 +70,8 @@ class TargetSelector:
         self.doubt_at: Optional[float] = None   # the last such view
         self.gave_up = False
         self.status = "no target"
-        self.before = None                      # (beside, last_place) when the followed track was taken, for a wrong one
+        self.before = None                      # (beside, last_place, seen_at, when) the last time re-ID was sure of the target
+        self.old_place = None                   # (last_place, seen_at) from then, when who was followed since is not certain
         self.vouched = -math.inf                # when re-ID last became certain that this is the target
         self.judged = (None, None, None, "")    # for the log: a track, its likeness by colour and by re-ID, why not taken
         self.alike: Optional[float] = None      # how much the followed track looked like the target when last checked
@@ -84,11 +85,11 @@ class TargetSelector:
         Without them a lost target is recognised by its looks alone."""
         if self.reid is not None:
             if self.reid.notice(tracks, self.locked_id, self.alike):
-                self.vouched, self.before = t, None
+                self.vouched = t
         self.judged = (None, None, None, "")
         target = self._choose(tracks, frame, t, place, drone)
         if target is not None:
-            self.judged = (target.id, self.alike, self.reid.score(target.id) if self.reid is not None else None, "")
+            self.judged = (target.id, self.alike, (self.reid.last_score if self.reid.sure else self.reid.score(target.id)) if self.reid is not None else None, "")
         if target is not None and not target.coasting and place is not None:
             self.seen_at = t
             where = place(target)
@@ -100,7 +101,10 @@ class TargetSelector:
                     and self._can_be_there(k, t, place, LOOK_ALIKE_REACH)
                     ] if self.seeking and (not self.gave_up or self.waits(t)) else []
             if target is not None or lost:
-                self.reid.look(frame, target, self.clear_view, lost, t)
+                self.reid.look(frame, target, self.clear_view, lost, t,
+                               [k for k in tracks if k.id in self.beside and k.id != self.locked_id])
+            if target is not None and self.reid.sure:
+                self.before = (set(self.beside), self.last_place, self.seen_at, t)
         return target
 
     def _can_be_there(self, track: Track, t: float, place, reach: float = 1.0) -> bool:
@@ -113,13 +117,17 @@ class TargetSelector:
         now = place(track)
         if now is None:
             return True
-        then, where, drone = self.last_place
+        return any(self._within_reach(now, t, *p, reach) for p in ((self.last_place, self.seen_at), self.old_place)
+                   if p is not None and p[0] is not None)
+
+    def _within_reach(self, now, t: float, last_place, seen_at: float, reach: float) -> bool:
+        then, where, drone = last_place
         away = where - drone
         far = float(np.hypot(*away))
         along = away / max(far, 1e-6)
         moved = now - where
         # while its track was there but the view was not sure, it was being followed and may have walked all that time
-        walked = self.cfg.reacquire_speed * (self.seen_at - then + min(t - self.seen_at, WALK_S))
+        walked = self.cfg.reacquire_speed * (seen_at - then + min(t - seen_at, WALK_S))
         depth, side = abs(float(moved @ along)), abs(float(moved @ np.array([-along[1], along[0]])))
         far = max(far, float(np.hypot(*(now - drone))))
         return (side <= reach * (SIDE_SLACK_M + walked)
@@ -149,11 +157,19 @@ class TargetSelector:
                 # the track is alive but has drifted on to somebody else
                 self.beside -= self.crossed     # the two may have swapped, so the one it met may be the target
                 self.clear_view = False
+            since = t
+            self.old_place = None
             if self.reid is not None and not self.reid.sure and self.before is not None:
-                # it was never certain that this was the target: forget what was concluded while following them
-                self.beside, self.last_place = set(self.before[0]), self.before[1]
+                # who was followed since is not certain: forget who was ruled out meanwhile
+                self.beside = set(self.before[0])
+                if target is None:              # and the target may be near either place
+                    self.old_place = self.before[1:3]
+                else:                           # somebody else was followed: go on from where the target was lost
+                    self.last_place, self.seen_at = self.before[1:3]
+                    if self.reid.knows():
+                        since = self.before[3]
             self.matched = (None, 0)
-            self.locked_id, self.seeking, self.lost_since, self.doubt_s = None, True, t, 0.0
+            self.locked_id, self.seeking, self.lost_since, self.doubt_s = None, True, since, 0.0
             self.doubt_at, self.back_at, self.alike = None, -math.inf, None
 
         # situation 2: the target's track is gone. Wait for a new track that looks like it,
@@ -185,7 +201,6 @@ class TargetSelector:
                 return None
             self.locked_id, self.seeking, self.last, self.lost_since = found.id, False, found, None
             self.gave_up = False
-            self.before = (set(self.beside), self.last_place)
             self.status = "locked"
             return found
 
@@ -344,6 +359,8 @@ class TargetSelector:
                 chosen = self.resolve(frame, tied, self.template)
                 return next((k for k in tied if k.id == chosen and allowed(k)), None)
             return None
+        if self.reid is not None and self.reid.knows() and scored[0][1] in self.reid.touching:
+            return None                 # half of what is in the box is somebody else, and what re-ID knew is gone
         # one lucky view is not enough: the same candidate has to look right several times running
         best = scored[0][2]
         if not allowed(best):

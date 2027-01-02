@@ -95,7 +95,7 @@ def test_every_drone_config_keeps_the_limits(path):
     cfg = load_config(path)
     # the backyard files alone may go lower, to stay below a one-storey roof; the reasons are in the first
     lowest = 2.0 if path.name in ("pi5_backyard_follow.yaml", "pi5_backyard_follow_medium.yaml", "pi5_backyard_chase_medium.yaml",
-                                   "pi5_backyard_follow_reid.yaml") else 3.0
+                                    "pi5_backyard_backoff_medium.yaml", "pi5_backyard_follow_reid.yaml") else 3.0
     assert (cfg.behaviour.min_alt_m, cfg.behaviour.max_alt_m, cfg.follow.min_range_m) == (lowest, 20.0, 4.0)
     assert cfg.mavlink.heartbeat_timeout_s <= 2.5 and cfg.mavlink.height_timeout_s <= 1.0
     assert cfg.mavlink.live is False and cfg.hailo.timeout_ms <= 200
@@ -108,6 +108,8 @@ def test_the_backyard_file_changes_only_the_distance_the_lowest_height_and_the_c
     yard.follow.target_range_m, yard.behaviour.min_alt_m = first.follow.target_range_m, first.behaviour.min_alt_m
     assert yard.follow.pace_slack > 0                   # the calmer follow, tried in the yard first
     yard.follow.pace_slack, yard.follow.pace_check_accel = first.follow.pace_slack, first.follow.pace_check_accel
+    assert yard.height.min_seen_m == 3.0                # the camera's check on the height reading, the same
+    yard.height.min_seen_m = first.height.min_seen_m
     assert yard == first
 
 
@@ -137,3 +139,10 @@ def test_the_faster_chase_is_a_file_of_its_own():
     assert fast.follow.forward.limit == 3.0 and 0 < c.near_limit <= 1.5 and c.closing_limit <= 0.6 and c.back_limit == 3.0
     fast.follow.forward.limit, fast.follow.chase = slow.follow.forward.limit, slow.follow.chase
     assert fast == slow
+
+
+def test_the_backoff_settings_are_the_chase_with_the_speed_limit_of_the_slow_one():
+    slow, fast, off = (load_config(CONFIG / f"pi5_backyard_{n}_medium.yaml") for n in ("follow", "chase", "backoff"))
+    assert off.follow.forward.limit == slow.follow.forward.limit == 1.5 and off.follow.chase == fast.follow.chase
+    off.follow.forward.limit = fast.follow.forward.limit
+    assert off == fast
