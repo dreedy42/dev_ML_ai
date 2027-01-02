@@ -13,6 +13,7 @@ followed is decided in selector.py; when that is certain of its target, the numb
 from __future__ import annotations
 
 from collections import deque
+from dataclasses import dataclass, field
 from typing import Dict, List, Optional
 
 import numpy as np
@@ -29,25 +30,50 @@ STAY = 0.05             # how much the number a track has counts for when there 
 MOST_VIEWS, MOST_PEOPLE = 12, 9
 ALIKE_VIEW = 0.95
 GAP_S = 0.15
+MISTAKEN = 0.05         # likeness lost by somebody a view was wrongly taken for before, when it looks like that view
+MOST_TOLD = 30          # people, when somebody watching says that there is a new one
+
+
+def _drop(views: list, gone: list):
+    """Take these very views out of a list."""
+    views[:] = [v for v in views if not any(v is g for g in gone)]
 
 
 class _Person:
     def __init__(self, number: int):
         self.number, self.views = number, []
+        self.mistaken: List[np.ndarray] = []    # views of others that were taken for them, until somebody said so
 
     def like(self, views) -> float:
         """How much these views look like the kept ones: each against its best two."""
         if not self.views:
             return -1.0
-        each = np.sort(np.asarray(views) @ np.asarray(self.views).T, axis=1)[:, -2:]
+        each = np.sort(np.asarray(views) @ np.asarray(self.views).T, axis=1)[:, -2:].mean(axis=1)
+        if self.mistaken:                       # more like those than like the person: so much less like the person
+            wrong = (np.asarray(views) @ np.asarray(self.mistaken).T).max(axis=1)
+            each = each - np.maximum(wrong - each + MISTAKEN, 0.0)
         return float(each.mean())
 
-    def learn(self, v: np.ndarray):
+    def learn(self, v: np.ndarray) -> bool:
         if self.views and max(float(g @ v) for g in self.views) > ALIKE_VIEW:
-            return
+            return False
         if len(self.views) >= MOST_VIEWS:
             del self.views[1]                   # the oldest but the very first
         self.views.append(v)
+        return True
+
+
+@dataclass
+class Correction:
+    """One, with what it takes to undo it."""
+    track: int
+    was: Optional[_Person]
+    now: _Person
+    moved: List[np.ndarray] = field(default_factory=list)       # views taken out of the one's memory
+    given: List[np.ndarray] = field(default_factory=list)       # and put into the other's
+    had: List[np.ndarray] = field(default_factory=list)         # what the other's held before: some may have had to go
+    mistaken: List[np.ndarray] = field(default_factory=list)
+    undone: bool = False
 
 
 class _OnTrack:
@@ -56,6 +82,8 @@ class _OnTrack:
         self.asked_at = -1e9
         self.person: Optional[_Person] = None
         self.sure = False
+        self.told = False                       # somebody watching said who this is: no second thoughts while it lasts
+        self.taught: List[np.ndarray] = []      # views this track has added to the memory of `person`
 
 
 class Roster:
@@ -83,7 +111,7 @@ class Roster:
         for i, k in here.items():
             o = self.on.setdefault(i, _OnTrack())
             if i in self.touching or k.coasting and k.since_seen_s > GAP_S:
-                o.sure = False                  # the tracker may put somebody else on this track
+                o.sure = o.told = False         # the tracker may put somebody else on this track
                 o.views.clear()
 
     def wants(self, tracks: List[Track], t: float) -> Optional[Track]:
@@ -112,23 +140,101 @@ class Roster:
         o.views.append(view)
         if is_target:
             if self.target is None and len(o.views) >= LOOKS:
-                self._decide(track_id, o)
+                if not o.told:
+                    self._decide(track_id, o)
                 self.target = o.person
             elif self.target is not None:
-                self._give(track_id, self.target)
-                self.target.learn(view)
+                if not o.told:
+                    self._give(track_id, self.target)
+                self._learn(o, view)
                 return
         if len(o.views) >= LOOKS:
-            self._decide(track_id, o)
+            if not o.told:
+                self._decide(track_id, o)
             if o.sure and o.person.like([view]) >= NEW:
-                o.person.learn(view)
+                self._learn(o, view)
 
     def _give(self, track_id: int, person: _Person):
         for i, o in self.on.items():
             if i != track_id and o.person is person:
-                o.person, o.sure = None, False
+                o.person, o.sure, o.told = None, False, False
                 o.views.clear()
-        self.on[track_id].person, self.on[track_id].sure = person, True
+        o = self.on[track_id]
+        if o.person is not person:
+            o.taught = []
+        o.person, o.sure = person, True
+
+    @staticmethod
+    def _learn(o: _OnTrack, view: np.ndarray):
+        if o.person is not None and o.person.learn(view):
+            o.taught.append(view)
+
+    # ------------------------------------------------------------------ what somebody watching says (corrections.py)
+    def correct(self, track_id: int, number: Optional[int]):
+        """This track is person `number`, or somebody new (None). Returns the Correction, or why not in plain words."""
+        o = self.on.get(track_id)
+        if o is None:
+            return "that person is no longer in view"
+        if track_id in self.touching:
+            return "they are too close to somebody else, try again in a moment"
+        was = o.person if o.sure else None
+        if number is None:
+            if len(self.people) >= MOST_TOLD:
+                return "there is no room for another person"
+            now = _Person(len(self.people) + 1)
+            self.people.append(now)
+        elif 1 <= number <= len(self.people):
+            now = self.people[number - 1]
+        else:
+            return f"there is no person {number}"
+        if was is now:
+            return f"that is already person {number}"
+        did = Correction(track_id, was, now, had=list(now.views))
+        if was is not None:
+            did.moved = [v for v in was.views if any(v is x for x in o.taught)]
+            _drop(was.views, did.moved)
+            did.mistaken = (did.moved + list(o.views))[-MOST_VIEWS:]
+            was.mistaken = (was.mistaken + did.mistaken)[-2 * MOST_VIEWS:]
+        followed = self.target is not None and self.target is was
+        if self.target is now:                  # that number was on somebody else, who may be the one followed
+            self.target = None
+        self._give(track_id, now)
+        o.told = True
+        for v in did.moved + list(o.views):
+            _drop(now.mistaken, [v])
+            if now.learn(v):
+                did.given.append(v)
+        o.taught = list(did.given)
+        if followed:                            # the same body is followed as before, by its right number
+            self.target = now
+        return did
+
+    def undo(self, did: Correction):
+        since = list(did.now.views)             # learned after it: kept as far as there is room
+        _drop(since, did.given + did.had)
+        did.now.views = (did.had + since)[:MOST_VIEWS]
+        o = self.on.get(did.track)
+        here = o is not None and o.person is did.now
+        if did.was is not None:
+            _drop(did.was.mistaken, did.mistaken)
+            did.was.views = (did.was.views + did.moved)[-MOST_VIEWS:]
+        if here:
+            if self.target is did.now:
+                self.target = did.was
+            o.told = False
+            if did.was is not None:
+                self._give(did.track, did.was)
+                o.taught = list(did.moved)
+            else:
+                o.person, o.sure = None, False
+
+    def likeness(self, track_id: int) -> Dict[str, float]:
+        """How much this track looks like everybody known, for the saved file."""
+        o = self.on.get(track_id)
+        return {} if o is None or not o.views else {str(p.number): round(p.like(o.views), 3) for p in self.people if p.views}
+
+    def track_of(self, number) -> Optional[int]:
+        return next((i for i, o in self.on.items() if o.sure and o.person is not None and o.person.number == number), None)
 
     def _decide(self, track_id: int, o: _OnTrack):
         taken = [q.person for i, q in self.on.items() if i != track_id and q.sure]

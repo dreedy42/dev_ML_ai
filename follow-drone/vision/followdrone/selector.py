@@ -49,6 +49,7 @@ class TargetSelector:
                  reid=None):
         self.cfg = cfg
         self.appearance = appearance
+        self.take: Optional[int] = None  # a track somebody at the bench chose to follow instead (corrections.py)
         self.resolve = resolve          # called with (frame, candidates, template) when the choice is a tie
         self.reid = reid                # a reid.Reid, or None. It can only answer None, True or False, and never waits
         self.release()
@@ -143,6 +144,11 @@ class TargetSelector:
 
     def _choose(self, tracks: List[Track], frame, t: float, place, drone) -> Optional[Track]:
         by_id = {k.id: k for k in tracks}
+        if self.take is not None:
+            chosen, self.take = by_id.get(self.take), None
+            if chosen is not None and chosen.confirmed and not chosen.coasting:     # else go on as before
+                self.release()
+                self.locked_id = chosen.id
         self.clear_view = False
 
         # situation 1: locked on, and that track still exists. Keep it, unless it has stopped

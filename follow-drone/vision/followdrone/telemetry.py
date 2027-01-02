@@ -82,7 +82,8 @@ def draw_overlay(frame, dets: List[Detection], tracks: List[Track], target: Opti
 
 def live_state(frame, intr, dets: List[Detection], tracks: List[Track], target: Optional[Track], cmd: Command,
                vehicle, behaviour, lock: str, controller, lean, sent: bool, fps: float, work_ms: float,
-               age_ms: Optional[float], cfg, numbers: dict, selector=None) -> dict:
+               age_ms: Optional[float], cfg, numbers: dict, selector=None,
+               corrections=None) -> dict:
     """The numbers the live page shows with one picture (web/live.html reads them by these names)."""
     r = lambda v, n=2: None if v is None or not math.isfinite(v) else round(float(v), n)
     deg = lambda v: r(math.degrees(v), 1)
@@ -106,6 +107,8 @@ def live_state(frame, intr, dets: List[Detection], tracks: List[Track], target: 
         "people": [] if reid is None else reid.roster.everybody(),
         "reid": {"on": reid is not None, "like": None if reid is None else r(selector.judged[2]),
                  "why": "" if reid is None else selector.judged[3]},
+        "corrections": [] if corrections is None else corrections.recent(),
+        "saved": 0 if corrections is None else corrections.saved,
         "lock": lock, "state": behaviour.state, "reason": behaviour.reason,
         "forward": r(cmd.vx), "down": r(cmd.vz), "turn_deg": deg(cmd.yaw_rate), "sent": bool(sent),
         # nothing connected means no vehicle numbers at all, rather than zeros that look like readings

@@ -198,6 +198,11 @@ afterwards. Simulated with pictures of 57 people the limits were not set on, 54 
 10 got their own number, about 1 % somebody else's, and the rest a second number or "?". Of the strangers about 1 in 10 got the number of somebody
 they look like. At 81 px tall that hardly happened. It goes by body and clothes, not by face, so a changed jacket is a new person.
 
+**Corrections** (`followdrone/corrections.py`). Somebody watching can say "that is person 5, not person 1". The number changes at
+once, what was learned by mistake moves to the right person, and a view like it is less likely to be taken for the wrong one again.
+It can be undone, and never changes who is followed. Each one is a line in `run_<time>.people.jsonl` beside the run log, with the
+likeness to everybody known at that moment and no pictures. Choosing another person to follow is refused with `--live`.
+
 **On the bench**, without radio, GUIDED or the flight battery: `config/pi5_bench_people.yaml` without `--mavlink`.
 
 - It is no better than the colours in the dark and when the picture is smeared, so such pictures are skipped
