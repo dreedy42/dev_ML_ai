@@ -7,8 +7,8 @@ picture, and then its answer is swapped for a made-up walker, so that the whole 
 the colours, the planner, and re-ID at its busiest (10 looks a second). The depth network's answer is swapped for level
 ground with a wall. So this says nothing about how well they see.
 
-A flight has more to do than this, above all reading the flight controller. Following a real person took about 32 ms per picture
-(--work-ms), so the first run finds out how much is missing, and that is added to every picture in the others.
+A flight has more to do than this, above all reading the flight controller. Following a real person took 31.0 ms per picture
+on January 2 (95 % of them under 31.9; --work-ms), so the first run finds out how much is missing, and that is added to every picture in the others.
 """
 import argparse
 import csv
@@ -34,6 +34,7 @@ CASES = {                       # what each run has on: re-ID, planner, depth, a
     "both": ("+ re-ID + planner", True, True, False, {}),
     "all": ("all three", True, True, True, {}),
     "all25": ("all three, 25 pictures/s", True, True, True, {"fps": 25}),          # as in the settings file
+    "all20": ("all three, depth every 20th", True, True, True, {"every_n": 20}),
     "small": ("all three, YOLOv8s", True, True, True, {"model": SMALL}),
 }
 
@@ -93,6 +94,7 @@ def child(config, folder, seconds, case, load_ms):
     cfg.selector.reid_learn_s = cfg.selector.reid_doubt_s       # as often as it looks when it is in doubt
     cfg.follow.planner.enabled, cfg.obstacles.enabled = plan, depth
     cfg.camera.fps = cfg.mavlink.rate_hz = other.get("fps", 30)
+    cfg.obstacles.every_n = other.get("every_n", cfg.obstacles.every_n)
     cfg.detector.yolo.model = other.get("model", cfg.detector.yolo.model)
     cfg.log.dir, cfg.log.csv, cfg.log.video = folder, True, False
     nets, reids = [], []
@@ -180,7 +182,7 @@ def main():
     p.add_argument("--config", default="config/pi5_backyard_all_watch.yaml")
     p.add_argument("--seconds", type=float, default=30.0, help="length of each run")
     p.add_argument("--only", default=",".join(CASES), help="which runs, out of: " + ",".join(CASES))
-    p.add_argument("--work-ms", type=float, default=32.0, help="work per picture that follow alone is brought up to")
+    p.add_argument("--work-ms", type=float, default=31.0, help="work per picture that follow alone is brought up to")
     p.add_argument("--child", help=argparse.SUPPRESS)
     args = p.parse_args()
     if args.child:
