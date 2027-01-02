@@ -3,7 +3,7 @@
 # NOT FOR FLYING. On the bench the steering part has to be tried without the flight controller being sent anything, so no --live:
 # python3 -m followdrone.app --config config/pi5_backyard_all_watch.yaml --no-display --mavlink /dev/ttyAMA0 --share
 # Two networks have to be downloaded first, see "Seeing walls and trees" and "Re-ID" in HAILO.md.
-# 25 pictures a second instead of 30: following takes about 32 of the 33 ms there are at 30, the planner 1.6 more, and the two
+# 25 pictures a second instead of 30: following took 31 to 32 of the 33 ms there are at 30, the planner takes 1.6 more, and the two
 # networks hold up YOLO now and then. Time it with scripts/bench_all.py before anything else.
 
 extends: pi5_backyard_plan_medium.yaml
