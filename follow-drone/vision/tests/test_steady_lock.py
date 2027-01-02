@@ -133,3 +133,28 @@ def test_a_gap_ends_the_unbroken_view():
         me = (320, 240, 26, 76, GREY if t < 2 else BLUE)
         got = run.step(t, [me], [] if 2 <= t < 2.2 else [me])
     assert got is None
+
+
+def broken_by(change):
+    """The target's colours go off at 2 s, for good, and `change` happens with them. What ended the view, and is the lock kept?"""
+    run, why, got = Run(), "", None
+    for i in range(120):
+        t = i / 30
+        me = (320, 240, 26, 76, darken(t - 2))
+        drawn, seen = change(t, me)
+        got = run.step(t, drawn, seen)
+        why = why or run.selector.broke
+    return why, got is not None
+
+
+@pytest.mark.parametrize("why, kept, change", [
+    ("", True, lambda t, me: ([me], [me])),
+    ("gap", False, lambda t, me: ([me], [] if 2.15 < t < 2.2 else [me])),
+    ("near", False, lambda t, me: ([me], [me] + [(365, 240, 26, 76)] * (t > 2.1))),
+    ("look", False, lambda t, me: ([(*me[:4], BLUE if t > 2 else GREY)], [me])),
+    ("size", False, lambda t, me: ([me], [(*me[:2], 26, 140 if t > 2.1 else 76)])),
+    ("size", False, lambda t, me: ([me], [(*me[:2], 70 if t > 2.1 else 26, 76)])),      # two people in one box
+    ("", True, lambda t, me: ([me], [(*me[:2], 44 if t > 2.1 else 26, 76)])),           # arms out, or turned round
+])
+def test_what_ends_the_unbroken_view_is_said(why, kept, change):
+    assert broken_by(change) == (why, kept)
