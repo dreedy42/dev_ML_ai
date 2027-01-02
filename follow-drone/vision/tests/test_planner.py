@@ -15,7 +15,8 @@ from followdrone.planner import Planner
 from followdrone.tracker import Track
 
 CONFIG = pathlib.Path(__file__).parents[1] / "config"
-CFG = load_config(CONFIG / "pi5_backyard_plan_medium.yaml")
+FLOWN = load_config(CONFIG / "pi5_backyard_plan_medium.yaml")
+CFG = load_config(CONFIG / "pi5_backyard_plan_medium.yaml", {"follow": {"forward": {"limit": 3.0}}})     # the hardest case for it
 CHASE = load_config(CONFIG / "pi5_backyard_chase_medium.yaml")
 DT = 1 / 30
 
@@ -36,10 +37,10 @@ def settle(gap, away, v, **k):
     return p
 
 
-def test_it_differs_from_the_chase_settings_by_the_planner_alone():
-    other = copy.deepcopy(CFG)
-    other.follow.planner = CHASE.follow.planner
-    assert other == CHASE and CFG.follow.planner.enabled and not CHASE.follow.planner.enabled
+def test_it_differs_from_the_backoff_settings_by_the_planner_alone():
+    other, backoff = copy.deepcopy(FLOWN), load_config(CONFIG / "pi5_backyard_backoff_medium.yaml")
+    other.follow.planner = backoff.follow.planner
+    assert other == backoff and CFG.follow.planner.enabled and not CHASE.follow.planner.enabled
 
 
 @pytest.mark.parametrize("path", sorted(CONFIG.glob("*.yaml")))
@@ -49,9 +50,9 @@ def test_every_other_settings_file_leaves_it_off(path):
 
 def test_the_file_with_both_differs_from_the_planners_by_re_id_alone():
     both, reid = load_config(CONFIG / "pi5_backyard_plan_reid.yaml"), load_config(CONFIG / "pi5_backyard_follow_reid.yaml")
-    assert both.follow == CFG.follow and both.selector == reid.selector and both.hailo == reid.hailo
-    both.selector, both.hailo = CFG.selector, CFG.hailo
-    assert both == CFG
+    assert both.follow == FLOWN.follow and both.selector == reid.selector and both.hailo == reid.hailo
+    both.selector, both.hailo = FLOWN.selector, FLOWN.hailo
+    assert both == FLOWN
 
 
 def test_settings_it_cannot_work_with_are_refused():
