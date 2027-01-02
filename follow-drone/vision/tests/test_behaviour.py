@@ -218,3 +218,10 @@ def test_handed_over_below_a_metre_it_holds_still_even_with_the_target_in_view(a
     assert b.state == HOLD and "1 m" in b.reason
     assert b.step(up, True, False, 0.1, guided(alt_m=1.2), 0.1, 0.05).vz == -0.5     # higher up it climbs to the floor
     assert b.state == FOLLOW
+
+
+@pytest.mark.parametrize("situation", [waiting, search_over, gave_up, low_battery])
+def test_never_asks_for_a_climb_on_the_ground_when_the_height_reading_has_crept_up(situation):
+    assert situation(Behaviour(FLOOR), guided(1.75, on_ground=True)).is_zero
+    up = Command(1.0, 0.0, -0.5, 0.2)
+    assert Behaviour(FLOOR).step(up, True, False, 0.1, guided(1.75, on_ground=True), 0.0, 0.05) == Command(1.0, 0.0, 0.0, 0.2)

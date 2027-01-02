@@ -41,12 +41,14 @@ class VehicleState:
     link_ok: bool = True
     battery_v: Optional[float] = None
     attitude_ok: bool = True
+    on_ground: bool = False
 
     @staticmethod
     def of(vehicle) -> "VehicleState":
         return VehicleState(vehicle.mode, getattr(vehicle, "alt_m", None),
                             getattr(vehicle, "battery_pct", None), getattr(vehicle, "link_ok", True),
-                            getattr(vehicle, "battery_v", None), getattr(vehicle, "attitude_ok", True))
+                            getattr(vehicle, "battery_v", None), getattr(vehicle, "attitude_ok", True),
+                            getattr(vehicle, "on_ground", False))
 
 
 class Behaviour:
@@ -181,6 +183,8 @@ class Behaviour:
             vz = min(vz, max(room, -self.cfg.floor_climb_rate))
         if vehicle.alt_m >= self.cfg.max_alt_m:
             vz = max(vz, 0.0)
+        if vehicle.on_ground:
+            vz = max(vz, 0.0)              # never ask for a climb there, however high the reading has crept
         return replace(cmd, vz=vz)
 
     def _set(self, state: str, reason: str):

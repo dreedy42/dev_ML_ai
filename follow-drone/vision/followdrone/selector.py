@@ -11,13 +11,15 @@ swap to somebody else because they walked past. The selector:
        since it was last seen. A slower, smarter judge can be plugged in for those
        ties through `resolve`;
     4. keeps checking that the track it is following still looks like the target, and drops
-       it if it has drifted on to somebody else;
+       it if it has drifted on to somebody else. Colours that change while the track runs on without
+       a break are the light, not another person (see _unbroken);
     5. gives up after `reacquire_s`. It does not then pick a new person by itself: releasing
        the lock (the pilot switching into GUIDED again) is what starts a new lock.
 """
 from __future__ import annotations
 
 import math
+from collections import deque
 from typing import Callable, List, Optional
 
 import numpy as np
@@ -33,6 +35,7 @@ DEPTH_SLACK_M = 1.0
 DEPTH_SLACK = 0.2           # and this part of the distance
 WALK_S = 1.5                # the allowance for walking on stops growing this long after it was last seen
 SETTLE_S = 0.5             # after a gap the smoothed size and place of a track need this long to show where it really is
+NEAR_WIDTHS = 1.0          # somebody within this many of the target's widths could have swapped tracks with it
 LOOK_ALIKE_REACH = 2.0      # somebody who looks the same makes the choice a tie within this many times those limits
 
 
@@ -49,6 +52,7 @@ class TargetSelector:
         self.locked_id: Optional[int] = None    # the track being followed now
         self.seeking = False                    # True: there is a target, but no track for it at the moment
         self.template: Optional[np.ndarray] = None      # the target's look now, following changes in light
+        self.sure_look: Optional[np.ndarray] = None     # the same from sure views only: what a lost target must look like
         self.first_look: Optional[np.ndarray] = None    # and at the lock, which never drifts
         self.matched = (None, 0)                # the candidate that has looked right, and how many times running
         self.beside = set()                     # tracks seen apart from the target while it was in plain view: not the target
@@ -62,6 +66,10 @@ class TargetSelector:
         self.seen_at = 0.0                      # when its track was last seen at all, sure or not
         self.doubt_s = 0.0                      # how long it has looked wrong, counting only views that were checked
         self.doubt_at: Optional[float] = None   # the last such view
+        self.recent = deque()                   # (when, look, height, width) since the last sure view, while nothing could have swapped
+        self.broke = ""                         # for the log: what ended that since the last sure view: gap, near, look or size
+        self.alike: Optional[float] = None      # how much the followed track looked like the target when last checked
+        self.why = ""                           # for the log: why the target was let go last
         self.gave_up = False
         self.status = "no target"
 
@@ -116,16 +124,21 @@ class TargetSelector:
                          and not self._can_be_there(target, t, place))
             if target is not None and not elsewhere and (
                     target.coasting or self._still_the_target(frame, target, tracks, t)):
+                if target.coasting:
+                    self._break("gap")
                 self.last, self.lost_since = target, None
                 self._note_neighbours(target, tracks)
                 self.status = "coasting" if target.coasting else "locked"
                 return target
+            self.why = "track ended" if target is None else "place" if elsewhere else "colour"
             if target is not None:
                 # the track is alive but has drifted on to somebody else
                 self.beside -= self.crossed     # the two may have swapped, so the one it met may be the target
             self.matched = (None, 0)
             self.locked_id, self.seeking, self.lost_since, self.doubt_s = None, True, t, 0.0
-            self.doubt_at, self.back_at = None, -math.inf
+            self.doubt_at, self.back_at, self.alike = None, -math.inf, None
+            self.template = self.sure_look      # colours learned in odd light could fit somebody else as well
+            self.recent.clear()
 
         # situation 2: the target's track is gone. Wait for a new track that looks like it,
         # for up to reacquire_s, then give up
@@ -148,7 +161,7 @@ class TargetSelector:
                 self.status = "looking"
                 return None
             self.locked_id, self.seeking, self.last, self.lost_since = found.id, False, found, None
-            self.status = "locked"
+            self.status, self.why, self.broke = "locked", "", ""
             return found
 
         # situation 3: no target yet. Lock on to a steady track (by default the most central one)
@@ -195,27 +208,69 @@ class TargetSelector:
         if self.appearance is None or frame is None:
             self.clear_view = alone
             return True
+        if any(k.id != target.id and self._near(k, target) for k in tracks):
+            self._break("near")
         if not alone:
             return True                 # somebody is in front of or behind it: this view proves nothing
         sig = self.appearance.embed(frame, target.box)
         if sig is None:
             return True
         if self.template is None:
-            self.template = self.first_look = sig
+            self.template = self.sure_look = self.first_look = sig
             self.clear_view = True
             return True
-        alike = self._alike(sig)
+        alike = self.alike = self._alike(sig)
+        sure = alike >= self.cfg.min_similarity
+        while len(self.recent) > 1 and self.recent[1][0] <= t - self.cfg.steady_s:
+            self.recent.popleft()
+        if sure or self._unbroken(sig, target, t):      # a doubtful view must not teach us a new look
+            self.recent.append((t, sig, target.h, target.w))
+            self.broke = ""
+            self.doubt_s, self.doubt_at = 0.0, None
+            self.clear_view = True
+            self.template = self.template + self.cfg.template_rate * (sig - self.template)
+            if sure:
+                self.sure_look = self.sure_look + self.cfg.template_rate * (sig - self.sure_look)
+            return True
+        self.recent.clear()             # only a sure view starts it again. _unbroken said why
         if alike >= self.cfg.min_similarity - self.cfg.audit_slack:
             self.doubt_s, self.doubt_at = 0.0, None
-            if alike >= self.cfg.min_similarity:        # a doubtful view must not teach us a new look
-                self.clear_view = True
-                self.template = self.template + self.cfg.template_rate * (sig - self.template)
             return True
         # a gap without any check (coasting, somebody in front) says nothing, so it counts for little
         if self.doubt_at is not None:
             self.doubt_s += min(t - self.doubt_at, self.cfg.audit_s / 2.0)
         self.doubt_at = t
         return self.doubt_s <= self.cfg.audit_s
+
+    @staticmethod
+    def _near(other: Track, target: Track) -> bool:
+        """Close enough beside the target to pass in front of it before the next few pictures."""
+        gap = abs(other.cx - target.cx) - (other.w + target.w) / 2.0
+        return gap < NEAR_WIDTHS * target.w
+
+    def _break(self, why: str):
+        """The view is no longer unbroken. The first reason is the one that counts."""
+        self.recent.clear()
+        self.broke = self.broke or why
+
+    def _unbroken(self, sig, target: Track, t: float) -> bool:
+        """Whether this must be the target although its colours are not the stored ones.
+
+        On January 2 the drone let go of a walker in plain view seven times, mostly as they had come close and it braked:
+        the camera's brightness moves faster than the stored look follows. A track that was sure, was seen in every
+        picture since and had nobody near it can only be somebody else if that person stepped in front undetected, and
+        that changes the look or the size more within steady_s than the light or a run at the drone does.
+        """
+        compare = getattr(self.appearance, "same_moment", None)     # only the colour check has it, and needs it
+        if compare is None or self.cfg.steady_s <= 0 or not self.recent:
+            return False
+        _t, before, h, w = self.recent[0]
+        if compare(before, sig) < self.cfg.steady_similarity:
+            self._break("look")
+        elif (abs(math.log(target.h / h)) > math.log(self.cfg.steady_grow)
+                or abs(math.log(target.w / w)) > math.log(self.cfg.steady_widen)):
+            self._break("size")
+        return bool(self.recent)
 
     def _alike(self, sig) -> float:
         """How much a view looks like the target, now or as it was at the lock."""

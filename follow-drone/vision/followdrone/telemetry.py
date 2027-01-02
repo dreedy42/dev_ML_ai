@@ -140,7 +140,13 @@ class RunLog:
               # watch_ms is the longest the stall stop itself was held up; near 30 is normal.
               "poll_ms", "detect_ms", "steer_ms", "stalled", "watch_ms",
               # the height above the person's feet by the camera alone, see height.py. Compare it with alt_m
-              "seen_alt_m"]
+              "seen_alt_m",
+              # how much the followed person looks like the stored colours (0..1), and why the lock was let go last:
+              # colour, place (they came back where the target cannot be) or track ended
+              "colour_like", "let_go",
+              # what ended the unbroken view that keeps the lock through a change of light: gap, near (somebody beside them),
+              # look or size. Empty while it holds
+              "broke"]
     FLUSH_S = 1.0                    # write to the card this often, so a power cut loses little
 
     def __init__(self, directory: str, enabled: bool = True):
@@ -192,7 +198,8 @@ class RunLog:
               alt_m: Optional[float] = None, n_tracks: int = 0, want: Optional[Command] = None,
               battery_v: Optional[float] = None, work_ms: Optional[float] = None, age_ms: Optional[float] = None,
               poll_ms: Optional[float] = None, detect_ms: Optional[float] = None, steer_ms: Optional[float] = None,
-              stalled: bool = False, watch_ms: Optional[float] = None, seen_alt_m: Optional[float] = None):
+              stalled: bool = False, watch_ms: Optional[float] = None, seen_alt_m: Optional[float] = None,
+              colour_like: Optional[float] = None, let_go: str = "", broke: str = ""):
         if self.file is None:
             return
         f = lambda v: "" if v is None else f"{v:.3f}"
@@ -210,7 +217,8 @@ class RunLog:
             f(cmd.vx), f(cmd.vy), f(cmd.vz), f(cmd.yaw_rate), state, lock, int(sent), mode, f"{loop_ms:.2f}",
             f(want.vx if want else None), f(want.vy if want else None),
             f(want.vz if want else None), f(want.yaw_rate if want else None), f(battery_v),
-            f(work_ms), f(age_ms), f(poll_ms), f(detect_ms), f(steer_ms), int(stalled), f(watch_ms), f(seen_alt_m)])
+            f(work_ms), f(age_ms), f(poll_ms), f(detect_ms), f(steer_ms), int(stalled), f(watch_ms), f(seen_alt_m),
+            f(colour_like), let_go, broke])
 
     def close(self):
         if self.path is not None:
