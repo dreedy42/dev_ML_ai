@@ -240,6 +240,8 @@ class FollowController:
             return top
         gap = 0.0 if self.nearest_m is None else max(self.nearest_m - self.cfg.target_range_m, 0.0)
         closing = c.closing_limit + c.closing_per_m * gap
+        if c.calm_limit > 0:
+            top = min(top, c.calm_limit + c.calm_per_m * max(gap - c.calm_gap_m, 0.0))
         # The box alone may stop the chase, because braking tips the drone and then the head says nothing true for a
         # moment. It may not send the drone backwards: legs that come back into sight look like a rush at the drone.
         return min(top, c.near_limit + c.limit_per_m * gap, self.turning_away + closing, max(self.box_away + closing, 0.0))

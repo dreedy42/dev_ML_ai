@@ -61,6 +61,18 @@ def test_somebody_who_turns_back_is_not_met_halfway(back, closest, height_error)
     assert gaps.min() > plain.min() + 1.0
 
 
+def test_it_is_only_fast_after_somebody_who_is_getting_away():
+    c, chase = FollowController(CFG.follow, CFG.camera), CFG.follow.chase
+
+    def top(nearest):
+        c.nearest_m, c.turning_away, c.box_away = nearest, 3.0, 3.0      # running away
+        return c._top_speed()
+    far = CFG.follow.target_range_m + chase.calm_gap_m
+    assert top(far - 1.0) == top(far) == chase.calm_limit == 1.5
+    assert 1.5 < top(far + 2.0) < 3.0
+    assert top(far + 5.0) == top(far + 20.0) == CFG.follow.forward.limit == 3.0
+
+
 def test_the_top_speed_falls_with_the_gap_and_with_the_persons_speed():
     c = FollowController(CFG.follow, CFG.camera)
 
