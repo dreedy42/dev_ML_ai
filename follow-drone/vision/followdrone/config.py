@@ -252,7 +252,7 @@ class BehaviourConfig:
     # because turning shows it other people too. Off: after search_s it holds still, facing one way
     search_round: bool = False
     search_round_rate: float = 0.5      # rad/s
-    search_expect_rate: float = 1.0     # rad/s, to face the place where they are predicted to be, for search_wait_s
+    search_face_rate: float = 1.0     # rad/s, to face somebody who may be them, or the place where they are predicted to be
     search_near_m: float = 5.0          # lost nearer than this they have probably gone past: turn at once, without search_wait_s
     search_look_s: float = 3.0          # stop and face somebody who may be them for this long, so that re-ID can look
     search_pause_s: float = 3.0         # after each full turn, wait this long where they were lost

@@ -199,12 +199,12 @@ class Behaviour:
             number, azimuth, still_there = maybe
             # never turn away from somebody who stands where the target was lost, unless re-ID says it is somebody else
             if still_there or t - self.looked_at.setdefault(number, t) < self.cfg.search_look_s:
-                rate = self.cfg.search_round_rate
+                rate = self.cfg.search_face_rate
                 self.turning = max(-rate, min(rate, 2.0 * azimuth))
                 return Command(0.0, 0.0, 0.0, self.turning)
         if expected is not None and t - self.lost_at < self.cfg.search_wait_s:
             # whoever goes behind something comes out where they were going, so keep that in the middle of the picture
-            self.turned, rate = 0.0, self.cfg.search_expect_rate
+            self.turned, rate = 0.0, self.cfg.search_face_rate
             self.turning = max(-rate, min(rate, 2.0 * expected))
             return Command(0.0, 0.0, 0.0, self.turning)
         ahead = abs(self.last_azimuth) < math.radians(self.cfg.search_ahead_deg)
