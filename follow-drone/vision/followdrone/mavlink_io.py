@@ -120,6 +120,7 @@ class MavlinkVehicle:
         if self.conn.wait_heartbeat(timeout=heartbeat_timeout_s) is None:
             raise TimeoutError(f"no heartbeat from {cfg.url} within {heartbeat_timeout_s:.0f} s")
         self.mode = self.conn.flightmode
+        self.on_ground = False          # disarmed, or landed, by the flight controller's own word
         self.attitude: Attitude = LEVEL
         self.history = AttitudeHistory()
         self.clock = ClockMatch()
@@ -243,6 +244,10 @@ class MavlinkVehicle:
                 # controller itself has gone quiet.
                 self.t_heartbeat = time.monotonic()
                 self.mode = self.conn.flightmode
+                m = self.mavutil.mavlink
+                # ArduCopter says STANDBY while it is landed. With a failsafe on it says CRITICAL either way
+                self.on_ground = (not msg.base_mode & m.MAV_MODE_FLAG_SAFETY_ARMED
+                                  or msg.system_status == m.MAV_STATE_STANDBY)
             elif kind == "ATTITUDE":
                 self.t_attitude = time.monotonic()
                 self.attitude = Attitude(roll=float(msg.roll), pitch=float(msg.pitch), yaw=float(msg.yaw))

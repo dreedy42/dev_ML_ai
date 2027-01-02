@@ -98,7 +98,7 @@ def test_every_drone_config_keeps_the_limits(path):
             "pi5_backyard_follow_obstacles.yaml", "pi5_backyard_follow_watch.yaml",
             "pi5_backyard_plan_medium.yaml", "pi5_backyard_follow_reid.yaml",
             "pi5_backyard_plan_reid.yaml", "pi5_backyard_backoff_medium.yaml", "pi5_backyard_all_watch.yaml",
-            "pi5_backyard_search.yaml")
+            "pi5_backyard_search.yaml", "pi5_bench_people.yaml")
     lowest = 2.0 if path.name in yard else 3.0
     assert (cfg.behaviour.min_alt_m, cfg.behaviour.max_alt_m, cfg.follow.min_range_m) == (lowest, 20.0, 4.0)
     assert cfg.mavlink.heartbeat_timeout_s <= 2.5 and cfg.mavlink.height_timeout_s <= 1.0

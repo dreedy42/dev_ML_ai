@@ -9,6 +9,8 @@ from followdrone.behaviour import FOLLOW, HOLD, IDLE, SEARCH, Behaviour, Vehicle
 from followdrone.config import load_config
 from followdrone.controller import Command
 
+from followdrone.reid import Looks
+
 from test_reid import TWIN, WALKER, Scene
 from test_tracking import BLUE
 
@@ -161,3 +163,18 @@ def test_who_only_looked_like_them_for_a_moment_is_refused():
         return np.array([1.0, 0.0]) if len(looks) % 20 < 6 else np.array([0.3, 1.0])
     a, out = behind(TWIN, likeness=moody, seconds=6.0)
     assert len(looks) > 30 and set(out) == {None}
+
+
+def test_a_longer_look_needs_less():
+    a = Scene(reid_far_s=1.5)
+    a.reid.gallery = [np.zeros(4)] * 3
+    sure = lambda mean, seconds: (a.reid.looks.update({5: Looks(n=10, total=10 * mean, first_at=2.0, last_at=2.0 + seconds)})
+                                  or a.reid.steadily(5, 1.5))
+    assert not sure(0.99, 1.4) and sure(0.89, 1.6)
+    assert not sure(0.82, 1.6) and sure(0.82, 4.0) and not sure(0.79, 30.0)
+
+
+def test_nobody_is_taken_while_somebody_else_looks_nearly_as_much_like_them():
+    a, _out = behind(WALKER, seconds=0.0)
+    a.sel.update = type(a.sel).update.__get__(a.sel)
+    assert set(a.show(150, (7, 200, WALKER), (8, 440, WALKER))) == {None} and a.sel.judged[3] == "tie"

@@ -184,7 +184,7 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
                 behaviour.reset()
                 height.reset()
 
-            elif selector.gave_up and (state.mode == "DRY-RUN" and not selector.waits(t)
+            elif selector.gave_up and not selector.waits(t) and (state.mode == "DRY-RUN"
                                        or state.mode not in ("GUIDED", "SIM", "DRY-RUN") and cfg.behaviour.relock_on_guided):
                 # In flight, a lost target stays lost until the pilot hands over again. On the bench there
                 # is no pilot to do that, and the run would never lock on to anybody again.
@@ -291,22 +291,27 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
                       controller, lean, state.alt_m, len(tracks), want, state.battery_v,
                       work_ms, age_ms, (polled - got) * 1000.0, (seen - polled) * 1000.0, (done - seen) * 1000.0,
                       stalled, vehicle.take_watch_gap() * 1000.0 if hasattr(vehicle, "take_watch_gap") else None,
-                      height.seen_m, selector.judged, guard)
+                      height.seen_m, selector.judged, guard, selector.why, selector.broke)
             if on_frame is not None:
                 on_frame(source, det, track, cmd)
+
+            def number_people():
+                if reid is not None:                       # they last for the whole run, whatever was followed meanwhile
+                    return reid.number(frame, tracks, t)
+                return people.update(tracks, track, selector.status in ("locked", "coasting", "looking", "waiting"), frame, t)
 
             # while the pilot flies, the picture shows what following would ask for
             shown = want if behaviour.state == IDLE else cmd
             numbers = {}
-            if numbering:
-                numbers = people.update(tracks, track, selector.status in ("locked", "coasting", "looking"), frame, t)
+            if numbering or reid is not None:
+                numbers = number_people()
             if shelf is not None and shelf.due():          # somebody has the live page open
                 try:
-                    if not numbering:
-                        numbers = people.update(tracks, track, selector.status in ("locked", "coasting", "looking"), frame, t)
+                    if not numbering and reid is None:
+                        numbers = number_people()
                     shelf.put(frame, live_state(
                         frame, intr, dets, tracks, track, shown, vehicle, behaviour,
-                        selector.status, controller, lean, sent, fps, work_ms, age_ms, cfg, numbers, guard))
+                        selector.status, controller, lean, sent, fps, work_ms, age_ms, cfg, numbers, guard, selector))
                 except Exception as e:                     # watching must never end a flight
                     shelf.rest()
                     if not shelf.failed:
@@ -316,7 +321,7 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
                 bigger = getattr(source, "view", None)
                 live_view.show(frame.copy() if bigger is None else bigger, live_state(
                     frame, intr, dets, tracks, track, shown, vehicle, behaviour,
-                    selector.status, controller, lean, sent, fps, work_ms, age_ms, cfg, numbers, guard))
+                    selector.status, controller, lean, sent, fps, work_ms, age_ms, cfg, numbers, guard, selector))
             if display or cfg.log.video:
                 view = draw_overlay(frame, dets, tracks, track, shown, fps, vehicle.mode, sent,
                                     behaviour.state, controller.ground_range_m, numbers)

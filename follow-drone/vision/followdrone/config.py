@@ -119,30 +119,39 @@ class SelectorConfig:
     reacquire_gate: float = 2.0     # with no appearance model: box sizes from where it was last seen
     audit_s: float = 0.7            # a locked track that stops looking like the target for this long is dropped
     audit_slack: float = 0.1        # how far below min_similarity the locked track may fall before that counts
+    # but not while the track runs on unbroken with nobody near it: then the light has changed, not the person
+    steady_s: float = 0.2           # it must still look as it did this long ago: the camera changes its brightness in about
+                                    # 0.3 s, and somebody passing in front changes the look faster. 0 turns this off
+    steady_similarity: float = 0.5  # by at least this much (0..1). The camera's own changes went down to 0.51
+    steady_grow: float = 1.5        # and not be this many times taller or shorter than then
+    steady_widen: float = 2.0       # nor this many times wider or narrower: arms and turning round alone gave up to 1.8
     reid: str = "none"              # none | hailo: a re-identification network in the background, on top of the colour
                                     # check (see reid.py and hailo.reid_model). NOT FLOWN
-    # Both limits are for repvgg_a0_person_reid_512 and must be set again for another network. On 40 people they were not
-    # set on, in daylight at 12 to 19 m: 82 % of the views of the target count as the target and under 1 % as somebody
-    # else; of other people 3 % and 68 %.
-    reid_same: float = 0.66         # likeness from which it is the target (-1..1)
-    reid_other: float = 0.45        # and up to which it is somebody else. Between the two the colour check decides alone,
-    reid_take: float = 0.6          # but after a loss nobody below this is taken back: waiting is safer than a wrong person
+    # The limits are for repvgg_a0_person_reid_512 with reid.even_out, and must be set again for another network. They were
+    # set on an indoor video of two people in dark shirts, and checked on 88 others 54 pixels high (three looks each):
+    # 75 % of those coming back reach reid_take, and 5 % of the others.
+    reid_same: float = 0.84         # likeness from which it is the target (-1..1)
+    reid_other: float = 0.5         # and up to which it is somebody else. Between the two the colour check decides alone,
+    reid_take: float = 0.76         # but after a loss nobody below this is taken back: waiting is safer than a wrong person
     reid_colour_share: float = 0.0  # 0..1: how much of that likeness is the colour check's
     reid_votes: int = 3             # looks needed to be certain of the target again, or to let somebody ruled out back in
     reid_drop_votes: int = 3        # looks needed to let go of the one being followed. 0: never
-    reid_keep: float = 0.55         # while it is not certain who is being followed, they are let go below this
+    reid_keep: float = 0.72         # while it is not certain who is being followed, they are let go below this
     reid_wait_s: float = 0.0        # after giving up (reacquire_s) the drone holds still, and only a person re-ID is certain
                                     # of is still followed again, until this long after the loss. 0: never
     reid_far_s: float = 0.0         # for turning round (behaviour.search_round): once it has given up, somebody is taken back
                                     # wherever they stand, but only if they looked like the target on average over at least
                                     # this many seconds. 0: off, they must stand where the target can have walked to
+    reid_far: float = 0.88          # that average has to be this high after reid_far_s, and may be lower the longer it has looked:
+    reid_far_long: float = 0.80     # this after reid_far_long_s. One short look at the target is often not good enough, and one
+    reid_far_long_s: float = 4.0    # good moment of somebody else is not enough
     reid_lead: float = 0.1          # of two people who could both be the target, one must be this much more alike
     reid_min_views: int = 3         # no verdict before this many views of the target have been kept
-    reid_max_views: int = 8
+    reid_max_views: int = 12
     reid_learn_s: float = 1.0       # time between views to keep
     reid_doubt_s: float = 0.1       # time between looks at the same person while there is doubt
     reid_min_height_px: int = 30    # a smaller person is not looked at: about 21 m away
-    reid_min_light: float = 60.0    # nor a darker picture (0..255): in the dark everybody looks the same to the network
+    reid_min_light: float = 25.0    # nor a darker picture (0..255): in the dark everybody looks the same to the network
 
 
 @dataclass
@@ -254,7 +263,7 @@ class BehaviourConfig:
     search_round_rate: float = 0.5      # rad/s
     search_face_rate: float = 1.0     # rad/s, to face somebody who may be them, or the place where they are predicted to be
     search_near_m: float = 5.0          # lost nearer than this they have probably gone past: turn at once, without search_wait_s
-    search_look_s: float = 3.0          # stop and face somebody who may be them for this long, so that re-ID can look
+    search_look_s: float = 5.0          # stop and face somebody who may be them for this long, so that re-ID can look
     search_pause_s: float = 3.0         # after each full turn, wait this long where they were lost
     min_alt_m: float = 2.5              # never descend below this height above the take-off point
     floor_climb_rate: float = 0.0       # m/s: climb back this fast when a gust has pushed the drone to the floor. 0: off

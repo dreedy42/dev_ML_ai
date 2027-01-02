@@ -333,6 +333,10 @@ class ReidEncoder(ClipEncoder):
         super().__init__(hef_path, timeout_ms, network=network or HailoNetwork(
             hef_path, timeout_ms, setting="hailo.reid_model", priority=self.PRIORITY))
 
+    def encode(self, crop_bgr: np.ndarray) -> np.ndarray:
+        from .reid import even_out
+        return super().encode(even_out(self._cv2.resize(crop_bgr, self.size, interpolation=self._cv2.INTER_AREA)))
+
 
 class HailoVlm:
     """A vision-language model on the chip (for example Qwen2-VL-2B-Instruct for the Hailo-10H).
