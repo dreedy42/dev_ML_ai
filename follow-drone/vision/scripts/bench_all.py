@@ -26,7 +26,7 @@ import numpy as np
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from bench_depth import HEIGHT_M, ROOT, Timed, floor_and_wall, heat      # noqa: E402
 
-SMALL = "/usr/share/hailo-models/yolov8s_h10.hef"
+SMALL = "models/yolov8s_h10.hef"           # the one in config/pi5_yolo_small.yaml
 CASES = {                       # what each run has on: re-ID, planner, depth, and what else is different
     "follow": ("follow alone", False, False, False, {}),
     "reid": ("+ re-ID", True, False, False, {}),
