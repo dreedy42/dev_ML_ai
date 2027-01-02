@@ -139,9 +139,64 @@ def test_two_strangers_are_both_refused():
     assert set(a.show(60, (7, 200, TWIN), (8, 440, THIRD))) == {None}
 
 
-def test_re_id_does_not_overrule_the_colours():
-    a = followed(encode=lambda crop: np.ones(4))                        # takes everybody for the walker
-    assert set(a.show(30, (7, 320, BLUE))) == {None}
+def test_the_walker_in_other_light_is_taken_back():
+    a = followed(encode=lambda crop: np.ones(4))                        # the same person, whatever the colours
+    assert a.show(30, (7, 320, BLUE))[-1] == 7
+
+
+def test_not_when_somebody_else_could_be_the_walker_too():
+    a = followed(encode=lambda crop: np.ones(4))
+    assert set(a.show(30, (7, 250, BLUE), (8, 420, BLUE))) == {None}
+
+
+def test_other_light_while_following_does_not_lose_the_walker():
+    assert followed(reid=False).show(60, (1, 320, BLUE))[-1] is None
+    a = followed(encode=lambda crop: np.ones(4))
+    assert set(a.show(60, (1, 320, BLUE))) == {1}
+
+
+def test_somebody_re_id_is_not_convinced_of_is_not_taken_back():
+    def half(crop):                                                     # the twin is like the walker, but not enough
+        return np.array([1.0, 0.0]) if network(crop)[0] == 1.0 else np.array([0.55, 0.835])
+    a = followed(encode=half)
+    assert set(a.show(30, (7, 320, TWIN))) == {None} and a.reid.says(7) is None
+    assert a.show(10, (8, 320, WALKER))[-1] == 8
+
+
+def like(**who):
+    """A network that finds the walker himself, and everybody else this much like him."""
+    def encode(crop):
+        c = who.get("abc"[int(network(crop).argmax())], 1.0)
+        return np.array([c, np.sqrt(1 - c * c)])
+    return encode
+
+
+def test_of_two_possible_people_the_more_alike_is_taken():
+    a = followed(encode=like(b=0.7))
+    assert a.show(30, (7, 250, TWIN), (8, 420, WALKER))[-1] == 8
+    a = followed(encode=like(b=0.95))                                   # too close to call
+    assert set(a.show(30, (7, 250, TWIN), (8, 420, WALKER))) == {None}
+
+
+def test_somebody_taken_by_mistake_is_let_go_and_the_walker_is_still_welcome():
+    a = followed(encode=like(b=0.5), late=12)                           # the answer comes too late to stop it
+    assert 7 in a.show(14, (7, 250, TWIN))
+    a.late = 2
+    assert a.show(60, (7, 250, TWIN), (8, 420, WALKER))[-1] == 8
+
+
+def test_dark_pictures_are_not_looked_at():
+    a = followed()
+    n, a.cfg.reid_min_light = a.worker.asked, 255.0
+    a.show(30, (7, 320, TWIN))
+    assert a.worker.asked == n
+
+
+def test_a_smeared_view_proves_nothing():
+    a = followed()
+    a.reid.sharp.extend([1e3] * 8)                                      # the kept views were much sharper
+    a.show(30, (7, 320, THIRD))
+    assert a.worker.asked > 3 and a.reid.says(7) is None
 
 
 # ---------------------------------------------------------------- without an answer nothing changes
@@ -176,8 +231,9 @@ def test_no_answer_or_a_useless_one_leaves_everything_as_it_was(encode):
         assert worker.asked
 
 
-def test_an_unclear_score_leaves_everything_as_it_was():
-    cfg = SelectorConfig(reid_same=2.0, reid_other=-2.0)
+def test_with_limits_nobody_reaches_everything_is_as_it_was(monkeypatch):
+    monkeypatch.setattr("followdrone.reid.WAIT_S", 0.0)
+    cfg = SelectorConfig(reid_same=2.0, reid_other=-2.0, reid_take=-2.0, reid_keep=-2.0)
     for seed in range(6):
         worker = Worker(network, start=False)
         out = story(seed, TargetSelector(cfg, HsvHistogram(), reid=Reid(cfg, worker)), worker)
@@ -376,7 +432,7 @@ def test_a_whole_run_closes_it(monkeypatch, tmp_path, capsys):
     cfg = load_config(None, {"camera": {"source": "synthetic"}, "log": {"dir": str(tmp_path)}})
     made = []
     monkeypatch.setattr(app, "make_reid", lambda s, h: made.append(
-        make_reid(SelectorConfig(reid="hailo"), encode=lambda crop: np.ones(4))) or made[0])
+        make_reid(SelectorConfig(reid="hailo", reid_min_light=0), encode=lambda crop: np.ones(4))) or made[0])
     app.run(cfg, display=False, max_frames=60)
     assert not made[0].worker._thread.is_alive() and made[0].worker.asked
     assert "re-ID: asked" in capsys.readouterr().out

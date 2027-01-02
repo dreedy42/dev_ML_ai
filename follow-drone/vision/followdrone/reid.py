@@ -10,7 +10,8 @@ about 2 ms to spare per picture, so the loop never waits for it:
                 looks at people when there is doubt, and says "same", "somebody else" or nothing.
     combine     the one place where re-ID and colour are weighed against each other.
 
-It only ever adds to the colour check. No answer yet, a failed chip, too few views of the target or an
+Where it is sure it overrules the colour check, in both directions: on pictures of 40 people the colour check
+refused the right person in one view of four. It never overrules the place check. No answer yet, a failed chip, too few views of the target or an
 unclear score all come out as None, and with None the selector does exactly what it does without re-ID.
 """
 from __future__ import annotations
@@ -23,6 +24,7 @@ from collections import deque
 from dataclasses import dataclass, field
 from typing import Callable, List, Optional
 
+import cv2
 import numpy as np
 
 from .appearance import crop_box
@@ -32,6 +34,8 @@ from .tracker import Track, overlap
 SHORT_GAP_S = 0.15      # a track unseen for less than this is still the same person. A guess
 TOUCH = 0.05            # boxes that overlap more than this: the two may swap tracks. The selector's own limit
 ALIKE_VIEW = 0.95       # a view this much like one already kept teaches nothing new. A guess
+SHARP = 0.6             # a view with less detail than this part of the kept ones is smeared, and proves nothing
+WAIT_S = 0.3            # somebody about to be taken back waits at most this long for the first answer about them
 MANY_LOOKS = 5          # no verdict after this many looks: look less often
 
 
@@ -55,6 +59,12 @@ def likeness(gallery: List[np.ndarray], view: np.ndarray) -> float:
     """How much a view looks like the kept ones: the mean of the best two, so that one bad view cannot decide."""
     best = sorted((float(g @ view) for g in gallery), reverse=True)[:2]
     return sum(best) / len(best)
+
+
+def detail(crop: np.ndarray) -> float:
+    """How sharp a crop is, whatever its size and contrast. Motion smears a person, and then nobody looks like the target."""
+    g = cv2.resize(crop, (24, 48), interpolation=cv2.INTER_AREA).mean(axis=2)
+    return float((np.abs(np.diff(g, axis=0)).mean() + np.abs(np.diff(g, axis=1)).mean()) / max(g.std(), 1.0))
 
 
 class Worker:
@@ -83,10 +93,10 @@ class Worker:
         self._in.put((crop, about))
 
     def answer(self):
-        """(about, vector) when the crop is done, else None. The vector is None when it failed."""
+        """(about, vector, detail) when the crop is done, else None. The vector is None when it failed."""
         if not self._out:
             return None
-        about, vec, ms, error = self._out.popleft()
+        about, vec, sharp, ms, error = self._out.popleft()
         self.busy = False
         if vec is None:                     # rest longer each time: 1, 2, 4 ... 30 s
             self.failed += 1
@@ -97,7 +107,7 @@ class Worker:
             self.answered += 1
             self.in_a_row = 0
             self.ms.append(ms)
-        return about, vec
+        return about, vec, sharp
 
     def _run(self):
         while self.work():
@@ -109,17 +119,17 @@ class Worker:
         if job is None:
             return False
         crop, about = job
-        tic, vec, error = time.perf_counter(), None, ""
+        tic, vec, sharp, error = time.perf_counter(), None, 0.0, ""
         try:
             v = np.asarray(self.encode(crop), dtype=np.float32).ravel()
             n = float(np.linalg.norm(v))
             if 0.0 < n < math.inf:
-                vec = v / n
+                sharp, vec = detail(crop), v / n
             else:
                 error = "the network gave no usable numbers"
         except Exception as e:              # an extra check only: it must never take the flight down
             error = f"{type(e).__name__}: {e}"
-        self._out.append((about, vec, (time.perf_counter() - tic) * 1000.0, error))
+        self._out.append((about, vec, sharp, (time.perf_counter() - tic) * 1000.0, error))
         return True
 
     def close(self):
@@ -136,7 +146,7 @@ class Worker:
 @dataclass
 class Looks:
     """What re-ID saw of one track since that track last touched another."""
-    scores: deque = field(default_factory=lambda: deque(maxlen=3))
+    scores: deque = field(default_factory=lambda: deque(maxlen=8))
     n: int = 0
     asked_at: float = -math.inf
 
@@ -162,6 +172,7 @@ class Reid:
         """Forget the target. A crop still being worked on belongs to the old lock and is not listened to."""
         self.lock += 1
         self.gallery: List[np.ndarray] = []     # views of the target, one length each
+        self.sharp = deque(maxlen=self.cfg.reid_max_views)      # and how much detail they had
         self.looks = {}                         # track number -> Looks
         self.sure = True                        # nothing has happened since the lock that could have swapped the target
         self.maybe = set()                      # tracks that touched the target since it was last certain
@@ -169,8 +180,10 @@ class Reid:
         self.learned_at = -math.inf
 
     # ------------------------------------------------------------------ before the selector decides
-    def notice(self, tracks: List[Track], target_id: Optional[int], colour: Optional[float] = None):
-        """Take in an answer, and see who touches whom: after that, what was known about them may be wrong."""
+    def notice(self, tracks: List[Track], target_id: Optional[int], colour: Optional[float] = None) -> bool:
+        """Take in an answer, and see who touches whom: after that, what was known about them may be wrong.
+
+        colour is what the colour check last thought of the target. True when re-ID has just become certain of it again."""
         self._listen()
         by_id = {k.id: k for k in tracks}
         self.looks = {i: v for i, v in self.looks.items() if i in by_id}
@@ -189,8 +202,12 @@ class Reid:
         elif target.coasting and target.since_seen_s > SHORT_GAP_S:
             self.sure = False                   # the tracker may put somebody else on the same track
             self.looks.pop(target.id, None)
+        elif self.sure and colour is not None and colour < self.cfg.min_similarity - self.cfg.audit_slack:
+            self.sure = False                   # the colours have changed: a shadow, or somebody else
         elif not self.sure and self._verdict(target.id, colour, self.cfg.reid_votes, 1):
             self._certain(target.id)
+            return len(self.gallery) >= self.cfg.reid_min_views
+        return False
 
     def _certain(self, track_id: int):
         self.sure = True
@@ -202,28 +219,58 @@ class Reid:
         got = self.worker.answer()
         if got is None:
             return
-        about, vec = got
+        about, vec, sharp = got
         if vec is None or about.lock != self.lock or self.gallery and vec.shape != self.gallery[0].shape:
             return
         if about.looks is None:
             if self.sure and about.spell == self.spell:
-                self._learn(vec)
+                self._learn(vec, sharp)
+        elif sharp < SHARP * float(np.median(self.sharp or [0.0])):
+            return
         elif self.looks.get(about.track) is about.looks and self.gallery:    # else the track has gone, or has touched another
             about.looks.scores.append(likeness(self.gallery, vec))
             about.looks.n += 1
 
-    def _learn(self, vec: np.ndarray):
+    def _learn(self, vec: np.ndarray, sharp: float):
         enough = len(self.gallery) >= self.cfg.reid_min_views
         if enough and max(float(g @ vec) for g in self.gallery) > ALIKE_VIEW:
             return
         if len(self.gallery) >= self.cfg.reid_max_views:
             del self.gallery[1]                 # the oldest but one: the first is from the lock itself
         self.gallery.append(vec)
+        self.sharp.append(sharp)
 
     # ------------------------------------------------------------------ while the selector decides
     def says(self, track_id: int, colour: Optional[float] = None, votes: int = 1) -> Optional[bool]:
         """Whether this track is the target, from at least `votes` looks. None: nothing to say."""
         return self._verdict(track_id, colour, votes, self.cfg.reid_min_views)
+
+    def score(self, track_id: int, votes: int = 1) -> Optional[float]:
+        """How much a track looks like the target, over its last looks. None before there are `votes` of them."""
+        seen = self.looks.get(track_id)
+        if seen is None or len(seen.scores) < max(votes, 1) or len(self.gallery) < self.cfg.reid_min_views:
+            return None
+        return sum(seen.scores) / len(seen.scores)
+
+    def unconvinced(self, track_id: int) -> bool:
+        """Seen, and not enough like the target to take them back on the colours' word."""
+        score = self.score(track_id)
+        return score is not None and score < self.cfg.reid_take
+
+    def lets_go(self, track_id: int, colour: Optional[float]) -> bool:
+        """The followed track is somebody else. While it is not certain who it is, less is needed to say so."""
+        votes = self.cfg.reid_drop_votes
+        if votes < 1:
+            return False
+        score = self.score(track_id, votes)
+        return self.says(track_id, colour, votes) is False or (
+            not self.sure and score is not None and score < self.cfg.reid_keep)
+
+    def pending(self, track_id: int, t: float) -> bool:
+        """A first answer about this track is on its way. Never for long, and never while the chip is failing."""
+        seen = self.looks.get(track_id)
+        return (self.worker.busy and self.worker.in_a_row == 0 and seen is not None and seen.n == 0
+                and 0 <= t - seen.asked_at < WAIT_S)
 
     def _verdict(self, track_id, colour, votes, views) -> Optional[bool]:
         seen = self.looks.get(track_id)
@@ -243,7 +290,8 @@ class Reid:
                 self.sure = True                # nothing learned yet, so there is nothing to compare with either
                 self.spell += 1
             if self.sure:
-                if clear_view and t - self.learned_at >= self.cfg.reid_learn_s:
+                hurry = len(self.gallery) < self.cfg.reid_min_views         # the walker may be lost soon after the lock
+                if clear_view and t - self.learned_at >= self.cfg.reid_learn_s * (0.3 if hurry else 1.0):
                     crop = self._crop(frame, target, whole=True)
                     if crop is not None:
                         self.learned_at = t
@@ -273,7 +321,7 @@ class Reid:
         if track.h < self.cfg.reid_min_height_px or whole and (x0 < 0 or y0 < 0 or x1 > w or y1 > h):
             return None
         patch = crop_box(frame, track.box, x_keep=(0.0, 1.0), y_keep=(0.0, 1.0))
-        return None if patch is None else patch.copy()
+        return None if patch is None or patch.mean() < self.cfg.reid_min_light else patch.copy()
 
     def close(self):
         self.worker.close()

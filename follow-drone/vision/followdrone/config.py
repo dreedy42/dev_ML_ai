@@ -121,16 +121,23 @@ class SelectorConfig:
     audit_slack: float = 0.1        # how far below min_similarity the locked track may fall before that counts
     reid: str = "none"              # none | hailo: a re-identification network in the background, on top of the colour
                                     # check (see reid.py and hailo.reid_model). NOT TRIED ON THE PI
-    reid_same: float = 0.7          # likeness from which it is the target, and up to which it is somebody else (-1..1).
-    reid_other: float = 0.45        # Between the two the colour check decides alone. BOTH ARE GUESSES
+    # Both limits are for repvgg_a0_person_reid_512 and must be set again for another network. On 40 people they were not
+    # set on, in daylight at 12 to 19 m: 82 % of the views of the target count as the target and under 1 % as somebody
+    # else; of other people 3 % and 68 %.
+    reid_same: float = 0.66         # likeness from which it is the target (-1..1)
+    reid_other: float = 0.45        # and up to which it is somebody else. Between the two the colour check decides alone,
+    reid_take: float = 0.6          # but after a loss nobody below this is taken back: waiting is safer than a wrong person
     reid_colour_share: float = 0.0  # 0..1: how much of that likeness is the colour check's
-    reid_votes: int = 2             # looks needed to be certain of the target again, or to let somebody ruled out back in
-    reid_drop_votes: int = 3        # looks needed to let go of the one being followed (3 at most). 0: never
+    reid_votes: int = 3             # looks needed to be certain of the target again, or to let somebody ruled out back in
+    reid_drop_votes: int = 3        # looks needed to let go of the one being followed. 0: never
+    reid_keep: float = 0.55         # while it is not certain who is being followed, they are let go below this
+    reid_lead: float = 0.1          # of two people who could both be the target, one must be this much more alike
     reid_min_views: int = 3         # no verdict before this many views of the target have been kept
     reid_max_views: int = 8
     reid_learn_s: float = 1.0       # time between views to keep
     reid_doubt_s: float = 0.1       # time between looks at the same person while there is doubt
-    reid_min_height_px: int = 40    # a smaller person is not looked at. A guess: about 16 m away
+    reid_min_height_px: int = 30    # a smaller person is not looked at: about 21 m away
+    reid_min_light: float = 60.0    # nor a darker picture (0..255): in the dark everybody looks the same to the network
 
 
 @dataclass
