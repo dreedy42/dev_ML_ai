@@ -141,7 +141,9 @@ class RunLog:
               "poll_ms", "detect_ms", "steer_ms", "stalled", "watch_ms",
               # how long the planner took, and how near the person would come if they turned round and ran at the drone
               # now, by its plan. Empty when the normal controller steered.
-              "plan_ms", "plan_turned_m"]
+              "plan_ms", "plan_turned_m",
+              # the height above the person's feet by the camera alone, see height.py. Compare it with alt_m
+              "seen_alt_m"]
     FLUSH_S = 1.0                    # write to the card this often, so a power cut loses little
 
     def __init__(self, directory: str, enabled: bool = True):
@@ -193,7 +195,7 @@ class RunLog:
               alt_m: Optional[float] = None, n_tracks: int = 0, want: Optional[Command] = None,
               battery_v: Optional[float] = None, work_ms: Optional[float] = None, age_ms: Optional[float] = None,
               poll_ms: Optional[float] = None, detect_ms: Optional[float] = None, steer_ms: Optional[float] = None,
-              stalled: bool = False, watch_ms: Optional[float] = None):
+              stalled: bool = False, watch_ms: Optional[float] = None, seen_alt_m: Optional[float] = None):
         if self.file is None:
             return
         f = lambda v: "" if v is None else f"{v:.3f}"
@@ -213,7 +215,7 @@ class RunLog:
             f(want.vx if want else None), f(want.vy if want else None),
             f(want.vz if want else None), f(want.yaw_rate if want else None), f(battery_v),
             f(work_ms), f(age_ms), f(poll_ms), f(detect_ms), f(steer_ms), int(stalled), f(watch_ms),
-            f(plan_ms), None if plan_ms is None else f(controller.planner.turned_nearest_m)])
+            f(plan_ms), None if plan_ms is None else f(controller.planner.turned_nearest_m), f(seen_alt_m)])
 
     def close(self):
         if self.path is not None:

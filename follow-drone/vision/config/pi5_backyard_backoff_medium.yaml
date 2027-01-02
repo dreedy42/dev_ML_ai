@@ -4,7 +4,9 @@
 # UNTESTED in flight. On January 2 the drone came within 4 m three times when the walker turned round, already backing away
 # at its limit of 1.5 m/s. Replaying those moments, this keeps about 1 to 2 m more.
 #
-# It cannot see what is behind it. Keep at least 10 m free behind the place where it is handed over.
+# It cannot see what is behind it, and it backs up about as far as somebody comes at it, with no fixed limit: in the simulator
+# 8 m of running at it pushed it 8.5 m back, and 12 m pushed it 12.6 m back. So keep at least 10 m free behind the place
+# where it is handed over, and come no more than about 9 m toward it.
 
 extends: pi5_backyard_chase_medium.yaml
 
