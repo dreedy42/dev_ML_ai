@@ -94,7 +94,8 @@ def test_a_chip_miss_hands_the_big_picture_back(tmp_path, monkeypatch):
     source = open_source(cfg.camera)
     read = source.read
     source.read = lambda: (setattr(source, "view", Big()), read())[1]
-    view = types.SimpleNamespace(wants_frame=lambda: True, show=lambda big, s: big.drop(), let_go=lambda: None)
+    view = types.SimpleNamespace(wants_frame=lambda: True, show=lambda big, s: big.drop(), let_go=lambda: None,
+                                 answer=lambda handle: None)
     app.run(cfg, display=False, max_frames=20, source=source, live_view=view)
     assert held == []
 

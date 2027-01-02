@@ -1,9 +1,10 @@
 """Running networks on the Raspberry Pi AI HAT+ 2 (the Hailo-10H accelerator).
 
-Three networks can share the one chip:
+Four networks can share the one chip:
 
     YOLO    finds people every frame                     (detector.py, HailoYoloDetector)
     CLIP    turns a crop of a person into a fingerprint  (appearance.py, ClipEncoder)
+    re-ID   the same, by a network trained on people     (reid.py, ReidEncoder)
     VLM     answers a question about a picture, rarely   (judge.py, HailoVlm)
 
 The Hailo library (hailo_platform) only exists on the Pi, after `sudo apt install hailo-h10-all`.
@@ -111,7 +112,8 @@ class HailoNetwork:
     one per class). Outputs are asked for as float32, so they come back already scaled.
     """
 
-    def __init__(self, hef_path: str, timeout_ms: int = 1000, setting: str = "the model path"):
+    def __init__(self, hef_path: str, timeout_ms: int = 1000, setting: str = "the model path",
+                 priority: Optional[int] = None):
         hef_path = check_hef(hef_path, setting)
         hp = _hailo()
         self.timeout_ms = timeout_ms
@@ -124,6 +126,8 @@ class HailoNetwork:
             self._model.output(name).set_format_type(hp.FormatType.FLOAT32)
         self._configured = self._model.configure()
         _register(self)
+        if priority is not None:             # 0 to 31, and 16 when nobody says otherwise. The higher one goes next
+            self._configured.set_scheduler_priority(priority)
         self.input_shape = tuple(self._model.input().shape)      # (height, width, channels)
         self.output_names = list(self._model.output_names)
 
@@ -197,6 +201,25 @@ class ClipEncoder:
         if self.projection is not None:
             vec = vec @ self.projection
         return vec
+
+
+class ReidEncoder(ClipEncoder):
+    """A person re-identification network on the chip (osnet_x1_0, repvgg_a0_person_reid_512): crop in, vector out.
+
+    Hailo's builds of both take plain R, G, B bytes at 128 x 256 and do the scaling of the colours on the chip.
+    YOLO goes first when both are waiting. A crop already running is not stopped for it.
+    run() lets go of Python's global lock while it waits (HailoRT 5.1.1), so a thread can call this.
+    """
+
+    PRIORITY = 15                                    # one below normal
+
+    def __init__(self, hef_path: str, timeout_ms: int = 1000, network: Optional[HailoNetwork] = None):
+        super().__init__(hef_path, timeout_ms, network=network or HailoNetwork(
+            hef_path, timeout_ms, setting="hailo.reid_model", priority=self.PRIORITY))
+
+    def encode(self, crop_bgr: np.ndarray) -> np.ndarray:
+        from .reid import even_out
+        return super().encode(even_out(self._cv2.resize(crop_bgr, self.size, interpolation=self._cv2.INTER_AREA)))
 
 
 class HailoVlm:

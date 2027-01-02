@@ -6,6 +6,7 @@ It shows what the follow program leaves in shared memory (shelf.py; the follow p
 While no follow program has the camera, and somebody is watching, it looks through the camera itself: a second
 process (look) shows the bare picture, and the follow program ends that one when it wants the camera.
 With nobody watching, the camera is left alone.
+Corrections and notes (say.py) go the other way through the same shared memory, from devices that have the code.
 """
 from __future__ import annotations
 
@@ -19,6 +20,7 @@ from types import SimpleNamespace
 from .camera import Intrinsics, open_source
 from .config import load_config
 from .controller import Command
+from .say import Code
 from .shelf import FPS, CameraClaim, Shelf
 from .stream import LiveView
 from .telemetry import live_state
@@ -57,9 +59,9 @@ def look(cfg) -> int:
     return 0
 
 
-def serve(view: LiveView, config: str, looking: bool = True):
+def serve(view: LiveView, config: str, looking: bool = True, shelf: Shelf = None):
     """Hand every new picture to the viewers, until interrupted."""
-    shelf, claim = Shelf(), CameraClaim()
+    shelf, claim = shelf or Shelf(), CameraClaim()
     child, t_child = None, -1e9
     last = int(shelf.newest[0])
     try:
@@ -100,10 +102,16 @@ def main(argv=None) -> int:
     def end(*_):
         raise KeyboardInterrupt
     signal.signal(signal.SIGTERM, end)
-    view = LiveView(args.port, fps=FPS, allow=args.allow)
+    try:
+        code = Code.kept()
+    except OSError as e:
+        print(f"no place to keep the code ({e}), so the page takes no corrections", flush=True)
+        code = None
+    shelf = Shelf()
+    view = LiveView(args.port, fps=FPS, allow=args.allow, code=code, say=shelf.say)
     print(f"live page on port {view.port}", flush=True)
     try:
-        serve(view, args.config)
+        serve(view, args.config, shelf=shelf)
     except KeyboardInterrupt:
         pass
     finally:

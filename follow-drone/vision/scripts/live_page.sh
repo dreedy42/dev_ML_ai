@@ -53,4 +53,6 @@ UNIT
 sudo systemctl daemon-reload
 sudo systemctl enable follow-page.service
 sudo systemctl restart follow-page.service
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s ~/.followdrone-code ] && break; sleep 1; done      # the page makes it
 echo "The live page is on, now and at every power-on, for $home only: http://$(hostname).local:8080"
+echo "Everybody on that network can watch. To correct it from a phone or laptop, enter this code there once: $(cat ~/.followdrone-code)"

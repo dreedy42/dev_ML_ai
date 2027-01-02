@@ -125,6 +125,93 @@ CLIP scores two *different* people much higher than the colour fingerprint does,
 `clip_every_n` trades CPU and chip time against how fast a drifted lock is noticed. At 30 fps,
 3 means a check every 0.1 s.
 
+## Re-ID: recognising the walker in the background
+
+`selector.reid: hailo` adds a small network trained to recognise people (`followdrone/reid.py`). It keeps up to twelve
+views of the walker while they are in plain sight, and some of the other people about. After a loss, or when somebody has touched them, it compares whoever
+is there with those views: a likeness counts for more when it is higher than the likeness to the others. Every picture of a
+person is first brought to the same brightness, contrast and colour balance (`even_out`), because this camera's pictures are
+tinted and somebody by a window is nearly black. The loop never waits for it. Until it knows the walker the colour check
+decides alone, and after that nobody is taken back without its word.
+`config/pi5_backyard_follow_reid.yaml` turns it on. **Not flown.**
+
+Get the network once. Release 5.1.0 is the one that matches the Pi's 5.1.1:
+
+    curl -fo models/repvgg_a0_person_reid_512.hef https://hailo-model-zoo.s3.eu-west-2.amazonaws.com/ModelZoo/Compiled/v5.1.0/hailo10h/repvgg_a0_person_reid_512.hef
+
+Measured on a PC with the uncompressed network, 40 people the limits were not set on, 249 times somebody left and came
+back with others about. "First choice" is how often the right person was the most alike of everybody there.
+
+| Pictures of a person | Colour check | repvgg_a0 | osnet_x1_0 |
+|---|---|---|---|
+| daylight, 54 px tall (12 m) | 61 % | 90 % | 85 % |
+| daylight, 34 px tall (19 m) | 60 % | 88 % | 80 % |
+| the others in similar clothes, 54 px | 45 % | 87 % | 76 % |
+| dusk, 54 px | 64 % | 84 % | 84 % |
+| very dark, 54 px | 57 % | 50 % | 64 % |
+| smeared over 11 px, 54 px | 54 % | 53 % | 40 % |
+| from a drone high up, 31 px, 20 people | 62 % | 45 % | 76 % |
+
+On the Pi (2 January 2027, props off, `scripts/bench_reid.py`, with YOLOv8m at 30 pictures a second), in ms:
+
+| Looks a second | YOLO middle / 95 % / 99 % | Answer after | Pictures a second |
+|---|---|---|---|
+| none | 28.1 / 28.5 / 28.7 | | 29.79, and 29.33 at the end |
+| repvgg_a0, 1 | 28.1 / 28.7 / 30.4 | 6 | 29.93 |
+| repvgg_a0, 10 | 28.2 / 30.5 / 30.8 | 6 | 30.00 |
+| repvgg_a0, 30 | 30.2 / 30.9 / 31.1 | 6 | 29.66 |
+| osnet_x1_0, 10 | 28.2 / 30.3 / 30.7 | 9 | 29.32 |
+
+A look costs the picture it meets about 2 ms. Re-ID takes one look a second while all is well and up to ten while there
+is doubt. The runs differ among themselves by more than most of these rows, and a whole follow flight leaves only about
+2 ms to spare, so watch `work_ms` in the first logs.
+
+**Hidden for longer.** The flight settings give up 3 s after a loss, and then nobody is followed until SD goes off and on.
+In the flight of January 2 that, not the colours, kept the drone from following again after three of four losses. With
+`selector.reid_wait_s: 30` the drone holds still after giving up, and follows again only when re-ID is certain that it
+is the same person, in a place they can have got to. Simulated with true boxes: 8 walkers hidden for about 9 s behind a
+wall, with somebody in similar clothes coming out first.
+
+| | The walker followed again | Somebody else followed for more than 2 s |
+|---|---|---|
+| Colour check | 0 of 8 | 5 of 8 |
+| Re-ID | 0 of 8 | 1 of 8 |
+| Re-ID, `reid_wait_s: 30` | 6 of 8 | 1 of 8 |
+
+The run log's last columns say who was judged, their likeness by colour and by re-ID, why they were not taken, and why the
+lock was let go.
+
+**Two people in dark shirts.** An indoor video from this drone (2 January 2027, three minutes, two people), played through
+the real code from 20 starting points. Part of the pictures in which the walker could be seen. The limits were set on this same
+video, so expect somewhat worse elsewhere:
+
+| | The walker followed | Somebody else followed | Nobody followed |
+|---|---|---|---|
+| Re-ID as it was on 2 January | 74 % in the walking part | 8 % | 14 % |
+| The same part now | 68 % | 3 % | 27 % |
+| Everybody shrunk to 78 px tall, as in flight, colour check alone | 73 % | 6 % | 20 % |
+| The same with re-ID | 69 % | 2 % | 28 % |
+
+**Lasting numbers** (`followdrone/roster.py`). Everybody seen gets a number that lasts until the program ends, whoever is being
+followed: the same number on coming back, a new one for a stranger, and "?" while it is not clear. Nothing is kept
+afterwards. Simulated with pictures of 57 people the limits were not set on, 54 px tall, four in each flight: of those coming back 7 in
+10 got their own number, about 1 % somebody else's, and the rest a second number or "?". Of the strangers about 1 in 10 got the number of somebody
+they look like. At 81 px tall that hardly happened. It goes by body and clothes, not by face, so a changed jacket is a new person.
+
+**Corrections** (`followdrone/corrections.py`). Somebody watching can say "that is person 5, not person 1". The number changes at
+once, what was learned by mistake moves to the right person, and a view like it is less likely to be taken for the wrong one again.
+It can be undone, and never changes who is followed. Each one is a line in `run_<time>.people.jsonl` beside the run log, with the
+likeness to everybody known at that moment and no pictures. Choosing another person to follow is refused with `--live`.
+
+**On the bench**, without radio, GUIDED or the flight battery: `config/pi5_bench_people.yaml` without `--mavlink`.
+
+- It is no better than the colours in the dark and when the picture is smeared, so such pictures are skipped
+  (`reid_min_light`, and `SHARP` in reid.py).
+- It was worse from high up, looking steeply down. This drone looks nearly level, but nobody has checked its own pictures.
+- The limits (`reid_same`, `reid_take`, `reid_other`) belong to repvgg_a0. Another network needs its own.
+- The code of both networks is MIT, but they were trained on Market-1501, whose authors give no licence for its
+  photos. Get advice before selling anything with them in it.
+
 ## Not done yet
 
 - **Nothing here has run on the real chip.** The logic is tested on a laptop with stand-ins;
