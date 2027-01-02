@@ -1,0 +1,10 @@
+# pi5_backyard_plan_medium.yaml (the planner, up to 3 m/s) with re-ID as in pi5_backyard_follow_reid.yaml. Nothing else differs.
+# NOT FLOWN. First check on the Pi, props off, that both together keep up: scripts/compare_runs.py
+
+extends: pi5_backyard_plan_medium.yaml
+
+selector:
+  reid: hailo
+
+hailo:
+  reid_model: models/repvgg_a0_person_reid_512.hef

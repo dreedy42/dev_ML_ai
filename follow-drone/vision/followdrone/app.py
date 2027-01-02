@@ -28,6 +28,7 @@ from .hailo import ChipError
 from .judge import make_judge
 from .mavlink_io import open_vehicle
 from .people import People
+from .reid import make_reid
 from .selector import TargetSelector
 from .telemetry import RunLog, draw_overlay, live_state
 from .tracker import MultiTracker
@@ -80,6 +81,17 @@ def claim_camera():
         return None
 
 
+def open_reid(cfg: Config):
+    """The re-ID network, or None. One that will not load is no reason not to fly: the colour check is still there."""
+    try:
+        return make_reid(cfg.selector, cfg.hailo)
+    except ValueError:                          # a mistake in the settings
+        raise
+    except Exception as e:
+        warn(f"re-ID did not start ({type(e).__name__}: {e}), going on with the colour check alone")
+        return None
+
+
 def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: int = 0,
         on_frame=None, source=None, vehicle=None, live_view=None, shelf=None) -> RunStats:
     """Run the loop until the source ends, max_frames is reached or the user presses q.
@@ -95,7 +107,8 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
     detector = make_detector(cfg.detector, intr, cfg.hailo.timeout_ms)
     tracker = MultiTracker(cfg.tracker)
     judge = make_judge(cfg.selector.judge, cfg.hailo)        # None unless a VLM settles look-alike ties
-    selector = TargetSelector(cfg.selector, make_appearance(cfg.selector.appearance, cfg.hailo), resolve=judge)
+    reid = open_reid(cfg)
+    selector = TargetSelector(cfg.selector, make_appearance(cfg.selector.appearance, cfg.hailo), resolve=judge, reid=reid)
     controller = FollowController(cfg.follow, cfg.camera)
     behaviour = Behaviour(cfg.behaviour)
     places = GroundPlaces()
@@ -299,6 +312,8 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
         steps = [vehicle.close]
         if judge is not None:
             steps.append(judge.close)
+        if reid is not None:
+            steps.append(reid.close)
         if live_view is not None:
             steps.append(live_view.let_go)      # a picture nobody took is still in the camera's memory
         steps += [source.release, log.close]
@@ -308,6 +323,8 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
             steps.append(cv2.destroyAllWindows)
         if judge is not None:
             steps.append(lambda: print(judge.summary()))
+        if reid is not None:
+            steps.append(lambda: print(reid.summary()))
         for step in steps:
             try:
                 step()

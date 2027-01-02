@@ -125,6 +125,51 @@ CLIP scores two *different* people much higher than the colour fingerprint does,
 `clip_every_n` trades CPU and chip time against how fast a drifted lock is noticed. At 30 fps,
 3 means a check every 0.1 s.
 
+## Re-ID: recognising the walker in the background
+
+`selector.reid: hailo` adds a small network trained to recognise people (`followdrone/reid.py`). It keeps up to eight
+views of the walker while they are in plain sight. After a loss, or when somebody has touched them, it compares whoever
+is there with those views. The loop never waits for it: with no answer, the colour check decides as before.
+`config/pi5_backyard_follow_reid.yaml` turns it on. **Not flown.**
+
+Get the network once. Release 5.1.0 is the one that matches the Pi's 5.1.1:
+
+    curl -fo models/repvgg_a0_person_reid_512.hef https://hailo-model-zoo.s3.eu-west-2.amazonaws.com/ModelZoo/Compiled/v5.1.0/hailo10h/repvgg_a0_person_reid_512.hef
+
+Measured on a PC with the uncompressed network, 40 people the limits were not set on, 249 times somebody left and came
+back with others about. "First choice" is how often the right person was the most alike of everybody there.
+
+| Pictures of a person | Colour check | repvgg_a0 | osnet_x1_0 |
+|---|---|---|---|
+| daylight, 54 px tall (12 m) | 61 % | 90 % | 85 % |
+| daylight, 34 px tall (19 m) | 60 % | 88 % | 80 % |
+| the others in similar clothes, 54 px | 45 % | 87 % | 76 % |
+| dusk, 54 px | 64 % | 84 % | 84 % |
+| very dark, 54 px | 57 % | 50 % | 64 % |
+| smeared over 11 px, 54 px | 54 % | 53 % | 40 % |
+| from a drone high up, 31 px, 20 people | 62 % | 45 % | 76 % |
+
+On the Pi (2 January 2027, props off, `scripts/bench_reid.py`, with YOLOv8m at 30 pictures a second), in ms:
+
+| Looks a second | YOLO middle / 95 % / 99 % | Answer after | Pictures a second |
+|---|---|---|---|
+| none | 28.1 / 28.5 / 28.7 | | 29.79, and 29.33 at the end |
+| repvgg_a0, 1 | 28.1 / 28.7 / 30.4 | 6 | 29.93 |
+| repvgg_a0, 10 | 28.2 / 30.5 / 30.8 | 6 | 30.00 |
+| repvgg_a0, 30 | 30.2 / 30.9 / 31.1 | 6 | 29.66 |
+| osnet_x1_0, 10 | 28.2 / 30.3 / 30.7 | 9 | 29.32 |
+
+A look costs the picture it meets about 2 ms. Re-ID takes one look a second while all is well and up to ten while there
+is doubt. The runs differ among themselves by more than most of these rows, and a whole follow flight leaves only about
+2 ms to spare, so watch `work_ms` in the first logs.
+
+- It is no better than the colours in the dark and when the picture is smeared, so such pictures are skipped
+  (`reid_min_light`, and `SHARP` in reid.py).
+- It was worse from high up, looking steeply down. This drone looks nearly level, but nobody has checked its own pictures.
+- The limits (`reid_same`, `reid_take`, `reid_other`) belong to repvgg_a0. Another network needs its own.
+- The code of both networks is MIT, but they were trained on Market-1501, whose authors give no licence for its
+  photos. Get advice before selling anything with them in it.
+
 ## Not done yet
 
 - **Nothing here has run on the real chip.** The logic is tested on a laptop with stand-ins;
