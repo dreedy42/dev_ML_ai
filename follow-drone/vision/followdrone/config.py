@@ -246,6 +246,16 @@ class BehaviourConfig:
 
 
 @dataclass
+class HeightConfig:
+    """The camera's check on the height reading, see height.py."""
+    min_seen_m: float = 0.0             # climb back while it is lower than this above the person's feet. 0: only watch
+    climb_rate: float = 0.3             # m/s
+    max_climb_m: float = 2.0            # no more than this each time the pilot hands over
+    window_s: float = 8.0               # it goes by the middle value of this long
+    warn_m: float = 1.0                 # say so, once, when the reading is this much higher than what the camera sees
+
+
+@dataclass
 class MavlinkConfig:
     url: str = "udp:127.0.0.1:14550"    # SITL default; on the drone use the serial port
     baud: int = 921600
@@ -300,6 +310,9 @@ class ObstacleConfig:
     # 102 outdoor pictures with a laser's truth, 2 m up. NOT measured from 3.5 m or with this camera. 1 and 1: no correction
     squash_gain: float = 1.97
     squash_power: float = 0.4
+    # Thin things such as poles fill only part of a cell of the depth picture, and read much too far. This adds so many times what they
+    # stand out from their surroundings. Chosen in simulated flights past a 10 cm pole. 0: off. More brakes for nothing more often
+    thin_gain: float = 1.0
 
 
 @dataclass
@@ -318,6 +331,7 @@ class Config:
     selector: SelectorConfig = field(default_factory=SelectorConfig)
     follow: FollowConfig = field(default_factory=FollowConfig)
     behaviour: BehaviourConfig = field(default_factory=BehaviourConfig)
+    height: HeightConfig = field(default_factory=HeightConfig)
     mavlink: MavlinkConfig = field(default_factory=MavlinkConfig)
     hailo: HailoConfig = field(default_factory=HailoConfig)
     obstacles: ObstacleConfig = field(default_factory=ObstacleConfig)
