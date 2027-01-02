@@ -1,8 +1,11 @@
-# pi5_backyard_follow_medium.yaml with a faster chase: up to 3 m/s instead of 1.5. Nothing else differs.
+# pi5_backyard_follow_medium.yaml with a faster chase: up to 3 m/s after somebody who runs away, instead of 1.5. Nothing else differs.
+# Nearer than 12 m it goes no faster than 1.5, so that it is not already close and fast when somebody walks off and turns back.
 # Run with:  python3 -m followdrone.app --config config/pi5_backyard_chase_medium.yaml --no-display --mavlink /dev/ttyAMA0 --live
 # UNTESTED in flight. Fly pi5_backyard_follow_medium.yaml first, and go back to it if this one comes too near.
 #
-# It also backs away at up to 3 m/s from somebody who runs at it, and it cannot see what is behind it.
+# It also backs away at up to 3 m/s from somebody who comes at it, as far as they come, and it cannot see what is behind it. On one
+# of the walks of January 2 that was 12 m behind the place where it was handed over. In the simulator somebody who walked and then
+# suddenly ran at it got within 1.4 m: do not do that.
 
 extends: pi5_backyard_follow_medium.yaml
 
@@ -12,6 +15,7 @@ follow:
   chase:                    # a plain 3 m/s limit hits somebody who turns and runs back at the drone
     near_limit: 1.2
     limit_per_m: 0.2
+    calm_limit: 1.5         # no faster than this until the person is 4 m beyond the wanted distance, then up to 3 at 9 m beyond
     closing_limit: 0.6
     closing_per_m: 0.05
     turn_accel: 4.0

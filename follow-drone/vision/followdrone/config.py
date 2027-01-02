@@ -167,6 +167,9 @@ class ChaseConfig:
     """
     near_limit: float = 0.0         # m/s forward at the wanted distance; forward.limit is the most at any distance
     limit_per_m: float = 0.5        # m/s more for every metre of gap
+    calm_limit: float = 0.0         # m/s: no faster than this while the gap is below calm_gap_m, and calm_per_m more for every
+    calm_gap_m: float = 4.0         # metre beyond that: really fast only after somebody who is getting away. 0: off
+    calm_per_m: float = 0.3
     closing_limit: float = 0.8      # m/s: the most the drone may gain on the target at the wanted distance. A target
                                     # that comes back at the drone uses this up, and the drone backs away
     closing_per_m: float = 0.35     # m/s more for every metre of gap
