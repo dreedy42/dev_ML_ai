@@ -15,6 +15,7 @@ Requests from outside private (home network) addresses are refused.
               numbers as JSON, then the JPEG. They travel together, so a box always sits on the
               picture it was found in.
     /stream   the bare picture as MJPEG, for anything else that can show one
+    /say      the other way: a correction or a note for the follow program (say.py), from a device that has the code
 """
 from __future__ import annotations
 
@@ -34,6 +35,8 @@ try:
     import termios
 except ImportError:
     fcntl = termios = None
+
+from .say import MOST_BYTES, Code, Slot, clean
 
 WEB = Path(__file__).with_name("web")
 FILES = {"/": ("live.html", "text/html; charset=utf-8"), "/archivo.woff2": ("archivo.woff2", "font/woff2")}
@@ -92,9 +95,16 @@ class Pace:
 
 
 class LiveView:
-    def __init__(self, port: int = 8080, fps: float = 30.0, host: str = "0.0.0.0", allow=None):
-        """allow: the networks that may watch, e.g. ["192.168.1.0/24"]; left out, every private address."""
+    def __init__(self, port: int = 8080, fps: float = 30.0, host: str = "0.0.0.0", allow=None,
+                 code: Code = None, say=None):
+        """allow: the networks that may watch, e.g. ["192.168.1.0/24"]; left out, every private address.
+        code: what a device must know to send corrections; left out, nobody can.
+        say: takes one of those to the follow program and returns its answer; left out, answer() picks it up here."""
         self.allow = [ipaddress.ip_network(n) for n in allow or []]
+        self.code = code
+        self.slot = Slot()
+        self.say = say or self.slot.say
+        self.answer = self.slot.answer
         self.period = 1.0 / fps
         self.viewers = 0
         self.frame = None
@@ -129,6 +139,20 @@ class LiveView:
                 else:
                     self.send_error(404)
 
+            def do_POST(self):
+                if not view.may_watch(self.client_address[0]) or self.path != "/say":
+                    self.close_connection = True
+                    self.send_error(403)
+                    return
+                status, answer = view._heard(self)
+                body = json.dumps(answer, separators=(",", ":")).encode()
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(body)
+
             def log_message(self, *args):
                 pass
 
@@ -140,6 +164,25 @@ class LiveView:
     def may_watch(self, address: str) -> bool:
         ip = ipaddress.ip_address(address)
         return ip.is_loopback or (any(ip in n for n in self.allow) if self.allow else ip.is_private)
+
+    def _heard(self, request):
+        """Status and answer for one message. The code travels in a header, which another website cannot send along."""
+        length = request.headers.get("Content-Length", "")
+        if not (length.isascii() and length.isdigit() and 0 < int(length) <= MOST_BYTES):
+            return 413, {"ok": False, "why": "That message is too long."}
+        body = request.rfile.read(int(length))
+        if self.code is None:
+            return 403, {"ok": False, "why": "This page only shows. It takes no corrections."}
+        why = self.code.refuses(request.headers.get("X-Code", ""), request.client_address[0])
+        if why:
+            return 401, {"ok": False, "why": why, "code": True}
+        try:
+            message = clean(json.loads(body))
+        except (ValueError, RecursionError):
+            message = None
+        if message is None:
+            return 400, {"ok": False, "why": "The drone does not understand that message."}
+        return 200, self.say(message)
 
     def wants_frame(self) -> bool:
         """True when somebody is watching and the next picture is due. Ask once per picture, then show() it.

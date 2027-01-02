@@ -82,7 +82,7 @@ def claim_camera():
 
 
 def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: int = 0,
-        on_frame=None, source=None, vehicle=None, live_view=None, shelf=None) -> RunStats:
+        on_frame=None, source=None, vehicle=None, live_view=None, shelf=None, handle=None) -> RunStats:
     """Run the loop until the source ends, max_frames is reached or the user presses q.
 
     on_frame, if given, is called with (source, detection, track, command) every frame;
@@ -90,6 +90,7 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
     source and vehicle can be given directly; the simulation does that.
     live_view, if given, is a stream.LiveView that shows the run in a browser.
     shelf, if given, is a shelf.Shelf where pictures are left for the live page, a program of its own.
+    handle(message), if given, answers the corrections and notes from the live page (say.py). It must be quick.
     """
     source = source or open_source(cfg.camera)
     intr = Intrinsics.from_config(cfg.camera)
@@ -269,6 +270,9 @@ def run(cfg: Config, connect: bool = False, display: bool = True, max_frames: in
                     if not shelf.failed:
                         warn(f"a picture for the live page failed, trying again every few seconds: {type(e).__name__}: {e}")
                     shelf.failed = True
+            for page in (shelf, live_view):                # a correction or a note from the live page, at most one each
+                if page is not None:
+                    page.answer(handle)
             if streaming:                                  # before the overlay: the browser draws its own
                 bigger = getattr(source, "view", None)
                 live_view.show(frame.copy() if bigger is None else bigger, live_state(
@@ -398,16 +402,18 @@ def main(argv=None) -> int:
         signal.signal(s, end_run)
     live_view = None
     if args.stream is not None:
+        from .say import Code
         from .stream import LiveView
         try:
-            live_view = LiveView(args.stream, fps=cfg.camera.fps)
+            code = Code.kept()
+            live_view = LiveView(args.stream, fps=cfg.camera.fps, code=code)
         except (OSError, OverflowError) as e:
             print(f"cannot use port {args.stream} for the live page ({e}). Is another run still going? "
                   f"Another port: --stream 8081", file=sys.stderr)
             return 2
         cfg.camera.view_size = (cfg.camera.view_size or cfg.camera.sensor_size
                                 or [2 * cfg.camera.width, 2 * cfg.camera.height])
-        print(f"live view: http://{socket.gethostname()}.local:{live_view.port}", flush=True)
+        print(f"live view: http://{socket.gethostname()}.local:{live_view.port}  code for corrections: {code.digits}", flush=True)
     shelf, claim = None, None
     if args.share or cfg.camera.source == "picamera2":
         claim = claim_camera()
