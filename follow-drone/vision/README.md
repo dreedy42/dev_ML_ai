@@ -47,6 +47,21 @@ In the window, `q` quits and `r` drops the target so the next one in the middle 
 
 Each run writes a CSV to `logs/` with one row per frame: detections, the locked target, its bearing and distance, the drone's lean and height, the command, the behaviour state and the loop time. Add `--record` to save the overlay video beside it (AVI, which can still be opened after a power cut; VLC plays it).
 
+### When the follow program freezes
+
+Beside each `run_*.csv` a second program saves `logs/box_*.csv`: what the Pi was doing, ten times a second (`followdrone/blackbox.py`). After a freeze, ask it for the cause:
+
+```
+python3 -m followdrone.blackbox logs/box_20270101_144438.csv
+```
+
+It lists every freeze longer than 0.25 s with its likely cause (the whole Pi, the AI HAT, the camera, the card, or the follow program itself) and the readings behind it. The cause is a deduction from those readings, not a certainty.
+
+- The follow loop only writes the time into shared memory at each step, in well under 0.01 ms per picture. The logger starts and stops with it, and follow goes on when the logger fails.
+- It saves every two seconds, so a power cut loses about that much. It keeps at most 200 MB of its own logs, deletes the oldest, and writes nothing when less than 300 MB is free.
+- It cannot read the AI HAT's temperature, because asking the chip could itself hold up the follow program. Voltage is read twice a second, so a shorter dip only shows in the Pi's own "low voltage earlier" flag.
+- `log.box: false` in the settings switches it off.
+
 To get the YOLO model: `pip install ultralytics`, then `yolo export model=yolov8n.pt format=onnx imgsz=640`.
 
 ### The live page
